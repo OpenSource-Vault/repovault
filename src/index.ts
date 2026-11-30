@@ -1,5 +1,6 @@
 import { listOrganizationRepositories } from "./github";
 import { HTML, CSS, JS } from "./ui";
+import { MANIFEST, ICON, ICON_PNG, SW } from "./pwa";
 import { Database, InputError, listResources, register, readInput, updateResource, exportResources } from "./resources";
 
 import { listJobs, submitJob, refreshJob } from "./jobs";
@@ -23,7 +24,7 @@ const headers = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "X-Frame-Options": "DENY",
-  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; manifest-src 'self'; img-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 };
 function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers });
@@ -32,6 +33,12 @@ function json(body: unknown, status = 200) {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
+    if (path === "/api/configuration") {
+      if (request.method !== "GET") return json({error:"Method not allowed"},405);
+      if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);
+      if (!(await authorized(request, env.REPOVAULT_ACCESS_KEY))) return json({error:"Unauthorized"},401);
+      return json({database:Boolean(env.DB),githubRead:Boolean(env.GITHUB_READ_TOKEN),githubActions:Boolean(env.GITHUB_ACTIONS_TOKEN)});
+    }
     const jobId = /^\/api\/jobs\/([0-9a-f-]{36})\/refresh$/.exec(path);
     if (path === "/api/jobs" || jobId) {
       if (request.method !== "POST" && (jobId || request.method !== "GET")) return json({error:"Method not allowed"},405);
@@ -81,8 +88,9 @@ export default {
       }
     }
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-    if (path === "/health") return json({ service: "repovault", version: "0.4.0-dev" });
-    const assets: Record<string, [string, string]> = { "/": [HTML, "text/html"], "/style.css": [CSS, "text/css"], "/app.js": [JS, "text/javascript"] };
+    if (path === "/health") return json({ service: "repovault", version: "0.5.0-dev" });
+    if (path === "/icon-192.png") return new Response(Uint8Array.from(atob(ICON_PNG), c=>c.charCodeAt(0)), {headers:{...headers,"Content-Type":"image/png"}});
+    const assets: Record<string, [string, string]> = { "/": [HTML, "text/html"], "/style.css": [CSS, "text/css"], "/app.js": [JS, "text/javascript"], "/manifest.webmanifest": [MANIFEST, "application/manifest+json"], "/icon.svg": [ICON, "image/svg+xml"], "/sw.js": [SW, "text/javascript"] };
     if (Object.hasOwn(assets, path)) {
       const [body, type] = assets[path];
       return new Response(body, { headers: { ...headers, "Content-Type": type + "; charset=utf-8" } });
