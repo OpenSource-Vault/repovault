@@ -145,11 +145,27 @@ async function loadJobs(){
       card.append(el("strong",j.source),el("p","目标："+j.target,"muted"),el("p",(j.publish?"正式推送":"仅验证")+" · "+({dispatching:"提交中",submitted:"已受理",unknown:"待核实",rejected:"请求被拒绝",completed:"已结束"}[j.state]||j.state)+(j.conclusion?" / "+j.conclusion:""),"muted"),el("p","任务 ID："+j.id,"muted"));
       if(!j.run_id){const a=el("a","查看 GitHub 工作流记录");a.href="https://github.com/OpenSource-Vault/vault-sync/actions/workflows/manual-mirror.yml";a.target="_blank";a.rel="noopener noreferrer";card.append(a);}if(j.run_id){const a=el("a","查看 GitHub Actions");a.href="https://github.com/OpenSource-Vault/vault-sync/actions/runs/"+j.run_id;a.target="_blank";a.rel="noopener noreferrer";card.append(a);}
       if(["submitted","unknown","dispatching"].includes(j.state)){const b=el("button","核对运行状态");b.onclick=()=>refreshMirror(j.id);card.append(b);}
-      if(!j.publish&&j.state==="completed"&&j.conclusion==="success"){const b=el("button","正式推送");b.onclick=()=>submitMirror(j.resource_id,true,j.target);card.append(b);}
+      if(!j.publish&&j.state==="completed"&&j.conclusion==="success"){const prepare=el("button","检查 / 准备目标");prepare.onclick=()=>prepareMirrorTarget(j);card.append(prepare);const b=el("button","正式推送");b.onclick=()=>submitMirror(j.resource_id,true,j.target);card.append(b);}
       $("jobs-list").append(card);
     }
     $("jobs-notice").textContent=data.jobs.length?"":"暂无镜像任务";
   }catch(e){if(session===sessionEpoch&&seq===jobsEpoch)$("jobs-notice").textContent=e.message;}
+}
+async function prepareMirrorTarget(job){
+  if(!key||jobBusy)return;
+  const session=sessionEpoch;jobBusy=true;
+  try{
+    const path="/api/targets/"+job.resource_id;
+    let t=await jobRequest(path);if(session!==sessionEpoch||!key)return;
+    if(t.state==="not_configured"){ $("jobs-notice").textContent="自动建仓未配置管理令牌。可手动创建私有空仓库，描述："+t.description+"，关闭 Actions。";return; }
+    if(t.state==="ready"){ $("jobs-notice").textContent="目标身份正确，Actions 已关闭；仍须配置推送令牌。";return; }
+    if(t.state==="identity_conflict"){ $("jobs-notice").textContent="目标身份冲突，禁止修改或推送。";return; }
+    const confirmName=prompt("将准备独立私有目标并关闭其 Actions。确认有权备份，输入完整目标名称："+t.target)||"";
+    if(confirmName!==t.target)return;
+    t=await jobRequest(path,{confirm:confirmName});
+    if(session===sessionEpoch)$("jobs-notice").textContent=t.state==="ready"?"目标准备完成，Actions 已关闭；仍须配置推送令牌。":"目标未就绪，请检查。";
+  }catch(e){if(session===sessionEpoch)$("jobs-notice").textContent=e.message;}
+  finally{if(session===sessionEpoch)jobBusy=false;}
 }
 async function submitMirror(id,publish,target){
   if(!key||jobBusy)return;

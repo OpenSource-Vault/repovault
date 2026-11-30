@@ -5,8 +5,9 @@ import { Database, InputError, listResources, register, readInput, updateResourc
 
 import { listJobs, submitJob, refreshJob, JobLookupError } from "./jobs";
 import { diagnose } from "./diagnostics";
+import { inspectTarget, prepareTarget, TargetError } from "./targets";
 
-interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string }
+interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string }
 
 async function authorized(request: Request, key?: string): Promise<boolean> {
   if (!key || key.length < 32) return false;
@@ -45,6 +46,20 @@ export default {
       if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);
       if (!(await authorized(request, env.REPOVAULT_ACCESS_KEY))) return json({error:"Unauthorized"},401);
       return json({database:Boolean(env.DB),githubRead:Boolean(env.GITHUB_READ_TOKEN),githubActions:Boolean(env.GITHUB_ACTIONS_TOKEN)});
+    }
+    const targetId = /^\/api\/targets\/([1-9][0-9]*)$/.exec(path);
+    if (targetId) {
+      if (!["GET","POST"].includes(request.method)) return json({error:"Method not allowed"},405);
+      if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);
+      if (!(await authorized(request,env.REPOVAULT_ACCESS_KEY))) return json({error:"Unauthorized"},401);
+      if (!env.DB) return json({error:"Database not configured"},503);
+      try {
+        const id=Number(targetId[1]);
+        if (request.method==="GET") return json(await inspectTarget(env.DB,env.GITHUB_MIRROR_ADMIN_TOKEN,id));
+        if (request.headers.get("Origin") && request.headers.get("Origin")!==new URL(request.url).origin) return json({error:"Forbidden origin"},403);
+        if (!env.GITHUB_MIRROR_ADMIN_TOKEN) return json({error:"镜像管理令牌尚未配置，请使用手动建仓方案"},503);
+        return json(await prepareTarget(env.DB,env.GITHUB_MIRROR_ADMIN_TOKEN,id,await readInput(request)));
+      } catch(e){return e instanceof InputError?json({error:e.message},400):e instanceof TargetError?json({error:e.message},502):json({error:"目标检查异常，请勿重复创建"},502);}
     }
     const jobId = /^\/api\/jobs\/([0-9a-f-]{36})\/refresh$/.exec(path);
     if (path === "/api/jobs" || jobId) {
@@ -95,7 +110,7 @@ export default {
       }
     }
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-    if (path === "/health") return json({ service: "repovault", version: "0.6.0-dev" });
+    if (path === "/health") return json({ service: "repovault", version: "0.7.0-dev" });
     if (path === "/icon-192.png") return new Response(Uint8Array.from(atob(ICON_PNG), c=>c.charCodeAt(0)), {headers:{...headers,"Content-Type":"image/png"}});
     const assets: Record<string, [string, string]> = { "/": [HTML, "text/html"], "/style.css": [CSS, "text/css"], "/app.js": [JS, "text/javascript"], "/manifest.webmanifest": [MANIFEST, "application/manifest+json"], "/icon.svg": [ICON, "image/svg+xml"], "/sw.js": [SW, "text/javascript"] };
     if (Object.hasOwn(assets, path)) {
