@@ -1,0 +1,71 @@
+name: Publish verified RepoVault v1.1.0
+on:
+  workflow_dispatch:
+    inputs:
+      target_sha:
+        description: 'Verified production main commit (full SHA)'
+        required: true
+        type: string
+      device_verified:
+        description: 'I actually verified authenticated iPhone Safari and PWA'
+        required: true
+        default: false
+        type: boolean
+      index_verified:
+        description: 'I actually verified website Index sync and real v2 configuration snapshot'
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: write
+  checks: read
+  actions: read
+concurrency:
+  group: repovault-v1-1-0-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: ${{ github.repository == 'OpenSource-Vault/repovault' && github.ref == 'refs/heads/main' && inputs.device_verified && inputs.index_verified }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Validate verified target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET" =~ ^[a-f0-9]{40}$ ]]
+          test "$TARGET" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET/check-runs" --paginate --jq '.check_runs[] | [.name,.conclusion] | @tsv' > "$RUNNER_TEMP/checks.tsv"
+          grep -Fx $'Workers Builds: repovault\tsuccess' "$RUNNER_TEMP/checks.tsv"
+          # Production build executes the full repository regression suite.
+          # Require a successful browser workflow on the same commit or its exact PR head.
+          PR="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET/pulls" --jq '[.[] | select(.merged_at != null and .merge_commit_sha == "'$TARGET'")][0].number // empty')"
+          [[ "$PR" =~ ^[0-9]+$ ]]
+          HEAD="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)"
+          [[ "$HEAD" =~ ^[a-f0-9]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD/check-runs" --paginate --jq '.check_runs[] | [.name,.conclusion] | @tsv' > "$RUNNER_TEMP/pr-checks.tsv"
+          grep -Fx $'verify\tsuccess' "$RUNNER_TEMP/pr-checks.tsv"
+          grep -Fx $'browser\tsuccess' "$RUNNER_TEMP/pr-checks.tsv"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.target_sha }}
+          persist-credentials: false
+      - name: Publish only verified commit; never overwrite
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target_sha }}
+          TAG: v1.1.0
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          test "$(node -p 'require("./package.json").version')" = "1.1.0"
+          test "$TARGET" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Existing release: refusing overwrite"
+            exit 1
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$TARGET" >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$TARGET"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "RepoVault v1.1.0" --notes-file docs/RELEASE-1.1.0.md --latest
