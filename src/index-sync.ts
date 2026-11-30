@@ -141,7 +141,9 @@ export async function indexCompare(env:Env,base:unknown,other:unknown){
  const old=map(left.backup),now=map(right);
  const added=[...now.keys()].filter(k=>!old.has(k)).sort(),missing=[...old.keys()].filter(k=>!now.has(k)).sort();
  const changed=[...now.keys()].filter(k=>old.has(k)).sort().map(url=>({url,fields:fields.filter(k=>old.get(url)![k]!==now.get(url)![k])})).filter(x=>x.fields.length);
- return {base:a,other,counts:{added:added.length,missing:missing.length,changed:changed.length},added:added.slice(0,50),missing:missing.slice(0,50),changed:changed.slice(0,50),truncated:Math.max(added.length,missing.length,changed.length)>50};
+ const preferences=(b:any)=>new Map<string,string>((b.payload.tables.library_preferences||[]).map((p:any)=>[JSON.stringify([p.kind,p.name]),p.value]));
+ const pa=preferences(left.backup),pb=preferences(right),preferenceChanges=[...new Set([...pa.keys(),...pb.keys()])].filter(k=>pa.get(k)!==pb.get(k)).sort();
+ return {base:a,other,counts:{added:added.length,missing:missing.length,changed:changed.length,preferencesChanged:preferenceChanges.length},preferencesChanged:preferenceChanges.slice(0,50).map(k=>({key:JSON.parse(k),before:pa.get(k)??null,after:pb.get(k)??null})),added:added.slice(0,50),missing:missing.slice(0,50),changed:changed.slice(0,50),truncated:Math.max(added.length,missing.length,changed.length,preferenceChanges.length)>50};
 }
 export async function indexRestore(env:Env,input:unknown){
  if(!input||typeof input!=="object"||Array.isArray(input))throw new InputError("请先预检快照");
