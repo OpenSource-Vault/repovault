@@ -3,17 +3,50 @@ type Env={DB?:Database;GITHUB_MIRROR_ADMIN_TOKEN?:string;GITHUB_STAR_TOKEN?:stri
 type Row={id:number;upstream_url:string;mode:string;status:string};
 async function all<T>(db:Database,sql:string,...args:(string|number)[]){const q=await db.prepare(sql).bind(...args).all<T>();if(!q.success)throw Error("Database read failed");return q.results;}
 async function write(db:Database,sql:string,...args:(string|number)[]){const q=await db.prepare(sql).bind(...args).run();if(!q.success)throw Error("Database write failed");return q.meta.changes;}
+const BULK_MAX=1000;
+const aliases:Record<string,string>={"收藏":"star","星标":"star","镜像":"mirror","独立镜像":"mirror","快照":"snapshot","历史快照":"snapshot"};
+export function parseImportLine(line:string,defaults:Record<string,unknown>){
+ const parts=line.trim().split(/[;；]/).map(x=>x.trim());
+ const url=parts.shift();
+ const item:Record<string,unknown>={url,mode:defaults.mode??"star",category:defaults.category??"other",tags:"",notes:""};
+ const keys:Record<string,string>={"分类":"category","category":"category","标签":"tags","tags":"tags","方式":"mode","mode":"mode","备注":"notes","notes":"notes"};
+ const seen=new Set<string>();
+ for(const part of parts){
+  if(!part)continue;
+  const i=part.indexOf("=");
+  if(i<1)throw new InputError("使用 字段=值");
+  const key=keys[part.slice(0,i).trim()],value=part.slice(i+1).trim();
+  if(!key||seen.has(key))throw new InputError("未知或重复字段");
+  seen.add(key);
+  item[key]=key==="tags"?value.replace(/[|｜，]/g,","):key==="mode"?(aliases[value]||value.toLowerCase()):value;
+ }
+ return normalize(item);
+}
 export async function bulkRegister(db:Database,input:unknown){
  if(!input||typeof input!=="object"||Array.isArray(input))throw new InputError("Invalid batch");
- const x=input as Record<string,unknown>;
- if(!Array.isArray(x.urls)||x.urls.length<1||x.urls.length>15)throw new InputError("每批1至15个链接");
+ const x=input as Record<string,unknown>,limit=x.limit??BULK_MAX;
+ if(typeof limit!=="number"||!Number.isSafeInteger(limit)||limit<1||limit>BULK_MAX)throw new InputError("单次上限可选1至1000");
+ const rows=typeof x.text==="string"?x.text.split(/\r?\n/).map(v=>v.trim()).filter(Boolean):x.urls;
+ if(!Array.isArray(rows)||rows.length<1||rows.length>limit)throw new InputError("本次输入须为1至"+limit+"条；可调整上限或分批导入");
  const valid=new Map<string,ReturnType<typeof normalize>>(),invalid:{index:number;error:string}[]=[];
- for(const [i,url] of x.urls.entries()){try{const item=normalize({url,mode:x.mode,category:x.category});valid.set(item.url,item);}catch{invalid.push({index:i+1,error:"无效 GitHub 仓库链接或分类"});}}
+ for(const [i,row] of rows.entries()){
+  try{
+   const item=typeof x.text==="string"?parseImportLine(row,x):normalize({url:row,mode:x.mode,category:x.category});
+   const old=valid.get(item.url);
+   if(old&&JSON.stringify(old)!==JSON.stringify(item))throw new InputError("同一链接有不同分类或标签，请合并为一条");
+   if(!old)valid.set(item.url,item);
+  }catch(e){invalid.push({index:i+1,error:e instanceof InputError?e.message:"无效输入"});}
+ }
  if(invalid.length)return {inserted:0,duplicates:0,invalid,accepted:false};
- const items=[...valid.values()];
- const values=items.flatMap(x=>[x.url,x.mode,x.category,"",""]);
- const inserted=await write(db,"INSERT INTO resources(upstream_url,mode,category,tags,notes) VALUES "+items.map(()=>"(?,?,?,?,?)").join(",")+" ON CONFLICT(upstream_url) DO NOTHING",...values);
- return {inserted,duplicates:x.urls.length-inserted,invalid,accepted:true};
+ const items=[...valid.values()],data=JSON.stringify(items);
+ if(new TextEncoder().encode(data).byteLength>512*1024)throw new InputError("导入数据超过512 KiB，请分批");
+ if(x.preview===true){
+  const existing=await all<{url:string}>(db,"SELECT r.upstream_url AS url FROM json_each(?) j JOIN resources r ON r.upstream_url=json_extract(j.value,'$.url')",data);
+  const set=new Set(existing.map(r=>r.url));
+  return {accepted:true,inserted:0,duplicates:rows.length-items.length+set.size,invalid,add:items.length-set.size,items:items.map(i=>({...i,existing:set.has(i.url)}))};
+ }
+ const inserted=await write(db,"INSERT INTO resources(upstream_url,mode,category,tags,notes) SELECT json_extract(value,'$.url'),json_extract(value,'$.mode'),json_extract(value,'$.category'),json_extract(value,'$.tags'),json_extract(value,'$.notes') FROM json_each(?) WHERE 1 ON CONFLICT(upstream_url) DO NOTHING",data);
+ return {inserted,duplicates:rows.length-inserted,invalid,accepted:true};
 }
 export function suggestCategory(language:string,topics:string,description:string){
  const s=(language+" "+topics+" "+description).toLowerCase();

@@ -153,7 +153,7 @@ const worker = {
       if(!env.DB)return json({error:"Database not configured"},503);
       try{
         if(path==="/api/resources/search"&&request.method==="GET")return json(await searchResources(env.DB,new URL(request.url).searchParams));
-        if(path==="/api/resources/bulk"&&request.method==="POST")return json(await bulkRegister(env.DB,await readInput(request)));
+        if(path==="/api/resources/bulk"&&request.method==="POST")return json(await bulkRegister(env.DB,await readInput(request,1048576)));
         if(managementId){const id=Number(managementId[1]);
           if(managementId[2]==="metadata"&&request.method==="GET")return json({metadata:await cachedMetadata(env.DB,id)});
           if(managementId[2]==="metadata"&&request.method==="POST")return json(await fetchMetadata(env.DB,id));

@@ -50,3 +50,19 @@ test("fork submission only explicit, uncertain operation blocks duplicates",asyn
  const env={DB:db,GITHUB_MIRROR_ADMIN_TOKEN:"github_pat_mock_admin_123456789"},x={kind:"fork",action:"execute",confirm:"example/a"};
  assert.equal((await operate(env,1,x)).state,"submitted");await assert.rejects(operate(env,1,x),/已有 Fork/);assert.equal(writes,1);
 });
+
+test("structured AI import supports mixed categories, previews and configurable count",async t=>{
+ const {db,raw}=fixture(t);
+ const text=["https://github.com/example/a;分类=iOS;标签=Swift|工具;方式=收藏","https://github.com/example/b;分类=AI;标签=LLM|Python;方式=mirror"].join("\n");
+ const preview=await bulkRegister(db,{text,limit:2,preview:true});
+ assert.equal(preview.add,2);assert.equal(preview.items[0].tags,"Swift, 工具");assert.equal(preview.items[1].category,"AI");assert.equal(raw.prepare("SELECT COUNT(*) n FROM resources").get().n,0);
+ const saved=await bulkRegister(db,{text,limit:2});assert.equal(saved.inserted,2);
+ assert.equal(raw.prepare("SELECT mode FROM resources WHERE upstream_url LIKE '%/b'").get().mode,"mirror");
+ assert.equal((await bulkRegister(db,{text,limit:2})).duplicates,2);
+ await assert.rejects(bulkRegister(db,{text,limit:1}),/上限/);
+ const bad=await bulkRegister(db,{text:text+"\nhttps://github.com/example/a;分类=冲突",limit:3});assert.equal(bad.accepted,false);
+});
+test("larger imports do not depend on SQL bind parameter count",async t=>{
+ const {db}=fixture(t);const urls=Array.from({length:120},(_,i)=>"https://github.com/example/repo"+i);
+ const result=await bulkRegister(db,{urls,mode:"star",limit:120});assert.equal(result.inserted,120);
+});
