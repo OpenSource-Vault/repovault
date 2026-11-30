@@ -8,3 +8,6 @@ preview_urls = false
 binding = "DB"
 database_name = "repovault-db"
 database_id = "7be709c3-a5cf-498a-be01-69f29692790c"
+
+[triggers]
+crons = ["0 * * * *"]

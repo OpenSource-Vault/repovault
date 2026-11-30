@@ -6,6 +6,7 @@ import { Database, InputError, listResources, register, readInput, updateResourc
 import { listJobs, submitJob, refreshJob, JobLookupError } from "./jobs";
 import { diagnose } from "./diagnostics";
 import { inspectTarget, prepareTarget, TargetError } from "./targets";
+import { monitorStatus, configureMonitor, checkNow, scheduledMonitor } from "./monitor";
 
 interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string }
 
@@ -33,6 +34,7 @@ function json(body: unknown, status = 200) {
 }
 
 export default {
+  async scheduled(_event:unknown,env:Env):Promise<void>{await scheduledMonitor(env);},
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === "/api/diagnostics") {
@@ -46,6 +48,19 @@ export default {
       if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);
       if (!(await authorized(request, env.REPOVAULT_ACCESS_KEY))) return json({error:"Unauthorized"},401);
       return json({database:Boolean(env.DB),githubRead:Boolean(env.GITHUB_READ_TOKEN),githubActions:Boolean(env.GITHUB_ACTIONS_TOKEN)});
+    }
+    const monitorId=/^\/api\/monitor\/([1-9][0-9]*)(\/check)?$/.exec(path);
+    if(monitorId){
+      if(monitorId[2]?request.method!=="POST":!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY)))return json({error:"Unauthorized"},401);
+      if(!env.DB)return json({error:"Database not configured"},503);
+      try{
+        const id=Number(monitorId[1]);
+        if(request.method==="GET")return json(await monitorStatus(env.DB,id));
+        if(request.headers.get("Origin")&&request.headers.get("Origin")!==new URL(request.url).origin)return json({error:"Forbidden origin"},403);
+        const input=await readInput(request);
+        return json(monitorId[2]?await checkNow(env,id):await configureMonitor(env.DB,id,input));
+      }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"监控请求异常，请检查配置"},502);}
     }
     const targetId = /^\/api\/targets\/([1-9][0-9]*)$/.exec(path);
     if (targetId) {
@@ -115,7 +130,7 @@ export default {
       }
     }
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-    if (path === "/health") return json({ service: "repovault", version: "0.7.0-dev" });
+    if (path === "/health") return json({ service: "repovault", version: "0.8.0-dev" });
     if (path === "/icon-192.png") return new Response(Uint8Array.from(atob(ICON_PNG), c=>c.charCodeAt(0)), {headers:{...headers,"Content-Type":"image/png"}});
     const assets: Record<string, [string, string]> = { "/": [HTML, "text/html"], "/style.css": [CSS, "text/css"], "/app.js": [JS, "text/javascript"], "/manifest.webmanifest": [MANIFEST, "application/manifest+json"], "/icon.svg": [ICON, "image/svg+xml"], "/sw.js": [SW, "text/javascript"] };
     if (Object.hasOwn(assets, path)) {
