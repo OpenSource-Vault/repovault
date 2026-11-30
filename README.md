@@ -12,7 +12,7 @@
 
 </div>
 
-> **当前版本：0.4.0-dev** — 未部署的开发预览；资源登记不等于实际备份完成。
+> **当前版本：0.5.0-dev** — 未部署的开发预览；资源登记不等于实际备份完成。
 
 ## 项目简介
 
@@ -28,9 +28,10 @@ RepoVault 面向长期收藏和保存开源项目的个人用户。将 GitHub �
 | 数据导出 | JSON、CSV、Markdown（适合 Obsidian） | 已编码，本地模块测试通过 |
 | 私有访问 | 服务端访问密钥校验、GitHub 只读凭据隔离 | 开发预览 |
 | 镜像执行 | 手动验证、确认推送、运行状态查询 | 已编码，待真实联调 |
+| 移动端 | 五页导航、PWA 清单、连接状态 | 已编码，静态与模拟检查通过 |
 | 自动化 | 定时任务、失败重试与通知 | 待开发 |
 
-移动端适配及跟随系统深浅色模式已编写，尚未完成真实浏览器验收。
+移动端已加入首页、资源库、镜像、任务、设置五个导航页面，支持系统深浅色和 PWA 安装配置。尚未完成真实浏览器或 iPhone 验收。
 
 ## 系统架构
 
@@ -54,13 +55,14 @@ flowchart LR
 npm install
 npm run check
 npm test
+npm run build:check
 ```
 
 部署前阅读 [开发预览](docs/PREVIEW.md) 与 [D1 资源配置](docs/RESOURCES.md)。
 
 - 专用 D1 repovault-db 已创建，前三个迁移已应用；Wrangler 已配置 DB，部署后验证运行时绑定。
 - 配置高熵 REPOVAULT_ACCESS_KEY 与最小权限 GITHUB_READ_TOKEN（分别通过 Secrets 保存）。
-- 部署前配置边界鉴权及限流；当前 workers_dev = false，不直接公开管理页面。
+- 部署前配置边界鉴权及限流；当前 workers_dev 与 preview_urls 均为 false，不直接公开管理页面。
 
 ## 数据导出
 
@@ -90,6 +92,8 @@ repovault/
 - [x] 资源登记、编辑、暂停、导出候选代码
 - [ ] 完整 Worker 与浏览器验收
 - [x] 专用 D1 创建、前三个迁移及绑定配置
+- [x] 移动端导航与 PWA 安装配置
+- [x] 手动构建、验证及部署工作流
 - [ ] Worker 部署和真实运行时联调
 - [x] 备份任务联动候选代码
 - [ ] 真实镜像执行及恢复验收
@@ -107,3 +111,7 @@ repovault/
 ## 镜像任务中心
 
 先验证克隆，再确认目标名称后正式推送。独立目标仓库需要提前创建并关闭 Actions；任务接受不代表成功备份。详见 [镜像任务配置](docs/JOBS.md)。
+
+## 部署与移动端
+
+参见 [部署指南](docs/DEPLOYMENT.md) 与 [手动验证工作流](https://github.com/OpenSource-Vault/repovault/actions/workflows/verify-deploy.yml)。Cloudflare Git 集成返回断开连接错误，需授权新组织；网站尚未上线。手动工作流默认只验证，不部署。未生成依赖锁文件。
