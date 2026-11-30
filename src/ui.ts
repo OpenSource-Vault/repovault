@@ -52,7 +52,7 @@ async function load(){
     sessionInfo=await auth.json();if(g!==generation)return;authenticated=true;displaySession();
     $("login").hidden=true;$("dashboard").hidden=false;$("logout").hidden=false;$("notice").textContent="已连接";
     loadRegistry();loadJobs();
-    const response=await fetch("/api/repositories",options);
+    const response=await apiFetch("/api/repositories",options);
     const data=await response.json();if(g!==generation)return;
     if(!response.ok){
       for(const id of ["total","forks","mirrors","archived"])$(id).textContent="—";
@@ -94,12 +94,19 @@ async function logout(){
  }catch(e){$("notice").textContent=e.message;}
  finally{authBusy=false;$("logout").disabled=false;}
 }
+async function apiFetch(path,options){
+ const session=sessionEpoch;
+ const response=await fetch(path,options);
+ if(response.status===401&&authenticated&&session===sessionEpoch)resetLogin("登录已过期，请重新输入访问密钥");
+ return response;
+}
 async function restoreLogin(){
  if(authBusy)return;
  authBusy=true;$("connect").disabled=true;
  try{
   const res=await fetch("/api/session",{cache:"no-store"});
-  if(res.ok)await load();
+  if(res.ok){if(authenticated){sessionInfo=await res.json();displaySession();}else await load();}
+  else if(res.status===401&&authenticated)resetLogin("登录已过期，请重新输入访问密钥");
   else if(res.status!==401)$("notice").textContent="无法检查登录状态，请重新登录";
  }catch{$("notice").textContent="暂时无法连接，请重新登录";}
  finally{authBusy=false;$("connect").disabled=false;}
@@ -126,7 +133,7 @@ async function loadRegistry(append=false){
   $("registry-more").hidden=true;
   $("registry-notice").textContent="读取登记记录…";
   try{
-    const res=await fetch("/api/resources?offset="+offset,{headers:{},cache:"no-store"});
+    const res=await apiFetch("/api/resources?offset="+offset,{headers:{},cache:"no-store"});
     const data=await res.json();if(g!==registryGeneration||session!==sessionEpoch||!authenticated)return;
     if(!res.ok)throw Error(res.status===503?"数据库尚未配置":"无法读取登记记录");
     if(!append)registryRows=[];registryRows.push(...data.resources);
@@ -139,7 +146,7 @@ async function saveResource(){
   const session=sessionEpoch;saving=true;$("register").disabled=true;
   try{
     const id=editingId;const data={status:$("resource-status").value,url:$("source").value,mode:$("mode").value,category:$("category").value.trim()||"other",tags:$("tags").value,notes:$("notes").value};
-    const res=await fetch(id===null?"/api/resources":"/api/resources/"+id,{method:id===null?"POST":"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+    const res=await apiFetch(id===null?"/api/resources":"/api/resources/"+id,{method:id===null?"POST":"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
     if(session!==sessionEpoch||!authenticated)return;
     if(!res.ok)throw Error(res.status===409?"这个仓库已登记":res.status===503?"数据库尚未配置":res.status===400?"请检查仓库链接和字段长度":"保存失败");
     clearEdit();openResource("all");
@@ -154,7 +161,7 @@ async function exportRegistry(format){
   if(!authenticated)return;
   const session=sessionEpoch;
   try{
-    const response=await fetch("/api/resources/export?format="+format,{headers:{},cache:"no-store"});
+    const response=await apiFetch("/api/resources/export?format="+format,{headers:{},cache:"no-store"});
     if(!response.ok)throw Error("导出失败，请检查数据库及记录数量");
     const blob=await response.blob();if(session!==sessionEpoch||!authenticated)return;
     const url=URL.createObjectURL(blob), a=document.createElement("a");a.href=url;a.download="repovault."+format;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -168,7 +175,7 @@ function resetJobs(){mirrorJobs=[];archiveJobs=[];jobView="menu";jobDetail=null;
 async function jobRequest(path,body){
   const opts={headers:{},cache:"no-store"};
   if(body!==undefined){opts.method="POST";opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body);}
-  const res=await fetch(path,opts),data=await res.json();
+  const res=await apiFetch(path,opts),data=await res.json();
   if(!res.ok)throw Error(data.error||"任务请求失败");
   return data;
 }
@@ -416,7 +423,7 @@ async function loadConfiguration(){
   $("configuration").textContent="正在实际检测服务连接…";
   $("config-refresh").disabled=true;
   try{
-    const res=await fetch("/api/diagnostics",{headers:{},cache:"no-store"});
+    const res=await apiFetch("/api/diagnostics",{headers:{},cache:"no-store"});
     const data=await res.json();if(session!==sessionEpoch||seq!==configurationSequence||!authenticated)return;
     if(!res.ok)throw Error("无法执行连接检测");
     $("configuration").replaceChildren();
@@ -436,5 +443,6 @@ $("config-refresh").onclick=loadConfiguration;
 renderResource();renderMirrors();renderJobMenu();
 restoreLogin();
 window.addEventListener("pageshow",e=>{if(e.persisted)restoreLogin();});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&authenticated)restoreLogin();});
 if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("/sw.js").catch(()=>{});
 `;
