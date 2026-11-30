@@ -2,7 +2,9 @@ import { listOrganizationRepositories } from "./github";
 import { HTML, CSS, JS } from "./ui";
 import { Database, InputError, listResources, register, readInput, updateResource, exportResources } from "./resources";
 
-interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database }
+import { listJobs, submitJob, refreshJob } from "./jobs";
+
+interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string }
 
 async function authorized(request: Request, key?: string): Promise<boolean> {
   if (!key || key.length < 32) return false;
@@ -30,6 +32,20 @@ function json(body: unknown, status = 200) {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
+    const jobId = /^\/api\/jobs\/([0-9a-f-]{36})\/refresh$/.exec(path);
+    if (path === "/api/jobs" || jobId) {
+      if (request.method !== "POST" && (jobId || request.method !== "GET")) return json({error:"Method not allowed"},405);
+      if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);
+      if (!(await authorized(request, env.REPOVAULT_ACCESS_KEY))) return json({error:"Unauthorized"},401);
+      if (!env.DB) return json({error:"Database not configured"},503);
+      try {
+        if (request.method === "GET") return json({jobs:await listJobs(env.DB)});
+        if (request.headers.get("Origin") && request.headers.get("Origin") !== new URL(request.url).origin) return json({error:"Forbidden origin"},403);
+        if (!env.GITHUB_ACTIONS_TOKEN) return json({error:"Actions token not configured"},503);
+        if (jobId) return json(await refreshJob(env.DB,env.GITHUB_ACTIONS_TOKEN,jobId[1]));
+        return json(await submitJob(env.DB,env.GITHUB_ACTIONS_TOKEN,await readInput(request)),202);
+      } catch(e) { return e instanceof InputError ? json({error:e.message},400) : json({error:"Job request failed; inspect history before retry"},502); }
+    }
     const resourceId = /^\/api\/resources\/([1-9][0-9]*)$/.exec(path);
     if (path === "/api/resources/export" || resourceId) {
       if (request.method !== (resourceId ? "PATCH" : "GET")) return json({error:"Method not allowed"},405);
@@ -65,7 +81,7 @@ export default {
       }
     }
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-    if (path === "/health") return json({ service: "repovault", version: "0.3.0-dev" });
+    if (path === "/health") return json({ service: "repovault", version: "0.4.0-dev" });
     const assets: Record<string, [string, string]> = { "/": [HTML, "text/html"], "/style.css": [CSS, "text/css"], "/app.js": [JS, "text/javascript"] };
     if (Object.hasOwn(assets, path)) {
       const [body, type] = assets[path];
