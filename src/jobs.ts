@@ -17,6 +17,8 @@ export async function targetFor(source: string) {
   return "mirror-" + source.replace("/", "-").slice(0,70) + "-" + suffix;
 }
 function headers(token: string) {
+  token = token.trim();
+  if (!/^[A-Za-z0-9_-]{20,1024}$/.test(token)) throw new InputError("Invalid Actions token format");
   return {Authorization:"Bearer "+token, Accept:"application/vnd.github+json", "User-Agent":"RepoVault", "X-GitHub-Api-Version":"2026-03-10", "Content-Type":"application/json"};
 }
 export async function listJobs(db: Database) {
@@ -35,12 +37,13 @@ export async function submitJob(db: Database, token: string, input: unknown) {
   if (source === "opensource-vault/"+target) throw new InputError("Source equals target");
   if (x.publish && x.confirm !== target) throw new InputError("Confirm exact target repository name");
   if (x.publish && !(await all<Job>(db,"SELECT * FROM mirror_jobs WHERE resource_id=? AND source=? AND target=? AND publish=0 AND state='completed' AND conclusion='success' LIMIT 1",id,source,target)).length) throw new InputError("Successful validation required before publishing");
+  const requestHeaders = headers(token);
   const jobId = crypto.randomUUID();
   const inserted = await write(db,"INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state) SELECT ?,id,?,?,?,'dispatching' FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=? ON CONFLICT DO NOTHING",jobId,source,target,x.publish?1:0,id,row.upstream_url);
   if (!inserted) throw new InputError("Active job exists or resource changed");
   let state = "unknown", runId = 0;
   try {
-    const response = await fetch(BASE+"/workflows/manual-mirror.yml/dispatches",{method:"POST",headers:headers(token),redirect:"error",body:JSON.stringify({ref:"main",inputs:{source,target,publish:x.publish,request_id:jobId}})});
+    const response = await fetch(BASE+"/workflows/manual-mirror.yml/dispatches",{method:"POST",headers:requestHeaders,redirect:"error",signal:AbortSignal.timeout(15000),body:JSON.stringify({ref:"main",inputs:{source,target,publish:x.publish,request_id:jobId}})});
     if (response.status === 200) {
       const body = await response.json() as {workflow_run_id?:number};
       if (Number.isSafeInteger(body.workflow_run_id) && body.workflow_run_id! > 0) {runId=body.workflow_run_id!;state="submitted";}
@@ -55,14 +58,14 @@ export async function refreshJob(db: Database, token: string, id: string) {
   if (!["submitted","unknown","dispatching"].includes(job.state)) return job;
   let runId=job.run_id;
   if (!runId) {
-    const response=await fetch(BASE+"/workflows/manual-mirror.yml/runs?event=workflow_dispatch&per_page=100",{headers:headers(token),redirect:"error"});
+    const response=await fetch(BASE+"/workflows/manual-mirror.yml/runs?event=workflow_dispatch&per_page=100",{headers:headers(token),redirect:"error",signal:AbortSignal.timeout(15000)});
     if (!response.ok) throw Error("GitHub lookup failed");
     const data=await response.json() as {workflow_runs:{id:number;display_title:string}[]};
     const match=data.workflow_runs.filter(r=>r.display_title==="RepoVault "+id);
     if (match.length!==1 || !Number.isSafeInteger(match[0].id) || match[0].id<1) return job;
     runId=match[0].id;
   }
-  const response=await fetch(BASE+"/runs/"+runId,{headers:headers(token),redirect:"error"});
+  const response=await fetch(BASE+"/runs/"+runId,{headers:headers(token),redirect:"error",signal:AbortSignal.timeout(15000)});
   if (!response.ok) throw Error("GitHub lookup failed");
   const run=await response.json() as {id:number;display_title:string;status:string;conclusion:string|null};
   if (run.id!==runId || run.display_title!=="RepoVault "+id) throw Error("Run identity mismatch");

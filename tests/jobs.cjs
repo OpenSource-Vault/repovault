@@ -1,0 +1,67 @@
+const assert = require("node:assert/strict");
+const {test}=require("node:test");
+const {DatabaseSync}=require("node:sqlite");
+const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
+const {execFileSync}=require("node:child_process");
+const out=fs.mkdtempSync(path.join(os.tmpdir(),"repovault-jobs-"));
+execFileSync(process.execPath,[require.resolve("typescript/bin/tsc"),"--project","tsconfig.json","--noEmit","false","--module","commonjs","--moduleResolution","node","--outDir",out],{cwd:path.resolve(__dirname,"..")});
+const {submitJob,refreshJob,targetFor,listJobs}=require(path.join(out,"jobs.js"));
+const {register}=require(path.join(out,"resources.js"));
+process.on("exit",()=>fs.rmSync(out,{recursive:true,force:true}));
+const token="github_pat_mock_test_actions_123456789";
+const input={resourceId:1,publish:false};
+async function fixture(t){
+  const raw=new DatabaseSync(":memory:");
+  t.after(()=>raw.close());
+  for(const name of ["0002_resources.sql","0003_mirror_jobs.sql"])raw.exec(fs.readFileSync(path.join(__dirname,"../migrations",name),"utf8"));
+  const db={prepare(q){return {bind(...v){return {async run(){return {success:true,meta:{changes:Number(raw.prepare(q).run(...v).changes)}}},async all(){return {success:true,results:raw.prepare(q).all(...v)}}}}}}};
+  await register(db,{url:"https://github.com/example/project",mode:"mirror"});
+  const original=global.fetch;t.after(()=>{global.fetch=original});
+  return {db,raw};
+}
+function successDispatch(){return Response.json({workflow_run_id:123})}
+test("dispatch stores real run ID and trims token; duplicate cannot send",async t=>{
+  const {db}=await fixture(t);let calls=0;
+  global.fetch=async(url,opts)=>{calls++;assert.equal(opts.headers.Authorization,"Bearer "+token);assert.equal(opts.method,"POST");const body=JSON.parse(opts.body);assert.equal(body.inputs.publish,false);assert.equal(body.inputs.source,"example/project");assert.equal(body.inputs.target,await targetFor("example/project"));assert.match(body.inputs.request_id,/^[0-9a-f-]{36}$/);return successDispatch()};
+  const job=await submitJob(db," "+token+"\n",input);
+  assert.equal(job.state,"submitted");assert.equal(job.run_id,123);
+  await assert.rejects(submitJob(db,token,input),/Active job/);assert.equal(calls,1);
+});
+test("invalid token and paused resource cannot create a job",async t=>{
+  const {db,raw}=await fixture(t);global.fetch=async()=>{throw Error("must not fetch")};
+  await assert.rejects(submitJob(db,"Bearer "+token,input),/Invalid Actions token/);
+  raw.exec("UPDATE resources SET status='paused'");
+  await assert.rejects(submitJob(db,token,input),/Active mirror/);
+  assert.equal((await listJobs(db)).length,0);
+});
+test("uncertain submission blocks retry and reconciles exact ID",async t=>{
+  const {db}=await fixture(t);global.fetch=async()=>{throw Error("network")};
+  const job=await submitJob(db,token,input);assert.equal(job.state,"unknown");
+  await assert.rejects(submitJob(db,token,input),/Active job/);
+  global.fetch=async(url)=>url.includes("/workflows/")?Response.json({workflow_runs:[{id:321,display_title:"RepoVault "+job.id}]}):Response.json({id:321,display_title:"RepoVault "+job.id,status:"completed",conclusion:"success"});
+  const result=await refreshJob(db,token,job.id);assert.equal(result.state,"completed");assert.equal(result.run_id,321);assert.equal((await listJobs(db))[0].conclusion,"success");
+});
+test("explicit rejection permits a new attempt",async t=>{
+  const {db}=await fixture(t);global.fetch=async()=>new Response(null,{status:403});
+  assert.equal((await submitJob(db,token,input)).state,"rejected");
+  global.fetch=async()=>successDispatch();
+  assert.equal((await submitJob(db,token,input)).state,"submitted");
+});
+test("publish requires matching confirmation and successful validation",async t=>{
+  const {db}=await fixture(t);const target=await targetFor("example/project");
+  global.fetch=async()=>successDispatch();
+  await assert.rejects(submitJob(db,token,{...input,publish:true,confirm:"wrong"}),/Confirm exact/);
+  await assert.rejects(submitJob(db,token,{...input,publish:true,confirm:target}),/Successful validation/);
+  const job=await submitJob(db,token,input);
+  global.fetch=async()=>Response.json({id:123,display_title:"RepoVault "+job.id,status:"completed",conclusion:"success"});
+  await refreshJob(db,token,job.id);
+  global.fetch=async(url,opts)=>{assert.equal(JSON.parse(opts.body).inputs.publish,true);return Response.json({workflow_run_id:124})};
+  assert.equal((await submitJob(db,token,{...input,publish:true,confirm:target})).run_id,124);
+});
+test("mismatched remote title cannot change local job",async t=>{
+  const {db}=await fixture(t);global.fetch=async()=>successDispatch();
+  const job=await submitJob(db,token,input);
+  global.fetch=async()=>Response.json({id:123,display_title:"unrelated",status:"completed",conclusion:"success"});
+  await assert.rejects(refreshJob(db,token,job.id),/Run identity mismatch/);
+  assert.equal((await listJobs(db))[0].state,"submitted");
+});

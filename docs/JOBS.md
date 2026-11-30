@@ -27,3 +27,9 @@ GET /api/jobs；POST /api/jobs（resourceId、publish、正式推送时 confirm�
 ## 验收范围
 
 本地 SQLite 已验证迁移与四项活动任务约束，未运行真实 GitHub dispatch、完整 TypeScript 工程或浏览器，未配置凭据，也未创建实际第三方镜像。目标名称使用来源摘要避免常见名称碰撞，不使用旧的无摘要命名自动映射。旧手动工作流仍可使用原目标规则。
+
+## 首次真实验证（建议）
+
+从手机打开 RepoVault，在资源库登记 https://github.com/github/gitignore（公开 CC0 项目），管理模式选独立镜像。保存后在镜像页面点验证镜像；确认只克隆不推送，并在任务中心核对状态。首次验证可能消耗 Actions 免费额度，运行前检查额度。无需先创建镜像仓库或配置 VAULT_MIRROR_TOKEN。验证成功仍不表示永久备份完成。正式推送前按上面的目标与权限要求配置。
+
+任务请求现统一去除 Actions Token 首尾空白并校验格式，提交和查询设 15 秒请求超时；超时不自动重试，以免重复执行。新增六项 SQLite 与模拟 GitHub API 回归测试。未实际触发远程任务。
