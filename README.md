@@ -256,7 +256,7 @@ npm run dev
 | **OpenSource Index** | 独立资源索引、JSON Schema、管理规范 | [仓库](https://github.com/OpenSource-Vault/opensource-index) · [管理规范](https://github.com/OpenSource-Vault/opensource-index/blob/main/docs/POLICY.md) |
 | **OpenSource-Vault** | 组织及授权的独立镜像仓库 | [组织主页](https://github.com/OpenSource-Vault) |
 
-关联仓库为私有资源时需使用已授权 GitHub 账号访问。OpenSource Index 不等于当前 D1 资源库，二者尚未自动同步。v1.0.0 将 Index 升级为独立业务档案与恢复索引，具体见 [接入方案](docs/INDEX-INTEGRATION.md)。
+关联仓库为私有资源时需使用已授权 GitHub 账号访问。OpenSource Index 不等于当前 D1 资源库，二者尚未自动同步。设置 → 账户与安全 → 独立索引备份已提供一致性快照预览、摘要和同一文件下载。v1.0.0 将 Index 升级为独立业务档案与恢复索引，具体见 [接入方案](docs/INDEX-INTEGRATION.md)。
 
 ## 当前状态与开发路线
 

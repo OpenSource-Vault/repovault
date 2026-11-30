@@ -5,7 +5,7 @@ const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const {execFileSync}=require("node:child_process");
 const out=fs.mkdtempSync(path.join(os.tmpdir(),"repovault-backup-"));
 execFileSync(process.execPath,[require.resolve("typescript/bin/tsc"),"--project","tsconfig.json","--noEmit","false","--module","commonjs","--moduleResolution","node","--outDir",out],{cwd:path.resolve(__dirname,"..")});
-const {exportBackup,previewRestore,restoreBackup,checksum,auditEvent,auditRoute,listAudit}=require(path.join(out,"backup.js"));
+const {exportBackup,indexSnapshot,previewRestore,restoreBackup,checksum,auditEvent,auditRoute,listAudit}=require(path.join(out,"backup.js"));
 const {register}=require(path.join(out,"resources.js"));
 const worker=require(path.join(out,"index.js")).default;
 process.on("exit",()=>fs.rmSync(out,{recursive:true,force:true}));
@@ -78,4 +78,24 @@ test("backup and restore APIs require authorization; cross-origin mutation denie
  const restore=await worker.fetch(new Request(base+"/api/backup/restore",{method:"POST",headers:{...h,"Content-Type":"application/json"},body:JSON.stringify({backup,confirm:backup.sha256})}),env);
  assert.equal(restore.status,200);
  assert.equal((await listAudit(db,0)).events[0].kind,"backup_restore");
+});
+
+test("Index preview uses exact backup payload and stable content fingerprint",async t=>{
+ const {db,raw}=fixture(t);await register(db,{url:"https://github.com/example/a",mode:"star",notes:"中文"});
+ const first=await indexSnapshot(db),next=await indexSnapshot(db);
+ assert.equal(first.contentSha256,next.contentSha256);
+ assert.equal(first.backup.sha256,await checksum(first.backup.payload));
+ assert.equal(first.bytes,Buffer.byteLength(JSON.stringify(first.backup)));
+ assert.equal(first.counts.resources,1);assert.equal(first.totalRows,1);
+ raw.exec("UPDATE resources SET notes='changed'");
+ assert.notEqual((await indexSnapshot(db)).contentSha256,first.contentSha256);
+ const preview=await previewRestore(db,first.backup);assert.equal(preview.skip,1);
+});
+test("Index snapshot endpoint is authorized and no-store",async t=>{
+ const {db}=fixture(t),secret="sample-very-long-access-key-1234567890",env={DB:db,REPOVAULT_ACCESS_KEY:secret};
+ const url="https://example.test/api/index-snapshot";
+ assert.equal((await worker.fetch(new Request(url),env)).status,401);
+ const res=await worker.fetch(new Request(url,{headers:{Authorization:"Bearer "+secret}}),env);
+ assert.equal(res.status,200);assert.equal(res.headers.get("cache-control"),"no-store");
+ const data=await res.json();assert.match(data.contentSha256,/^[a-f0-9]{64}$/);assert.equal(data.totalRows,0);
 });

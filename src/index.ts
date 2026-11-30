@@ -1,4 +1,4 @@
-import { exportBackup, previewRestore, restoreBackup, auditEvent, auditRoute, listAudit } from "./backup";
+import { exportBackup, indexSnapshot, previewRestore, restoreBackup, auditEvent, auditRoute, listAudit } from "./backup";
 import { listOrganizationRepositories, GitHubReadError } from "./github";
 import { bulkRegister, cachedMetadata, fetchMetadata, searchResources, operationStatus, operate } from "./management";
 import { authorized, createSession, readSession, revokeSession, clearCookie, sameOrigin } from "./auth";
@@ -33,13 +33,14 @@ const worker = {
       const origin=request.headers.get("Origin");
       if((origin!==null&&!sameOrigin(request))||(!request.headers.has("Authorization")&&!sameOrigin(request)))return json({error:"Forbidden origin"},403);
     }
-    if(path==="/api/backup"||path==="/api/backup/preview"||path==="/api/backup/restore"||path==="/api/audit"){
-      const read=path==="/api/backup"||path==="/api/audit";
+    if(path==="/api/index-snapshot"||path==="/api/backup"||path==="/api/backup/preview"||path==="/api/backup/restore"||path==="/api/audit"){
+      const read=path==="/api/index-snapshot"||path==="/api/backup"||path==="/api/audit";
       if(request.method!==(read?"GET":"POST"))return json({error:"Method not allowed"},405);
       if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
       if(!env.DB)return json({error:"Database not configured"},503);
       try{
         if(path==="/api/audit")return json(await listAudit(env.DB,Number(new URL(request.url).searchParams.get("before")||0)));
+        if(path==="/api/index-snapshot")return json(await indexSnapshot(env.DB));
         if(path==="/api/backup"){
           const backup=await exportBackup(env.DB);
           return new Response(JSON.stringify(backup),{headers:{...headers,"Content-Type":"application/json; charset=utf-8","Content-Disposition":'attachment; filename="repovault-backup-'+backup.payload.createdAt.slice(0,10)+'.json"'}});

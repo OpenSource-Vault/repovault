@@ -52,3 +52,7 @@ opensource-index/
 - [OpenSource Index](https://github.com/OpenSource-Vault/opensource-index)
 - [Vault Sync](https://github.com/OpenSource-Vault/vault-sync)
 - [正式版验收清单](RELEASE-CHECKLIST.md)
+
+
+## I1 当前进展
+Index 已提供业务快照 v1 契约与 Node 离线工具；RepoVault 提供只读 /api/index-snapshot 和独立索引备份预览、下载。同一 JSON 可用原恢复预检；内容指纹忽略生成时间，包含所有九张业务表。I2 固定私有目标、远程提交与回读尚待实现。

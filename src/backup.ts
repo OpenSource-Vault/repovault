@@ -35,6 +35,13 @@ export async function exportBackup(db:Database){
  if(new TextEncoder().encode(JSON.stringify(result)).byteLength>BYTES)throw new InputError("备份超过1 MiB上限");
  return result;
 }
+export async function indexSnapshot(db:Database){
+ const backup=await exportBackup(db);
+ const tables=backup.payload.tables;
+ const ordered=Object.fromEntries(Object.entries(TABLES).map(([name,cols])=>[name,tables[name as Table].map(row=>JSON.stringify(Object.fromEntries(cols.map(c=>[c,row[c]])))).sort()]));
+ const counts=Object.fromEntries(Object.entries(tables).map(([name,rows])=>[name,rows.length]));
+ return {backup,contentSha256:await checksum(ordered),bytes:new TextEncoder().encode(JSON.stringify(backup)).byteLength,counts,totalRows:Object.values(counts).reduce((a,b)=>a+b,0)};
+}
 function object(x:unknown):x is Record<string,unknown>{return Boolean(x)&&typeof x==="object"&&!Array.isArray(x);}
 async function validate(input:unknown){
  if(!object(input)||!object(input.payload)||typeof input.sha256!=="string"||! /^[a-f0-9]{64}$/.test(input.sha256))throw new InputError("无效备份格式");

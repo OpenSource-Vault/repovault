@@ -8,7 +8,7 @@ test("header search replaces logout; settings groups and overlay are unique",()=
  const account=HTML.split('id="account-panel"')[1].split("</section>")[0];for(const id of ["logout","configuration","session-info","backup-open","audit-open"])assert.ok(account.includes('id="'+id+'"'));
  for(const id of ["account-open","appearance-open","help-open","related-open","global-search-page","discover-form"])assert.equal(HTML.split('id="'+id+'"').length,2);
  assert.ok(!HTML.includes('id="resource-discover"'));assert.ok(!JS.includes('menuTile("全库搜索"'));assert.ok(CSS.includes("#global-search-page{position:fixed"));
- assert.ok(JS.includes('["backup","audit"].includes(settingsView)?"account":"main"'));
+ assert.ok(JS.includes('["backup","audit","index"].includes(settingsView)?"account":"main"'));
 });
 test("recent tasks expand in place to only three latest records",()=>{
  const segment=JS.slice(JS.indexOf("function renderHomeActivity(){"),JS.indexOf("function taskState(",JS.indexOf("function renderHomeActivity(){")));
