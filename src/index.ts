@@ -72,7 +72,12 @@ export default {
         if (request.headers.get("Origin") && request.headers.get("Origin") !== new URL(request.url).origin) return json({error:"Forbidden origin"},403);
         if (!env.GITHUB_ACTIONS_TOKEN) return json({error:"Actions token not configured"},503);
         if (jobId) return json(await refreshJob(env.DB,env.GITHUB_ACTIONS_TOKEN,jobId[1]));
-        return json(await submitJob(env.DB,env.GITHUB_ACTIONS_TOKEN,await readInput(request)),202);
+        const input=await readInput(request);
+        if (env.GITHUB_MIRROR_ADMIN_TOKEN && input && typeof input==="object" && (input as {publish?:unknown}).publish===true) {
+          const target=await inspectTarget(env.DB,env.GITHUB_MIRROR_ADMIN_TOKEN,Number((input as {resourceId?:unknown}).resourceId));
+          if(target.state!=="ready")throw new InputError("目标尚未就绪，请先检查 / 准备目标");
+        }
+        return json(await submitJob(env.DB,env.GITHUB_ACTIONS_TOKEN,input),202);
       } catch(e) { return e instanceof InputError ? json({error:e.message},400) : e instanceof JobLookupError ? json({error:e.message},502) : json({error:"任务请求异常，请先核对 GitHub 运行记录，不要重复提交"},502); }
     }
     const resourceId = /^\/api\/resources\/([1-9][0-9]*)$/.exec(path);
