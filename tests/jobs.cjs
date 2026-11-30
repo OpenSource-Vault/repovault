@@ -65,3 +65,6 @@ test("mismatched remote title cannot change local job",async t=>{
   await assert.rejects(refreshJob(db,token,job.id),/Run identity mismatch/);
   assert.equal((await listJobs(db))[0].state,"submitted");
 });
+
+test("204 accepted without run ID still blocks duplicate submission",async t=>{const {db}=await fixture(t);global.fetch=async(url,opts)=>{assert.equal(JSON.parse(opts.body).return_run_details,true);return new Response(null,{status:204});};const j=await submitJob(db,token,input);assert.equal(j.state,"submitted");assert.equal(j.run_id,null);await assert.rejects(submitJob(db,token,input),/Active job/);});
+test("lookup exposes safe status without raw upstream error",async t=>{const {db}=await fixture(t);global.fetch=async()=>{throw Error("network")};const j=await submitJob(db,token,input);global.fetch=async()=>new Response("private detail",{status:403});await assert.rejects(refreshJob(db,token,j.id),/HTTP 403/);assert.equal((await listJobs(db))[0].state,"unknown");});

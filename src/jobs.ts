@@ -19,7 +19,7 @@ export async function targetFor(source: string) {
 function headers(token: string) {
   token = token.trim();
   if (!/^[A-Za-z0-9_-]{20,1024}$/.test(token)) throw new InputError("Invalid Actions token format");
-  return {Authorization:"Bearer "+token, Accept:"application/vnd.github+json", "User-Agent":"RepoVault", "X-GitHub-Api-Version":"2026-03-10", "Content-Type":"application/json"};
+  return {Authorization:"Bearer "+token, Accept:"application/vnd.github+json", "User-Agent":"RepoVault", "X-GitHub-Api-Version":"2022-11-28", "Content-Type":"application/json"};
 }
 export async function listJobs(db: Database) {
   return all<Job>(db, "SELECT * FROM mirror_jobs ORDER BY created_at DESC,id DESC LIMIT 100");
@@ -43,14 +43,25 @@ export async function submitJob(db: Database, token: string, input: unknown) {
   if (!inserted) throw new InputError("Active job exists or resource changed");
   let state = "unknown", runId = 0;
   try {
-    const response = await fetch(BASE+"/workflows/manual-mirror.yml/dispatches",{method:"POST",headers:requestHeaders,redirect:"error",signal:AbortSignal.timeout(15000),body:JSON.stringify({ref:"main",inputs:{source,target,publish:x.publish,request_id:jobId}})});
+    const response = await fetch(BASE+"/workflows/manual-mirror.yml/dispatches",{method:"POST",headers:requestHeaders,redirect:"manual",signal:AbortSignal.timeout(15000),body:JSON.stringify({ref:"main",return_run_details:true,inputs:{source,target,publish:x.publish,request_id:jobId}})});
     if (response.status === 200) {
       const body = await response.json() as {workflow_run_id?:number};
       if (Number.isSafeInteger(body.workflow_run_id) && body.workflow_run_id! > 0) {runId=body.workflow_run_id!;state="submitted";}
-    } else if ([400,401,403,404,422].includes(response.status)) state="rejected";
+    } else if (response.status === 204) state="submitted";
+    else if ([400,401,403,404,422].includes(response.status)) state="rejected";
   } catch { /* uncertain delivery: never automatically retry */ }
   await write(db,"UPDATE mirror_jobs SET state=?,run_id=NULLIF(?,0),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='dispatching'",state,runId,jobId);
   return {id:jobId,target,state,run_id:runId||null};
+}
+export class JobLookupError extends Error {}
+async function lookup(url: string, token: string): Promise<Response> {
+  const requestHeaders = headers(token);
+  let response: Response;
+  try {
+    response = await fetch(url,{headers:requestHeaders,redirect:"manual",signal:AbortSignal.timeout(15000)});
+  } catch { throw new JobLookupError("GitHub 状态查询网络异常，请检查 Actions 连接"); }
+  if (!response.ok) throw new JobLookupError("GitHub 状态查询失败 (HTTP "+response.status+")");
+  return response;
 }
 export async function refreshJob(db: Database, token: string, id: string) {
   const job = (await all<Job>(db,"SELECT * FROM mirror_jobs WHERE id=?",id))[0];
@@ -58,15 +69,14 @@ export async function refreshJob(db: Database, token: string, id: string) {
   if (!["submitted","unknown","dispatching"].includes(job.state)) return job;
   let runId=job.run_id;
   if (!runId) {
-    const response=await fetch(BASE+"/workflows/manual-mirror.yml/runs?event=workflow_dispatch&per_page=100",{headers:headers(token),redirect:"error",signal:AbortSignal.timeout(15000)});
-    if (!response.ok) throw Error("GitHub lookup failed");
+    const response=await lookup(BASE+"/workflows/manual-mirror.yml/runs?event=workflow_dispatch&per_page=100",token);
     const data=await response.json() as {workflow_runs:{id:number;display_title:string}[]};
+    if (!Array.isArray(data.workflow_runs)) throw new JobLookupError("GitHub 运行列表响应异常");
     const match=data.workflow_runs.filter(r=>r.display_title==="RepoVault "+id);
     if (match.length!==1 || !Number.isSafeInteger(match[0].id) || match[0].id<1) return job;
     runId=match[0].id;
   }
-  const response=await fetch(BASE+"/runs/"+runId,{headers:headers(token),redirect:"error",signal:AbortSignal.timeout(15000)});
-  if (!response.ok) throw Error("GitHub lookup failed");
+  const response=await lookup(BASE+"/runs/"+runId,token);
   const run=await response.json() as {id:number;display_title:string;status:string;conclusion:string|null};
   if (run.id!==runId || run.display_title!=="RepoVault "+id) throw Error("Run identity mismatch");
   const done=run.status==="completed";

@@ -3,7 +3,7 @@ import { HTML, CSS, JS } from "./ui";
 import { MANIFEST, ICON, ICON_PNG, SW } from "./pwa";
 import { Database, InputError, listResources, register, readInput, updateResource, exportResources } from "./resources";
 
-import { listJobs, submitJob, refreshJob } from "./jobs";
+import { listJobs, submitJob, refreshJob, JobLookupError } from "./jobs";
 import { diagnose } from "./diagnostics";
 
 interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string }
@@ -58,7 +58,7 @@ export default {
         if (!env.GITHUB_ACTIONS_TOKEN) return json({error:"Actions token not configured"},503);
         if (jobId) return json(await refreshJob(env.DB,env.GITHUB_ACTIONS_TOKEN,jobId[1]));
         return json(await submitJob(env.DB,env.GITHUB_ACTIONS_TOKEN,await readInput(request)),202);
-      } catch(e) { return e instanceof InputError ? json({error:e.message},400) : json({error:"Job request failed; inspect history before retry"},502); }
+      } catch(e) { return e instanceof InputError ? json({error:e.message},400) : e instanceof JobLookupError ? json({error:e.message},502) : json({error:"任务请求异常，请先核对 GitHub 运行记录，不要重复提交"},502); }
     }
     const resourceId = /^\/api\/resources\/([1-9][0-9]*)$/.exec(path);
     if (path === "/api/resources/export" || resourceId) {
