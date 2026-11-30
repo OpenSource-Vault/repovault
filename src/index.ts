@@ -7,7 +7,7 @@ import { listJobs, submitJob, refreshJob, JobLookupError } from "./jobs";
 import { diagnose } from "./diagnostics";
 import { inspectTarget, prepareTarget, TargetError } from "./targets";
 import { monitorStatus, configureMonitor, checkNow, scheduledMonitor } from "./monitor";
-import { listArchives, submitArchive, refreshArchive } from "./archives";
+import { listArchives, submitArchive, refreshArchive, releaseCatalog } from "./archives";
 
 interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string; MONITOR_SCHEDULER_ENABLED?: string }
 
@@ -49,6 +49,15 @@ export default {
       if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);
       if (!(await authorized(request, env.REPOVAULT_ACCESS_KEY))) return json({error:"Unauthorized"},401);
       return json({database:Boolean(env.DB),githubRead:Boolean(env.GITHUB_READ_TOKEN),githubActions:Boolean(env.GITHUB_ACTIONS_TOKEN)});
+    }
+    const catalogId=/^\/api\/archive-catalog\/([1-9][0-9]*)$/.exec(path);
+    if(catalogId){
+      if(request.method!=="GET")return json({error:"Method not allowed"},405);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY)))return json({error:"Unauthorized"},401);
+      if(!env.DB)return json({error:"Database not configured"},503);
+      const q=new URL(request.url).searchParams;
+      try{return json(await releaseCatalog(env,Number(catalogId[1]),Number(q.get("release")||0),Number(q.get("page")||1)));}
+      catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"上游发行列表查询失败"},502);}
     }
     const archiveId=/^\/api\/archives\/([0-9a-f-]{36})\/refresh$/.exec(path);
     if(path==="/api/archives"||archiveId){
@@ -145,7 +154,7 @@ export default {
       }
     }
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-    if (path === "/health") return json({ service: "repovault", version: "0.9.0-dev" });
+    if (path === "/health") return json({ service: "repovault", version: "0.9.1-dev" });
     if (path === "/icon-192.png") return new Response(Uint8Array.from(atob(ICON_PNG), c=>c.charCodeAt(0)), {headers:{...headers,"Content-Type":"image/png"}});
     const assets: Record<string, [string, string]> = { "/": [HTML, "text/html"], "/style.css": [CSS, "text/css"], "/app.js": [JS, "text/javascript"], "/manifest.webmanifest": [MANIFEST, "application/manifest+json"], "/icon.svg": [ICON, "image/svg+xml"], "/sw.js": [SW, "text/javascript"] };
     if (Object.hasOwn(assets, path)) {

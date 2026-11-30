@@ -11,7 +11,7 @@ const {register}=require(path.join(out,"resources.js"));
 process.on("exit",()=>fs.rmSync(out,{recursive:true,force:true}));
 async function fixture(t,backed=true){
  const raw=new DatabaseSync(":memory:");t.after(()=>raw.close());
- for(const name of ["0002_resources.sql","0003_mirror_jobs.sql","0005_archive_jobs.sql"])raw.exec(fs.readFileSync(path.join(__dirname,"../migrations",name),"utf8"));
+ for(const name of ["0002_resources.sql","0003_mirror_jobs.sql","0005_archive_jobs.sql","0006_archive_selection.sql"])raw.exec(fs.readFileSync(path.join(__dirname,"../migrations",name),"utf8"));
  const db={prepare(q){return {bind(...v){return {async run(){return {success:true,meta:{changes:Number(raw.prepare(q).run(...v).changes)}}},async all(){return {success:true,results:raw.prepare(q).all(...v)}}}}}}};
  await register(db,{url:"https://github.com/example/project",mode:"mirror"});
  const target=await targetFor("example/project");
@@ -62,4 +62,11 @@ test("unknown archive dispatch remains protected; exact correlation reconciles",
  const j=await submitArchive(env,{resourceId:1,publish:false});assert.equal(j.state,"unknown");
  await assert.rejects(submitArchive(env,{resourceId:1,publish:false}),/活动归档/);assert.equal(count(),1);
  assert.equal((await refreshArchive(env,j.id)).state,"completed");
+});
+
+test("selected release and asset scope is stored and dispatches only selected IDs",async t=>{
+ const {db,env,target}=await fixture(t);const count=mock(target,{release:true});
+ const j=await submitArchive(env,{resourceId:1,publish:true,confirm:target,releaseId:123,assetId:456});
+ const row=(await listArchives(db))[0];assert.equal(row.release_id,123);assert.equal(row.asset_id,456);assert.equal(count(),1);
+ await assert.rejects(submitArchive(env,{resourceId:1,publish:true,confirm:target,assetId:456}),/Invalid Release/);
 });

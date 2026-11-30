@@ -1,7 +1,7 @@
 import {Database,InputError} from "./resources";
 import {inspectTarget} from "./targets";
 const BASE="https://api.github.com/repos/OpenSource-Vault/vault-sync/actions";
-type Job={id:string;resource_id:number;source:string;target:string;publish:number;state:string;run_id:number|null;conclusion:string|null;archive_url:string|null};
+type Job={id:string;resource_id:number;source:string;target:string;publish:number;state:string;run_id:number|null;conclusion:string|null;archive_url:string|null;release_id:number|null;asset_id:number|null};
 type Env={DB?:Database;GITHUB_ACTIONS_TOKEN?:string;GITHUB_READ_TOKEN?:string;GITHUB_MIRROR_ADMIN_TOKEN?:string};
 async function all<T>(db:Database,sql:string,...args:(string|number)[]){const q=await db.prepare(sql).bind(...args).all<T>();if(!q.success)throw Error("Archive DB read failed");return q.results;}
 async function write(db:Database,sql:string,...args:(string|number)[]){const q=await db.prepare(sql).bind(...args).run();if(!q.success)throw Error("Archive DB write failed");return q.meta.changes;}
@@ -11,20 +11,22 @@ export async function listArchives(db:Database){return all<Job>(db,"SELECT * FRO
 export async function submitArchive(env:Env,input:unknown){
  const db=env.DB!;
  if(!input||typeof input!=="object"||Array.isArray(input))throw new InputError("Invalid archive request");
- const x=input as {resourceId?:unknown;publish?:unknown;confirm?:unknown};
+ const x=input as {resourceId?:unknown;publish?:unknown;confirm?:unknown;releaseId?:unknown;assetId?:unknown};
  if(typeof x.resourceId!=="number"||!Number.isSafeInteger(x.resourceId)||x.resourceId<1||typeof x.publish!=="boolean")throw new InputError("Invalid archive request");
  if(!env.GITHUB_ACTIONS_TOKEN||!env.GITHUB_MIRROR_ADMIN_TOKEN)throw new InputError("需要现有 Actions 和镜像管理令牌");
+ const release=x.releaseId??0,asset=x.assetId??0;
+ if(typeof release!=="number"||!Number.isSafeInteger(release)||release<0||typeof asset!=="number"||!Number.isSafeInteger(asset)||asset<0||(asset&&!release))throw new InputError("Invalid Release / asset ID");
  const t=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,x.resourceId);
  if(t.state!=="ready")throw new InputError("目标未就绪");
  if(x.publish&&x.confirm!==t.target)throw new InputError("确认完整目标名称");
  const backed=await all<Job>(db,"SELECT id FROM mirror_jobs WHERE resource_id=? AND source=? AND target=? AND publish=1 AND state='completed' AND conclusion='success' LIMIT 1",x.resourceId,t.source,t.target);
  if(!backed.length)throw new InputError("先完成正式 Git 镜像");
  const h=headers(env.GITHUB_ACTIONS_TOKEN),id=crypto.randomUUID();
- const inserted=await write(db,"INSERT INTO archive_jobs(id,resource_id,source,target,publish,state) SELECT ?,id,?,?,?,'dispatching' FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=? ON CONFLICT DO NOTHING",id,t.source,t.target,x.publish?1:0,x.resourceId,"https://github.com/"+t.source);
+ const inserted=await write(db,"INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,release_id,asset_id) SELECT ?,id,?,?,?,'dispatching',NULLIF(?,0),NULLIF(?,0) FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=? ON CONFLICT DO NOTHING",id,t.source,t.target,x.publish?1:0,release,asset,x.resourceId,"https://github.com/"+t.source);
  if(!inserted)throw new InputError("已有活动归档或资源已变更");
  let state="unknown",runId=0;
  try{
-  const res=await fetch(BASE+"/workflows/release-archive.yml/dispatches",{method:"POST",headers:h,redirect:"manual",signal:AbortSignal.timeout(15000),body:JSON.stringify({ref:"main",return_run_details:true,inputs:{source:t.source,target:t.target,publish:x.publish,request_id:id}})});
+  const res=await fetch(BASE+"/workflows/release-archive.yml/dispatches",{method:"POST",headers:h,redirect:"manual",signal:AbortSignal.timeout(15000),body:JSON.stringify({ref:"main",return_run_details:true,inputs:{source:t.source,target:t.target,publish:x.publish,request_id:id,release_id:release?String(release):"",asset_id:asset?String(asset):""}})});
   if(res.status===204)state="submitted";
   else if(res.status===200){const data=await res.json() as {workflow_run_id?:number};if(Number.isSafeInteger(data.workflow_run_id)&&data.workflow_run_id!>0){runId=data.workflow_run_id!;state="submitted";}}
   else if([400,401,403,404,422].includes(res.status))state="rejected";
@@ -66,4 +68,31 @@ export async function refreshArchive(env:Env,id:string){
  const conclusion=done?(run.conclusion||"unknown"):"";
  await write(db,"UPDATE archive_jobs SET state=?,run_id=?,conclusion=NULLIF(?,''),archive_url=COALESCE(NULLIF(?,''),archive_url),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state IN ('dispatching','submitted','unknown','completed')",done?"completed":"submitted",runId,conclusion,archive,id);
  return {...j,state:done?"completed":"submitted",run_id:runId,conclusion:conclusion||null,archive_url:archive||j.archive_url};
+}
+
+type Asset={id:number;name:string;size:number};
+function safeAsset(x:any):x is Asset{return Number.isSafeInteger(x?.id)&&x.id>0&&typeof x.name==="string"&&Number.isSafeInteger(x.size)&&x.size>=0;}
+export async function releaseCatalog(env:Env,id:number,release:number,page:number){
+ if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(release)||release<0||!Number.isSafeInteger(page)||page<1||page>100)throw new InputError("Invalid catalog request");
+ const db=env.DB!;
+ const row=(await all<{upstream_url:string}>(db,"SELECT upstream_url FROM resources WHERE id=? AND mode='mirror' AND status='registered'",id))[0];
+ const source=row?.upstream_url.replace(/^https:\/\/github\.com\//,"");
+ if(!source||! /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/.test(source)||[".",".."].includes(source.split("/")[1]))throw new InputError("Invalid source");
+ const base="https://api.github.com/repos/"+source+"/releases";
+ const url=base+(release?"/"+release+"/assets":"")+"?per_page=20&page="+page;
+ const response=await fetch(url,{headers:{Accept:"application/vnd.github+json","User-Agent":"RepoVault","X-GitHub-Api-Version":"2022-11-28"},redirect:"manual",signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw new InputError("上游发行列表读取失败 (HTTP "+response.status+")");
+ const reader=response.body?.getReader();if(!reader)throw new InputError("空响应");
+ const decoder=new TextDecoder();let bytes=0,body="";
+ try{while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>2000000){await reader.cancel();throw new InputError("发行列表超过读取上限");}body+=decoder.decode(value,{stream:true});}body+=decoder.decode();}
+ finally{reader.releaseLock();}
+ const data=JSON.parse(body);
+ if(!Array.isArray(data)||data.length>20)throw new InputError("发行列表格式异常");
+ const next=response.headers.get("Link")?.includes('rel="next"')?page+1:null;
+ if(release){
+  if(!data.every(safeAsset))throw new InputError("附件列表格式异常");
+  return {source,release,assets:data.map(x=>({id:x.id,name:x.name.slice(0,255),size:x.size})),next};
+ }
+ const releases=data.filter(x=>x?.draft===false&&Number.isSafeInteger(x.id)&&x.id>0&&typeof x.tag_name==="string").map(x=>({id:x.id,tag:x.tag_name.slice(0,200),name:typeof x.name==="string"?x.name.slice(0,200):"",published:typeof x.published_at==="string"?x.published_at.slice(0,10):""}));
+ return {source,releases,next};
 }
