@@ -11,11 +11,11 @@ test('read-only backend authorization and response filtering', async () => {
   try {
     execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '--noEmit', 'false', '--module', 'commonjs', '--moduleResolution', 'node', '--outDir', out], { cwd: path.resolve(__dirname, '..'), stdio: 'inherit' });
     const worker = require(path.join(out, 'index.js')).default;
-    const key = 'x'.repeat(40), env = { REPOVAULT_ACCESS_KEY: key, GITHUB_READ_TOKEN: 'mock-token' };
+    const key = 'x'.repeat(40), env = { REPOVAULT_ACCESS_KEY: key, GITHUB_READ_TOKEN: 'github_pat_mock_test_token_123456789' };
     let calls = 0;
     global.fetch = async (url, opts) => {
       calls++;
-      assert.equal(opts.headers.Authorization, 'Bearer mock-token');
+      assert.equal(opts.headers.Authorization, 'Bearer github_pat_mock_test_token_123456789');
       assert.match(url, /^https:\/\/api.github.com\/orgs\/OpenSource-Vault\/repos/);
       return Response.json([{ id: 1, full_name: 'OpenSource-Vault/repovault', private: true, fork: false, archived: false, secret: 'not returned' }, { id: 2, full_name: 'Other/secret' }]);
     };
@@ -46,6 +46,29 @@ test('read-only backend authorization and response filtering', async () => {
       assert.equal(body.upstreamStatus,status);
       assert(!JSON.stringify(body).includes("private upstream details"));
     }
+    const checkRead = async (code, token = env.GITHUB_READ_TOKEN) => {
+      const result = await worker.fetch(req('/api/repositories', key), {...env,GITHUB_READ_TOKEN:token});
+      assert.equal(result.status,502);
+      assert.equal((await result.json()).code,code);
+    };
+    global.fetch = async () => {throw Error("do not disclose");};
+    await checkRead("request_failed");
+    await checkRead("invalid_token_format","Bearer "+env.GITHUB_READ_TOKEN);
+    global.fetch = async () => new Response("not JSON",{status:200});
+    await checkRead("invalid_json");
+    global.fetch = async () => new Response(null,{status:302,headers:{location:"https://example.org/steal"}});
+    await checkRead("redirect_rejected");
+    let redirects=0;
+    global.fetch=async(url,opts)=>{
+      assert.equal(opts.headers.Authorization,"Bearer "+env.GITHUB_READ_TOKEN);
+      redirects++;
+      if(redirects===1)return new Response(null,{status:301,headers:{location:"https://api.github.com/organizations/362777153/repos?per_page=100&page=1"}});
+      assert.match(url,/organizations\/362777153\/repos/);
+      return Response.json([{id:1,full_name:"OpenSource-Vault/repovault"}]);
+    };
+    const followed=await worker.fetch(req('/api/repositories',key),{...env,GITHUB_READ_TOKEN:" "+env.GITHUB_READ_TOKEN+"\n"});
+    assert.equal(followed.status,200);
+    assert.equal(redirects,2);
     const page = await worker.fetch(req('/'), {});
     assert.equal(page.status, 200);
     assert.match(await page.text(), /RepoVault/);
