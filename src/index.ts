@@ -8,7 +8,7 @@ import { diagnose } from "./diagnostics";
 import { inspectTarget, prepareTarget, TargetError } from "./targets";
 import { monitorStatus, configureMonitor, checkNow, scheduledMonitor } from "./monitor";
 
-interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string }
+interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string; MONITOR_SCHEDULER_ENABLED?: string }
 
 async function authorized(request: Request, key?: string): Promise<boolean> {
   if (!key || key.length < 32) return false;
@@ -34,7 +34,7 @@ function json(body: unknown, status = 200) {
 }
 
 export default {
-  async scheduled(_event:unknown,env:Env):Promise<void>{await scheduledMonitor(env);},
+  async scheduled(_event:unknown,env:Env):Promise<void>{if(env.MONITOR_SCHEDULER_ENABLED==="true")await scheduledMonitor(env);},
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === "/api/diagnostics") {
@@ -56,10 +56,12 @@ export default {
       if(!env.DB)return json({error:"Database not configured"},503);
       try{
         const id=Number(monitorId[1]);
-        if(request.method==="GET")return json(await monitorStatus(env.DB,id));
+        const schedulerAvailable=env.MONITOR_SCHEDULER_ENABLED==="true";
+        if(request.method==="GET")return json({...await monitorStatus(env.DB,id),schedulerAvailable});
         if(request.headers.get("Origin")&&request.headers.get("Origin")!==new URL(request.url).origin)return json({error:"Forbidden origin"},403);
         const input=await readInput(request);
-        return json(monitorId[2]?await checkNow(env,id):await configureMonitor(env.DB,id,input));
+        if(!monitorId[2]&&!schedulerAvailable&&(input as {mode?:unknown}|null)?.mode!=="off")throw new InputError("账户 Cron Trigger 额度已满，定时器未启用；请使用手动检查和同步");
+        return json({...await (monitorId[2]?checkNow(env,id):configureMonitor(env.DB,id,input)),schedulerAvailable});
       }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"监控请求异常，请检查配置"},502);}
     }
     const targetId = /^\/api\/targets\/([1-9][0-9]*)$/.exec(path);

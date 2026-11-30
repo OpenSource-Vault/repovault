@@ -201,7 +201,7 @@ function renderMirrors(){
   const list=$("mirrors-list");list.replaceChildren();
   for(const r of registryRows.filter(r=>r.mode==="mirror")){
     const card=el("article",undefined,"repo");
-    card.append(el("strong",r.upstream_url),el("p",r.category+" · "+(r.status==="paused"?"已暂停":"已登记，未验收备份"),"muted"));
+    card.append(el("strong",r.upstream_url),el("p",r.category+" · "+(r.status==="paused"?"已暂停":"已登记 · 查看监控与任务状态"),"muted"));
     const edit=el("button","编辑登记");edit.onclick=()=>{showPage("resources");editResource(r);};card.append(edit);
     if(r.status==="registered"){const mon=el("div",undefined,"muted");const status=el("p","尚未读取监控状态");mon.append(status);const inspect=el("button","监控设置");inspect.onclick=()=>showMonitor(r,mon);const check=el("button","检查更新");check.onclick=()=>runMonitor(r,mon,true);card.append(mon,inspect,check);const verify=el("button","验证镜像");verify.onclick=()=>{showPage("jobs");submitMirror(r.id,false);};card.append(verify);}
     list.append(card);
@@ -221,6 +221,8 @@ function displayMonitor(box,m){
   const states={unchecked:"未检查",checking:"检查中",current:"引用已覆盖",changes:"发现差异",busy:"已有任务",blocked:"需要人工处理",submitted:"已尝试提交",check_failed:"检查失败"};
   const modes={off:"关闭",check:"自动检查",sync:"自动同步"};
   box.replaceChildren(el("p","监控："+modes[m.mode]+" · "+(states[m.state]||m.state),"muted"),el("p",m.detail||"尚无检查结果","muted"));
+  box.append(el("p",m.backedUp?"最近正式备份任务成功":"最近正式备份尚未确认成功","muted"));
+  if(!m.schedulerAvailable)box.append(el("p","自动调度未启用 · 可手动检查和同步","muted"));
   if(m.checked_at)box.append(el("p","最近检查："+new Date(m.checked_at*1000).toLocaleString(),"muted"));
 }
 async function showMonitor(r,box){
@@ -230,7 +232,8 @@ async function showMonitor(r,box){
     const url="/api/monitor/"+r.id,m=await jobRequest(url);
     if(session!==sessionEpoch||!box.isConnected)return;
     displayMonitor(box,m);
-    for(const [mode,label] of [["off","关闭监控"],["check","仅自动检查"],["sync","自动同步"]]){
+    if(m.backedUp){const sync=el("button","立即同步");sync.onclick=()=>{showPage("jobs");submitMirror(r.id,true,m.target);};box.append(sync);}
+    for(const [mode,label] of (m.schedulerAvailable?[["off","关闭监控"],["check","仅自动检查"],["sync","自动同步"]]:[["off","关闭监控"]])){
       const b=el("button",label);
       b.onclick=async()=>{
         if(!key||jobBusy)return;

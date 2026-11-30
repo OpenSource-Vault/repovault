@@ -132,3 +132,5 @@ repovault/
 ## 上游监控与同步
 
 首次正式镜像 xanerix/guoapp 已成功推送（run 46352731014）。新增引用对比、手动检查、逐项目可选自动检查与同步；默认全部关闭。需要现有读取令牌增加 Contents read。详见 [监控配置](docs/MONITOR.md)。
+
+账户级免费 Cron Trigger 已满，自动调度未启用；监控页保留手动检查和立即同步。未升级套餐或修改其他 Worker。

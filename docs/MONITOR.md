@@ -4,4 +4,4 @@
 
 将现有 GITHUB_READ_TOKEN 的仓库 Contents 权限增加为 Read-only，保留 Metadata Read；无须新令牌。源仓库匿名访问，只处理公共项目；目标读取须令牌授权。目标管理令牌只核对身份及 Actions。引用列表各最多500条，超过限制、重定向、403/404/限流或空引用均安全停止，不据此判断上游已删除。比较分支和标签原始 SHA，差异不代表一定可快进；执行器仍然拒绝强制更新、删除和冲突。仅存在于镜像的引用保留。自动任务只在最新正式任务成功且不存在活动任务时提交，失败或同一上游指纹再次出现时停止，人工处理。手动检查绝不自动提交。查看任务中心核对运行结果。备份不包含 LFS 对象、Release 附件、Issues 等。
 
-迁移：0004_mirror_monitor.sql，幂等创建。生产已通过 D1 管理 API 建表，后续可使用 Wrangler migrations apply 记录迁移。Cron 在配置中启用，项目全部默认 off，不产生 GitHub Actions 任务。Cloudflare Free 有 CPU 和请求限制，大型仓库需另行执行器；不保证每小时执行成功。
+迁移：0004_mirror_monitor.sql，幂等创建。生产已通过 D1 管理 API 建表，后续可使用 Wrangler migrations apply 记录迁移。首次生产部署因账户级五个免费 Cron Trigger 已满而部分失败；现已将 crons 设为空并关闭 MONITOR_SCHEDULER_ENABLED。手动检查和立即同步可用，定时设置被服务端拒绝。待用户自行释放一个 Cron 名额或另选免费调度器，经授权再设置 MONITOR_SCHEDULER_ENABLED=true 和 crons=["0 * * * *"]，不要改动其他 Worker 的触发器。项目默认 off。Cloudflare Free 有 CPU 和请求限制，大型仓库需另行执行器；不保证每小时执行成功。
