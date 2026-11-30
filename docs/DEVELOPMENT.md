@@ -50,7 +50,7 @@ Zero Trust 已启用；创建 RepoVault 专用可复用邮箱 Allow 策略及精
 
 生产部署发现 Cloudflare 账户级免费 Cron Trigger 已达5个（10072），触发器部分更新失败。保持其他 Worker 不变、关闭本项目定时器；后端拒绝启用定时模式，UI 显示限制并保留手动同步。待重新构建及用户选择调度方案。
 
-## v0.9.2-dev 发行归档
+## v0.10.0-dev 发行归档
 新增 archive_jobs 表、独立任务 API 与前端入口，严格要求成功正式 Git 备份、目标身份与 Actions 关闭、确认名称；任务成功不直接代表附件持久化，须查到实际发布的快照及清单。Vault Sync 提供草稿上传校验与离线恢复、本地 LFS 指针清点。无 R2 或额外付费配置，真实上传/恢复待验收。
 
 ## 0.9.1-dev 多级导航与分批归档
@@ -60,3 +60,7 @@ Zero Trust 已启用；创建 RepoVault 专用可复用邮箱 Allow 策略及精
 ## 0.9.2-dev 可选保留登录
 
 登录时选择浏览器会话（服务端最长12小时）、1/7/30天或自定义1–90天。默认7天，可改为本次会话。浏览器只接收随机 HttpOnly、Secure、SameSite=Strict、host-only Cookie；D1 只保存使用访问密钥进行 HMAC 的会话摘要及到期时间，不保存明文密钥或会话令牌。退出撤销当前会话，修改访问密钥使旧会话失效；原有 Bearer API 保留，Cookie 写操作必须同源。Cloudflare Access 的独立登录期限仍以原有策略为准，浏览器清理数据或限制 Cookie 也可能要求再次登录。生产迁移为0007，已创建表。
+
+## 0.10.0-dev 资源管理
+
+新增最多15条的原子批量登记、公开项目元数据缓存、基于关键词的分类建议（不覆盖用户分类）、数据库全库分页搜索、Star 排序及显式 GitHub 操作。公开 Fork 需确认公开可见，使用组织管理令牌，GitHub 要求 Administration write 与 Contents read；异步提交需核对真实目标，若 Actions 未关闭须人工检查，拒绝覆盖冲突仓库。个人 GitHub Star 需要可选 GITHUB_STAR_TOKEN（个人资源所有者、Starring write）；不配置仍可本地收藏。不自动创建任何真实 Fork 或 Star，不修改已有令牌。真实外部操作尚待验收。
