@@ -11,3 +11,6 @@
 
 ## 0.3.0-dev 资源维护与导出
 新增 PATCH 编辑、暂停及恢复登记，JSON/CSV/Markdown 导出，网页操作入口及保存会话修复。实际资源模块 blob aa7294c507fd121a1e159c4b2bbf08cc544e57a8 与本地 TypeScript 编译源码一致，六项本地 SQLite 模块测试通过。完整 Worker、浏览器、云端 D1 仍未验收。统一重写三个仓库 README，开发日记独立保留。
+
+## 0.4.0-dev 镜像任务中心
+新增持久化任务记录、GitHub Actions 提交、运行 ID 对账、前置验证与显式发布确认、网页任务中心及文档。迁移 SQL blob da66ba95ebb815aa77493b37c86b6aec88b37373 与本地执行内容一致；四项 SQLite 约束通过。未执行真实 Actions、完整 TypeScript 工程、浏览器或远程恢复测试。未启用定时任务。
