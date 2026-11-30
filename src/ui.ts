@@ -51,7 +51,12 @@ async function load(){
     loadRegistry();loadJobs();
     const response=await fetch("/api/repositories",options);
     const data=await response.json();if(g!==generation)return;
-    if(!response.ok)throw Error(response.status===503?"GitHub 读取令牌尚未配置；仍可管理本地资源":"无法读取 GitHub 仓库；仍可使用本地资源库");
+    if(!response.ok){
+      for(const id of ["total","forks","mirrors","archived"])$(id).textContent="—";
+      $("list").replaceChildren();
+      const messages={invalid_token:"GitHub Token 无效或已过期 (401)",permission_denied:"GitHub 拒绝授权 (403)：检查组织审批及仓库权限",rate_limited:"GitHub API 请求达到限制",organization_unavailable:"GitHub 组织不可访问 (404)",upstream_error:"GitHub 服务返回异常",invalid_response:"GitHub 返回格式异常",network_or_response_error:"GitHub 网络或响应异常"};
+      throw Error((response.status===503?"GitHub 读取令牌尚未配置":messages[data.code]||"无法读取 GitHub 仓库")+(Number.isInteger(data.upstreamStatus)?" [HTTP "+data.upstreamStatus+"]":"")+"；仍可使用本地资源库");
+    }
     repos=data.repositories;render();
   }catch(e){if(g===generation)$("notice").textContent=e.message;}
   finally{if(g===generation){$("connect").disabled=false;$("refresh").disabled=false;}}

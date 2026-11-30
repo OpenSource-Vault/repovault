@@ -1,4 +1,4 @@
-import { listOrganizationRepositories } from "./github";
+import { listOrganizationRepositories, GitHubReadError } from "./github";
 import { HTML, CSS, JS } from "./ui";
 import { MANIFEST, ICON, ICON_PNG, SW } from "./pwa";
 import { Database, InputError, listResources, register, readInput, updateResource, exportResources } from "./resources";
@@ -101,8 +101,8 @@ export default {
     if (!(await authorized(request, env.REPOVAULT_ACCESS_KEY))) return json({ error: "Unauthorized" }, 401);
     try {
       return json({ repositories: await listOrganizationRepositories(env.GITHUB_READ_TOKEN) });
-    } catch {
-      return json({ error: "GitHub request failed; check authorization or rate limits" }, 502);
+    } catch (e) {
+      return json({ error: "GitHub request failed", code: e instanceof GitHubReadError ? e.code : "network_or_response_error", upstreamStatus: e instanceof GitHubReadError ? e.upstreamStatus : null }, 502);
     }
   }
 };

@@ -37,6 +37,15 @@ test('read-only backend authorization and response filtering', async () => {
     const failed = await worker.fetch(req('/api/repositories', key), env);
     assert.equal(failed.status, 502);
     assert(!((await failed.text()).includes('secret detail')));
+    for(const [status,code] of [[401,"invalid_token"],[403,"permission_denied"],[404,"organization_unavailable"],[429,"rate_limited"]]){
+      global.fetch = async () => new Response("private upstream details", {status});
+      const result = await worker.fetch(req('/api/repositories', key), env);
+      assert.equal(result.status, 502);
+      const body = await result.json();
+      assert.equal(body.code,code);
+      assert.equal(body.upstreamStatus,status);
+      assert(!JSON.stringify(body).includes("private upstream details"));
+    }
     const page = await worker.fetch(req('/'), {});
     assert.equal(page.status, 200);
     assert.match(await page.text(), /RepoVault/);
