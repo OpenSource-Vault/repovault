@@ -14,3 +14,6 @@
 
 ## 0.4.0-dev 镜像任务中心
 新增持久化任务记录、GitHub Actions 提交、运行 ID 对账、前置验证与显式发布确认、网页任务中心及文档。迁移 SQL blob da66ba95ebb815aa77493b37c86b6aec88b37373 与本地执行内容一致；四项 SQLite 约束通过。未执行真实 Actions、完整 TypeScript 工程、浏览器或远程恢复测试。未启用定时任务。
+
+### Cloudflare 基础资源
+在当前唯一授权账户中创建独立 D1 repovault-db；通过 Cloudflare API 应用仓库前三个迁移（十条 SQL 全部成功），核对迁移记录、业务表及活动任务唯一索引。Wrangler 已配置 DB；未创建或部署 Worker，未修改海外雷达资源，未启用付费功能。运行时绑定尚未验证。
