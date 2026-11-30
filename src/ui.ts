@@ -5,7 +5,7 @@ export const HTML = `<!doctype html>
 <section id="login" class="panel"><h2>访问私有资源库</h2><label for="key">管理访问密钥</label><input id="key" type="password" autocomplete="off" placeholder="输入独立访问密钥"><button id="connect" class="primary">连接资源库</button><p class="muted">密钥仅用于本次页面会话，不是 GitHub Token。</p></section>
 <p id="notice" role="status" aria-live="polite"></p>
 <section id="dashboard" hidden><div class="stats"><div class="panel"><span>全部仓库</span><strong id="total">0</strong></div><div class="panel"><span>Fork</span><strong id="forks">0</strong></div><div class="panel"><span>镜像命名</span><strong id="mirrors">0</strong></div><div class="panel"><span>已归档</span><strong id="archived">0</strong></div></div>
-<div class="toolbar"><h2>仓库列表</h2><button id="refresh">刷新</button></div><div class="filters"><input id="search" type="search" placeholder="搜索名称、描述、语言或标签" aria-label="搜索仓库"><select id="filter" aria-label="筛选类型"><option value="all">全部类型</option><option value="fork">Fork</option><option value="mirror">镜像命名</option><option value="other">其他仓库</option><option value="archived">已归档</option></select></div><p class="muted" id="count"></p><div id="list"></div><section class="registry"><div class="toolbar"><h2>我的资源登记</h2><button id="registry-refresh">刷新</button></div><div class="panel registration"><label for="source">GitHub 仓库链接</label><input id="source" type="url" placeholder="https://github.com/OWNER/REPO"><label for="mode">管理方式</label><select id="mode"><option value="star">收藏记录</option><option value="fork">Fork 计划</option><option value="mirror">独立镜像计划</option><option value="snapshot">历史快照计划</option></select><label for="category">分类</label><input id="category" maxlength="60" placeholder="例如 iOS、AI、工具"><label for="tags">标签（逗号分隔）</label><input id="tags" maxlength="300"><label for="notes">备注</label><textarea id="notes" maxlength="2000" rows="3"></textarea><button class="primary" id="register">保存登记</button><p class="muted">仅登记计划，不创建 GitHub 仓库、不触发备份，也不执行 GitHub Star。</p></div><p id="registry-notice" role="status"></p><div id="registry-list"></div><button id="registry-more" hidden>加载更多</button></section></section>
+<div class="toolbar"><h2>仓库列表</h2><button id="refresh">刷新</button></div><div class="filters"><input id="search" type="search" placeholder="搜索名称、描述、语言或标签" aria-label="搜索仓库"><select id="filter" aria-label="筛选类型"><option value="all">全部类型</option><option value="fork">Fork</option><option value="mirror">镜像命名</option><option value="other">其他仓库</option><option value="archived">已归档</option></select></div><p class="muted" id="count"></p><div id="list"></div><section class="registry"><div class="toolbar"><h2>我的资源登记</h2><button id="registry-refresh">刷新</button></div><div class="panel registration"><label for="source">GitHub 仓库链接</label><input id="source" type="url" placeholder="https://github.com/OWNER/REPO"><label for="mode">管理方式</label><select id="mode"><option value="star">收藏记录</option><option value="fork">Fork 计划</option><option value="mirror">独立镜像计划</option><option value="snapshot">历史快照计划</option></select><label for="category">分类</label><input id="category" maxlength="60" placeholder="例如 iOS、AI、工具"><label for="tags">标签（逗号分隔）</label><input id="tags" maxlength="300"><label for="notes">备注</label><textarea id="notes" maxlength="2000" rows="3"></textarea><label for="resource-status">管理状态</label><select id="resource-status"><option value="registered">正常登记</option><option value="paused">暂停管理</option></select><button class="primary" id="register">保存登记</button><button id="cancel-edit" hidden>取消编辑</button><p class="muted">仅登记计划，不创建 GitHub 仓库、不触发备份，也不执行 GitHub Star。</p></div><p id="registry-notice" role="status"></p><div class="filters"><button id="export-json">JSON 导出</button><button id="export-csv">CSV 导出</button><button id="export-md">Markdown 导出</button></div><div id="registry-list"></div><button id="registry-more" hidden>加载更多</button></section></section>
 </main><footer>RepoVault · 资源登记开发预览 · 镜像命名不代表已验证备份</footer></body></html>`;
 
 export const CSS = `
@@ -55,9 +55,12 @@ $("refresh").onclick=load;
 $("search").oninput=render;$("filter").onchange=render;
 $("logout").onclick=()=>{generation++;sessionEpoch++;key="";repos=[];$("list").replaceChildren();resetRegistry();$("dashboard").hidden=true;$("logout").hidden=true;$("login").hidden=false;$("notice").textContent="已退出";$("connect").disabled=false;$("refresh").disabled=false;};
 
-let registryGeneration=0, nextOffset=null, saving=false;
+let registryGeneration=0, nextOffset=null, saving=false, editingId=null;
+function clearEdit(){editingId=null;$("source").disabled=false;$("register").textContent="保存登记";$("cancel-edit").hidden=true;$("resource-status").value="registered";$("resource-status").disabled=true;for(const id of ["source","category","tags","notes"])$(id).value="";$("mode").value="star";}
+function editResource(r){if(saving)return;editingId=r.id;$("source").value=r.upstream_url;$("source").disabled=true;$("mode").value=r.mode;$("category").value=r.category;$("tags").value=r.tags;$("notes").value=r.notes;$("resource-status").disabled=false;$("resource-status").value=r.status;$("register").textContent="保存修改";$("cancel-edit").hidden=false;$("source").scrollIntoView({block:"center"});}
+$("resource-status").disabled=true;$("cancel-edit").onclick=()=>{if(!saving)clearEdit();};
 function resetRegistry(){
-  registryGeneration++;nextOffset=null;saving=false;
+  registryGeneration++;nextOffset=null;saving=false;clearEdit();
   $("registry-list").replaceChildren();$("registry-notice").textContent="";
   $("registry-more").hidden=true;$("register").disabled=false;
   for(const id of ["source","category","tags","notes"])$(id).value="";
@@ -77,8 +80,8 @@ async function loadRegistry(append=false){
       const card=el("article",undefined,"repo"), link=el("a",r.upstream_url);
       link.href=r.upstream_url;link.target="_blank";link.rel="noopener noreferrer";
       const labels={star:"收藏记录",fork:"Fork 计划",mirror:"独立镜像计划",snapshot:"快照计划"};
-      card.append(link,el("p",(labels[r.mode]||r.mode)+" · "+r.category+" · 已登记","muted"),el("p",r.tags||"无标签","muted"),el("p",r.notes||"无备注"));
-      $("registry-list").append(card);
+      card.append(link,el("p",(labels[r.mode]||r.mode)+" · "+r.category+" · "+(r.status==="paused"?"已暂停":"已登记"),"muted"),el("p",r.tags||"无标签","muted"),el("p",r.notes||"无备注"));
+      const edit=el("button","编辑 / 暂停");edit.onclick=()=>editResource(r);card.append(edit);$("registry-list").append(card);
     }
     nextOffset=data.nextOffset;$("registry-more").hidden=nextOffset===null;
     $("registry-notice").textContent=$("registry-list").children.length?"":"尚未登记资源";
@@ -86,17 +89,29 @@ async function loadRegistry(append=false){
 }
 async function saveResource(){
   if(saving||!key)return;
-  const session=generation;saving=true;$("register").disabled=true;
+  const session=sessionEpoch;saving=true;$("register").disabled=true;
   try{
-    const data={url:$("source").value,mode:$("mode").value,category:$("category").value.trim()||"other",tags:$("tags").value,notes:$("notes").value};
-    const res=await fetch("/api/resources",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify(data)});
+    const id=editingId;const data={status:$("resource-status").value,url:$("source").value,mode:$("mode").value,category:$("category").value.trim()||"other",tags:$("tags").value,notes:$("notes").value};
+    const res=await fetch(id===null?"/api/resources":"/api/resources/"+id,{method:id===null?"POST":"PATCH",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify(data)});
     if(session!==sessionEpoch||!key)return;
     if(!res.ok)throw Error(res.status===409?"这个仓库已登记":res.status===503?"数据库尚未配置":res.status===400?"请检查仓库链接和字段长度":"保存失败");
-    for(const id of ["source","category","tags","notes"])$(id).value="";
+    clearEdit();
     await loadRegistry();
-    if(session===sessionEpoch)$("registry-notice").textContent="登记成功（未触发备份）";
+    if(session===sessionEpoch)$("registry-notice").textContent="保存成功（未触发备份）";
   }catch(e){if(session===sessionEpoch)$("registry-notice").textContent=e.message;}
   finally{if(session===sessionEpoch){saving=false;$("register").disabled=false;}}
 }
 $("register").onclick=saveResource;$("registry-refresh").onclick=()=>loadRegistry();$("registry-more").onclick=()=>loadRegistry(true);
+
+async function exportRegistry(format){
+  if(!key)return;
+  const session=sessionEpoch;
+  try{
+    const response=await fetch("/api/resources/export?format="+format,{headers:{Authorization:"Bearer "+key},cache:"no-store"});
+    if(!response.ok)throw Error("导出失败，请检查数据库及记录数量");
+    const blob=await response.blob();if(session!==sessionEpoch||!key)return;
+    const url=URL.createObjectURL(blob), a=document.createElement("a");a.href=url;a.download="repovault."+format;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch(e){if(session===sessionEpoch)$("registry-notice").textContent=e.message;}
+}
+for(const format of ["json","csv","md"])$("export-"+format).onclick=()=>exportRegistry(format);
 `;
