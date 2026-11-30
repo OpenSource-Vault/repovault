@@ -1,10 +1,10 @@
+export interface BoundStatement {
+ all<T>(): Promise<{ success: boolean; results: T[] }>;
+ run(): Promise<{ success: boolean; meta: { changes: number } }>;
+}
 export interface Database {
-  prepare(sql: string): {
-    bind(...values: (string | number)[]): {
-      all<T>(): Promise<{ success: boolean; results: T[] }>;
-      run(): Promise<{ success: boolean; meta: { changes: number } }>;
-    };
-  };
+ prepare(sql:string):{bind(...values:(string|number)[]):BoundStatement};
+ batch?(statements:BoundStatement[]):Promise<{success:boolean}[]>;
 }
 export class InputError extends Error {}
 export const INSERT = "INSERT INTO resources (upstream_url, mode, category, tags, notes) VALUES (?, ?, ?, ?, ?) ON CONFLICT(upstream_url) DO NOTHING";
@@ -69,7 +69,10 @@ export async function exportResources(db: Database, format: string) {
   const result = await db.prepare(SELECT).bind(1001, 0).all<Record<string, unknown>>();
   if (!result.success) throw new Error("Database read failed");
   if (result.results.length > 1000) throw new InputError("Export limit: 1000 records; no partial export generated");
-  const rows = result.results;
+  return formatResourceExport(result.results,format);
+}
+export function formatResourceExport(rows:Record<string,unknown>[],format:string){
+  if (!["json","csv","md"].includes(format)) throw new InputError("Invalid export format");
   const fields = ["id","upstream_url","mode","category","tags","notes","status","created_at"];
   const csv = (value: unknown) => {
     let s = String(value ?? "");

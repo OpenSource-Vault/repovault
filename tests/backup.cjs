@@ -12,7 +12,7 @@ process.on("exit",()=>fs.rmSync(out,{recursive:true,force:true}));
 function fixture(t){
  const raw=new DatabaseSync(":memory:");t.after(()=>raw.close());
  for(const name of fs.readdirSync(path.join(__dirname,"../migrations")).filter(x=>x.endsWith(".sql")).sort())raw.exec(fs.readFileSync(path.join(__dirname,"../migrations",name),"utf8"));
- const db={prepare(q){return {bind(...v){return {async run(){return {success:true,meta:{changes:Number(raw.prepare(q).run(...v).changes)}}},async all(){return {success:true,results:raw.prepare(q).all(...v)}}}}}}};
+ const db={prepare(q){return {bind(...v){return {q,v,async run(){return {success:true,meta:{changes:Number(raw.prepare(q).run(...v).changes)}}},async all(){return {success:true,results:raw.prepare(q).all(...v)}}}}}},async batch(statements){raw.exec("BEGIN");try{for(const s of statements)raw.prepare(s.q).run(...s.v);raw.exec("COMMIT");return statements.map(()=>({success:true}));}catch(e){raw.exec("ROLLBACK");throw e;}}};
  return {raw,db};
 }
 test("backup includes business history but excludes login credentials",async t=>{
@@ -288,4 +288,38 @@ test("smart library API requires authorization and same origin",async t=>{
  assert.equal((await worker.fetch(new Request(url),env)).status,401);
  assert.equal((await worker.fetch(new Request(url,{method:"POST",headers:{Authorization:"Bearer "+env.REPOVAULT_ACCESS_KEY,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),env)).status,403);
  const resp=await worker.fetch(new Request(url,{headers:{Authorization:"Bearer "+env.REPOVAULT_ACCESS_KEY}}),env);assert.equal(resp.status,200);
+});
+
+test("taxonomy lifecycle atomically migrates children and styles, preserves target configuration and resources",async t=>{
+ const {db,raw}=fixture(t),{libraryMutation,libraryState}=require(path.join(out,"library.js"));
+ for(const [repo,category,tags] of [["a","开发 / iOS","AI, Swift"],["b","开发","AI, A"],["c","其他","AIO"]])await register(db,{url:"https://github.com/example/"+repo,mode:"star",category,tags,notes:"keep"});
+ for(const preference of [{kind:"category",name:"开发",value:"💻"},{kind:"category",name:"开发 / iOS",value:"📱"},{kind:"category",name:"工具 / iOS",value:"📁"},{kind:"tag",name:"AI",value:"blue"},{kind:"tag",name:"A",value:"pink"}])await libraryMutation(db,{action:"preference",preference,confirm:true});
+ async function apply(body){const p=await libraryMutation(db,{...body,preview:true});return libraryMutation(db,{...body,confirm:p.sha});}
+ await assert.rejects(libraryMutation(db,{action:"renameCategory",from:"开发",to:"开发 / 新",preview:true}),/目标不能/);
+ const rename={action:"renameCategory",from:"开发",to:"工具"};
+ const p=await libraryMutation(db,{...rename,preview:true});assert.equal(p.count,2);
+ const original=db.batch;db.batch=async statements=>{raw.exec("UPDATE resources SET tags='AI, concurrent' WHERE id=2");return original(statements);};
+ await assert.rejects(libraryMutation(db,{...rename,confirm:p.sha}),/变化/);db.batch=original;
+ assert.equal(raw.prepare("SELECT category FROM resources WHERE id=1").get().category,"开发 / iOS");
+ assert.equal(raw.prepare("SELECT value FROM library_preferences WHERE name='开发'").get().value,"💻");
+ await apply(rename);
+ assert.equal(raw.prepare("SELECT category FROM resources WHERE id=1").get().category,"工具 / iOS");
+ assert.equal(raw.prepare("SELECT value FROM library_preferences WHERE name='工具 / iOS'").get().value,"📁");
+ assert.equal(raw.prepare("SELECT value FROM library_preferences WHERE name='工具'").get().value,"💻");
+ await apply({action:"renameTag",from:"AI",to:"A"});
+ assert.equal(raw.prepare("SELECT value FROM library_preferences WHERE name='A'").get().value,"pink");
+ await apply({action:"deleteTag",from:"A"});assert.equal(raw.prepare("SELECT tags FROM resources WHERE id=3").get().tags,"AIO");
+ await apply({action:"deleteCategory",from:"工具",to:"其他"});assert.equal(raw.prepare("SELECT count(*) n FROM resources WHERE category='其他' AND notes='keep'").get().n,3);
+ assert.equal((await libraryState(db)).categories.length,1);
+});
+test("batch pin and selected export use all selected IDs, safe CSV and snapshot compatibility",async t=>{
+ const {db,raw}=fixture(t),{libraryMutation}=require(path.join(out,"library.js"));
+ await register(db,{url:"https://github.com/example/a",mode:"star",notes:"=1+1"});await register(db,{url:"https://github.com/example/b",mode:"mirror"});
+ const body={action:"batchPin",ids:[1,2],pinned:true};
+ const p=await libraryMutation(db,{...body,preview:true});assert.equal(p.preferenceCount,2);assert.equal((await libraryMutation(db,{...body,confirm:p.sha})).preferencesChanged,2);
+ const snapshot=await exportBackup(db);assert.equal(snapshot.payload.schemaVersion,2);assert.equal(snapshot.payload.tables.library_preferences.length,2);
+ const csv=await libraryMutation(db,{action:"exportSelected",ids:[1],format:"csv"});assert.ok(csv.body.includes("'=1+1"));assert.ok(!csv.body.includes("example/b"));
+ const json=await libraryMutation(db,{action:"exportSelected",ids:[2],format:"json"});assert.equal(JSON.parse(json.body).resources.length,1);
+ await assert.rejects(libraryMutation(db,{action:"exportSelected",ids:[999],format:"md"}),/变化/);
+ const off={...body,pinned:false};const q=await libraryMutation(db,{...off,preview:true});await libraryMutation(db,{...off,confirm:q.sha});assert.equal(raw.prepare("SELECT count(*) n FROM library_preferences").get().n,0);
 });
