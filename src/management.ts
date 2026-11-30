@@ -7,7 +7,8 @@ const BULK_MAX=1000;
 const aliases:Record<string,string>={"收藏":"star","星标":"star","星标收藏":"star","本地收藏":"star","镜像":"mirror","独立镜像":"mirror","快照":"snapshot","历史快照":"snapshot"};
 // Normalize only batch input; single-resource validation remains strict.
 function importUrl(raw:string){
- const link=raw.trim().replace(/^<|>$/g,"").replace(/^www\./i,"https://").replace(/^github\.com\//i,"https://github.com/");
+ const link=raw.trim().replace(/^<|>$/g,"").replace(/^www\./i,"").replace(/^github\.com\//i,"https://github.com/").replace(/^(https?:\/\/)www\.github\.com\//i,"$1github.com/");
+ if(/\s|\\/.test(link))throw new InputError("链接含有空格或无效字符");
  const m=/^(?:https?:\/\/)github\.com\/([a-z0-9][a-z0-9-]{0,38})\/([a-z0-9_.-]{1,100})(?=\/|[?#]|$)/i.exec(link);
  if(!m)throw new InputError("请输入 GitHub 仓库地址");
  if(["topics","orgs","users","settings","marketplace","collections","sponsors","search","features","apps","login","explore","notifications","dashboard","about","enterprise","pricing","site","security"].includes(m[1].toLowerCase()))throw new InputError("此链接不是 GitHub 仓库地址");
@@ -30,7 +31,8 @@ function splitImportText(text:string){
   // A flattened AI record may be followed immediately by another repository URL.
   // Do not split ordinary links embedded in free-form notes unless the next URL has structured fields.
   const chunks=line.split(/(?=https?:\/\/github\.com\/[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+(?:\/[^;\s]*)?\s*[;；]\s*(?:分类|category|标签|tags|方式|mode|备注|notes)\s*[=＝])/i);
-  if(chunks.length>1)warnings.push({index,message:"检测到同行多条结构化记录，已拆分，请核对预览"});
+  if(chunks.length===1&&!/[;；=＝]/.test(line)){const links=line.split(/\s+/);if(links.length>1&&links.every(v=>/^(?:https?:\/\/|(?:www\.)?github\.com\/)/i.test(v)))chunks.splice(0,1,...links);}
+  if(chunks.length>1)warnings.push({index,message:"检测到同行多个仓库链接，已拆分，请核对预览"});
   for(const chunk of chunks){
    const row=cleanImportLine(chunk);
    if(!row)continue;
