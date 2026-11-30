@@ -69,3 +69,5 @@ Node.js 22.13+。运行 `npm install`、`npm run check`、`npm test`、`npm run 
 [Vault Sync](https://github.com/OpenSource-Vault/vault-sync) — 执行器与恢复工具；[OpenSource Index](https://github.com/OpenSource-Vault/opensource-index) — 独立索引及管理规范（未与 D1 自动同步）。
 
 业务 JSON 不包含密钥、会话、Git 对象或附件实体；仅恢复缺失资源并保持暂停，历史记录供参考。长期保护仍需要独立副本。
+### 发行归档修复
+全量单快照改为逐版本独立归档，每批最多20版本，单快照512 MiB、总尝试下载4 GiB；超限版本按附件拆分，单文件超限明确失败。任务页支持本页批次/全部版本（不超过20），批次索引即使部分失败也可核对；具体选择记录在工作流输入及批次清单。代码备份任务详情增加立即同步入口。未执行真实归档或同步，仍待验收。

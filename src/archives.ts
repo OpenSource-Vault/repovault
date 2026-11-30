@@ -11,11 +11,13 @@ export async function listArchives(db:Database){return all<Job>(db,"SELECT * FRO
 export async function submitArchive(env:Env,input:unknown){
  const db=env.DB!;
  if(!input||typeof input!=="object"||Array.isArray(input))throw new InputError("Invalid archive request");
- const x=input as {resourceId?:unknown;publish?:unknown;confirm?:unknown;releaseId?:unknown;assetId?:unknown};
+ const x=input as {resourceId?:unknown;publish?:unknown;confirm?:unknown;releaseId?:unknown;assetId?:unknown;batchIds?:unknown};
  if(typeof x.resourceId!=="number"||!Number.isSafeInteger(x.resourceId)||x.resourceId<1||typeof x.publish!=="boolean")throw new InputError("Invalid archive request");
  if(!env.GITHUB_ACTIONS_TOKEN||!env.GITHUB_MIRROR_ADMIN_TOKEN)throw new InputError("需要现有 Actions 和镜像管理令牌");
  const release=x.releaseId??0,asset=x.assetId??0;
  if(typeof release!=="number"||!Number.isSafeInteger(release)||release<0||typeof asset!=="number"||!Number.isSafeInteger(asset)||asset<0||(asset&&!release))throw new InputError("Invalid Release / asset ID");
+ const batch=x.batchIds??[];
+ if(!Array.isArray(batch)||batch.length>20||batch.some(i=>typeof i!=="number"||!Number.isSafeInteger(i)||i<1)||new Set(batch).size!==batch.length||(batch.length&&(release||asset)))throw new InputError("Invalid batch selection");
  const t=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,x.resourceId);
  if(t.state!=="ready")throw new InputError("目标未就绪");
  if(x.publish&&x.confirm!==t.target)throw new InputError("确认完整目标名称");
@@ -26,7 +28,7 @@ export async function submitArchive(env:Env,input:unknown){
  if(!inserted)throw new InputError("已有活动归档或资源已变更");
  let state="unknown",runId=0;
  try{
-  const res=await fetch(BASE+"/workflows/release-archive.yml/dispatches",{method:"POST",headers:h,redirect:"manual",signal:AbortSignal.timeout(15000),body:JSON.stringify({ref:"main",return_run_details:true,inputs:{source:t.source,target:t.target,publish:x.publish,request_id:id,release_id:release?String(release):"",asset_id:asset?String(asset):""}})});
+  const res=await fetch(BASE+"/workflows/release-archive.yml/dispatches",{method:"POST",headers:h,redirect:"manual",signal:AbortSignal.timeout(15000),body:JSON.stringify({ref:"main",return_run_details:true,inputs:{source:t.source,target:t.target,publish:x.publish,request_id:id,release_id:release?String(release):"",asset_id:asset?String(asset):"",batch_ids:batch.join(",")}})});
   if(res.status===204)state="submitted";
   else if(res.status===200){const data=await res.json() as {workflow_run_id?:number};if(Number.isSafeInteger(data.workflow_run_id)&&data.workflow_run_id!>0){runId=data.workflow_run_id!;state="submitted";}}
   else if([400,401,403,404,422].includes(res.status))state="rejected";
@@ -39,7 +41,7 @@ export async function refreshArchive(env:Env,id:string){
  if(!token)throw new InputError("Actions token missing");
  const j=(await all<Job>(db,"SELECT * FROM archive_jobs WHERE id=?",id))[0];
  if(!j)throw new InputError("Archive job not found");
- if(j.state==="rejected"||(j.state==="completed"&&(!j.publish||j.conclusion!=="success"||j.archive_url)))return j;
+ if(j.state==="rejected"||(j.state==="completed"&&(!j.publish||j.archive_url||(j.release_id!==null&&j.conclusion!=="success"))))return j;
  let runId=j.run_id;
  if(!runId){
   const response=await get(BASE+"/workflows/release-archive.yml/runs?event=workflow_dispatch&per_page=100",token);
@@ -54,7 +56,7 @@ export async function refreshArchive(env:Env,id:string){
  if(run.id!==runId||run.display_title!=="RepoVault archive "+id)throw Error("Archive run identity mismatch");
  const done=run.status==="completed";
  let archive="";
- if(done&&run.conclusion==="success"&&j.publish&&env.GITHUB_READ_TOKEN&&Number.isSafeInteger(run.run_attempt)&&run.run_attempt>0){
+ if(done&&(run.conclusion==="success"||j.release_id===null)&&j.publish&&env.GITHUB_READ_TOKEN&&Number.isSafeInteger(run.run_attempt)&&run.run_attempt>0){
   try{
    const t=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,j.resource_id);
    if(t.state==="ready"&&t.target===j.target&&t.source===j.source){

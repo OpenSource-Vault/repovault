@@ -70,3 +70,17 @@ test("selected release and asset scope is stored and dispatches only selected ID
  const row=(await listArchives(db))[0];assert.equal(row.release_id,123);assert.equal(row.asset_id,456);assert.equal(count(),1);
  await assert.rejects(submitArchive(env,{resourceId:1,publish:true,confirm:target,assetId:456}),/Invalid Release/);
 });
+
+test("batch selection dispatches bounded IDs and allows partial index confirmation",async t=>{
+ const {env,target}=await fixture(t);let id="";
+ global.fetch=async(url,opts)=>{
+  if(opts.method==="POST"){const data=JSON.parse(opts.body);assert.equal(data.inputs.batch_ids,"123,456");assert.equal(data.inputs.release_id,"");id=data.inputs.request_id;return Response.json({workflow_run_id:321});}
+  if(url.endsWith("/runs/321"))return Response.json({id:321,display_title:"RepoVault archive "+id,status:"completed",conclusion:"failure",run_attempt:1});
+  if(url.endsWith("/actions/permissions"))return Response.json({enabled:false});
+  if(url.includes("/releases/tags/"))return Response.json({tag_name:"repovault-archive-321-1",draft:false,assets:[{name:"manifest.json",digest:"sha256:"+"a".repeat(64),state:"uploaded"}]});
+  return Response.json({id:123,full_name:"OpenSource-Vault/"+target,private:true,fork:false,archived:false,disabled:false,description:"RepoVault source: example/project"});
+ };
+ await assert.rejects(submitArchive(env,{resourceId:1,publish:true,confirm:target,batchIds:[1,1]}),/Invalid batch/);
+ const j=await submitArchive(env,{resourceId:1,publish:true,confirm:target,batchIds:[123,456]});
+ const done=await refreshArchive(env,j.id);assert.equal(done.conclusion,"failure");assert.match(done.archive_url,/repovault-archive-321-1$/);
+});
