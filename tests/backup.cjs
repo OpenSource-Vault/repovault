@@ -441,3 +441,21 @@ test("notification outbox verifies Index and sends generic Bark only once",async
  assert.equal(raw.prepare("SELECT bark_state FROM automation_events").get().bark_state,"review");
  const backup=await exportBackup(db);assert.ok(!JSON.stringify(backup).includes(env.BARK_DEVICE_KEY));assert.equal(backup.payload.tables.automation_events,undefined);
 });
+
+test("scheduler claim respects concurrent revocation and automatic quota",async t=>{
+ const {db,raw}=fixture(t),{automationAction,scheduledAutomation}=require(path.join(out,"automation.js"));
+ const env={DB:db,GITHUB_ACTIONS_TOKEN:"actions-token-123456789012345",GITHUB_MIRROR_ADMIN_TOKEN:"admin-token-123456789012345",GITHUB_READ_TOKEN:"read-token-123456789012345",AUTOMATION_SCHEDULER_ENABLED:"true"};
+ const body={url:"https://github.com/example/revoke",strategy:"code"};
+ const p=await automationAction(env,{...body,action:"preview"});const q=await automationAction(env,{...body,action:"enqueue",confirm:p.target,accept:true});
+ const policy={action:"policy",id:q.id,confirm:p.target,background:true,interval:0,indexSync:false,bark:false};
+ await automationAction(env,policy);
+ const old=global.fetch;t.after(()=>global.fetch=old);let calls=0;global.fetch=async()=>{calls++;throw Error("unexpected external request");};
+ const original=db.prepare.bind(db);let revoked=false;
+ db.prepare=sql=>{if(!revoked&&sql.startsWith("UPDATE automation_queue SET lock_id=?,locked_at=?,updated_at=?")){revoked=true;raw.prepare("UPDATE automation_policies SET background=0").run();}return original(sql);};
+ await scheduledAutomation(env);db.prepare=original;
+ assert.equal(revoked,true);assert.equal(calls,0);assert.equal(raw.prepare("SELECT lock_id FROM automation_queue").get().lock_id,"");
+ await automationAction(env,policy);
+ const n=Math.floor(Date.now()/1000);
+ for(let i=0;i<10;i++)raw.prepare("INSERT INTO automation_attempts(job_id,queue_id,created_at) VALUES(?,?,?)").run("quota-"+i,q.id,n);
+ const result=await scheduledAutomation(env);assert.equal(result.state,"retry");assert.match(result.detail,/上限/);assert.equal(calls,0);
+});

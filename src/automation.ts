@@ -76,13 +76,13 @@ export async function automationAction(env:Env,input:unknown){
  if(x.action!=="tick")throw new InputError("未知自动化操作");
  return advance(env,q);
 }
-async function advance(env:Env,q:Queue){
+async function advance(env:Env,q:Queue,background=false){
  const db=env.DB!,t=now();
  if(!["ready","waiting","retry"].includes(q.state)||q.next_at>t||q.lock_id)return q;
  if(!env.GITHUB_ACTIONS_TOKEN||!env.GITHUB_MIRROR_ADMIN_TOKEN||!env.GITHUB_READ_TOKEN)throw new InputError("令牌未配置");
  const lock=crypto.randomUUID();
  // Serialize all automatic side effects; interrupted claims are not stolen automatically.
- if(!await write(db,"UPDATE automation_queue SET lock_id=?,locked_at=?,updated_at=? WHERE id=? AND lock_id='' AND state=? AND phase=? AND updated_at=? AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'')",lock,t,t,q.id,q.state,q.phase,q.updated_at))return row(db,q.id);
+ if(!await write(db,"UPDATE automation_queue SET lock_id=?,locked_at=?,updated_at=? WHERE id=? AND lock_id='' AND state=? AND phase=? AND updated_at=? AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'')"+(background?" AND EXISTS(SELECT 1 FROM automation_policies p WHERE p.queue_id=automation_queue.id AND p.background=1)":""),lock,t,t,q.id,q.state,q.phase,q.updated_at))return row(db,q.id);
  const finish=async(phase:string,state:string,detail:string,job="",retries=0,next=0,release=q.release_id)=>{
   await write(db,"UPDATE automation_queue SET phase=?,state=?,detail=?,job_id=?,retries=?,next_at=?,release_id=?,lock_id='',locked_at=0,updated_at=? WHERE id=? AND lock_id=?",phase,state,detail,job,retries,next,release,now(),q.id,lock);
   const result=await row(db,q.id);
@@ -160,11 +160,11 @@ export async function scheduledAutomation(env:Env){
  // Each invocation performs at most one bounded unit; pending events get a turn before the next job.
  const ev=await processEvent(env,true);if(ev.state!=="idle")return ev;
  const q=(await all<Queue>(db,"SELECT q.* FROM automation_queue q JOIN automation_policies p ON p.queue_id=q.id WHERE p.background=1 AND q.state IN ('ready','waiting','retry') AND q.next_at<=? AND q.lock_id='' ORDER BY q.updated_at,q.id LIMIT 1",t))[0];
- if(q)return advance(env,q);
+ if(q)return advance(env,q,true);
  const due=(await all<Queue&{interval_sec:number;release_digest:string}>(db,"SELECT q.*,p.interval_sec,p.release_digest FROM automation_queue q JOIN automation_policies p ON p.queue_id=q.id JOIN resources r ON r.id=q.resource_id WHERE p.background=1 AND p.interval_sec>0 AND p.next_check<=? AND q.strategy<>'once' AND q.state='completed' AND q.lock_id='' AND r.mode='mirror' AND r.status='registered' AND r.upstream_url='https://github.com/'||q.source AND NOT EXISTS(SELECT 1 FROM automation_queue newer WHERE newer.resource_id=q.resource_id AND newer.rowid>q.rowid) ORDER BY p.next_check,q.id LIMIT 1",t))[0];
  if(!due)return {state:"idle"};
  const lock=crypto.randomUUID();
- if(!await write(db,"UPDATE automation_queue SET lock_id=?,locked_at=? WHERE id=? AND state='completed' AND lock_id='' AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'')",lock,t,due.id))return {state:"busy"};
+ if(!await write(db,"UPDATE automation_queue SET lock_id=?,locked_at=? WHERE id=? AND state='completed' AND lock_id='' AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'') AND EXISTS(SELECT 1 FROM automation_policies p WHERE p.queue_id=automation_queue.id AND p.background=1 AND p.interval_sec>0 AND p.next_check<=?)",lock,t,due.id,t))return {state:"busy"};
  try{
   const p=await policy(db,due.id);
   if(!p||!p.background||!p.interval_sec)return {state:"disabled"};
