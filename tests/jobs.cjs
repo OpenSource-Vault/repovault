@@ -68,3 +68,20 @@ test("mismatched remote title cannot change local job",async t=>{
 
 test("204 accepted without run ID still blocks duplicate submission",async t=>{const {db}=await fixture(t);global.fetch=async(url,opts)=>{assert.equal(JSON.parse(opts.body).return_run_details,true);return new Response(null,{status:204});};const j=await submitJob(db,token,input);assert.equal(j.state,"submitted");assert.equal(j.run_id,null);await assert.rejects(submitJob(db,token,input),/Active job/);});
 test("lookup exposes safe status without raw upstream error",async t=>{const {db}=await fixture(t);global.fetch=async()=>{throw Error("network")};const j=await submitJob(db,token,input);global.fetch=async()=>new Response("private detail",{status:403});await assert.rejects(refreshJob(db,token,j.id),/HTTP 403/);assert.equal((await listJobs(db))[0].state,"unknown");});
+
+test("successful validation-only run cannot certify a formal push",async t=>{
+ const {db,raw}=await fixture(t),target=await targetFor("example/project");
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,conclusion) VALUES('verified',1,'example/project',?,0,'completed','success')").run(target);
+ global.fetch=async()=>successDispatch();
+ const j=await submitJob(db,token,{resourceId:1,publish:true,confirm:target});
+ global.fetch=async url=>url.includes("/attempts/")?Response.json({jobs:[{name:"mirror",conclusion:"success",steps:[{name:"Verify destination and publish",conclusion:"skipped"}]}]}):Response.json({id:123,display_title:"RepoVault "+j.id,status:"completed",conclusion:"success",run_attempt:1});
+ assert.equal((await refreshJob(db,token,j.id)).conclusion,"publish_unverified");
+});
+test("formal push success requires successful publish step in exact run attempt",async t=>{
+ const {db,raw}=await fixture(t),target=await targetFor("example/project");
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,conclusion) VALUES('verified',1,'example/project',?,0,'completed','success')").run(target);
+ global.fetch=async()=>successDispatch();
+ const j=await submitJob(db,token,{resourceId:1,publish:true,confirm:target});
+ global.fetch=async url=>url.includes("/attempts/2/jobs")?Response.json({jobs:[{name:"mirror",conclusion:"success",steps:[{name:"Verify destination and publish",conclusion:"success"}]}]}):Response.json({id:123,display_title:"RepoVault "+j.id,status:"completed",conclusion:"success",run_attempt:2});
+ assert.equal((await refreshJob(db,token,j.id)).conclusion,"success");
+});

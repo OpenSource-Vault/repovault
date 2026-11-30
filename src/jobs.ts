@@ -78,10 +78,22 @@ export async function refreshJob(db: Database, token: string, id: string) {
     runId=match[0].id;
   }
   const response=await lookup(BASE+"/runs/"+runId,token);
-  const run=await response.json() as {id:number;display_title:string;status:string;conclusion:string|null};
+  const run=await response.json() as {id:number;display_title:string;status:string;conclusion:string|null;run_attempt?:number};
   if (run.id!==runId || run.display_title!=="RepoVault "+id) throw Error("Run identity mismatch");
   const done=run.status==="completed";
-  const conclusion=done?(run.conclusion||"unknown"):"";
+  let conclusion=done?(run.conclusion||"unknown"):"";
+  if(done&&conclusion==="success"&&job.publish){
+    // A successful validation-only run is not proof that a publish step executed.
+    if(!Number.isSafeInteger(run.run_attempt)||run.run_attempt!<1)throw new JobLookupError("无法确认运行尝试次数");
+    const check=await lookup(BASE+"/runs/"+runId+"/attempts/"+run.run_attempt+"/jobs?per_page=100",token);
+    const result=await check.json() as {jobs?:{name:string;conclusion:string;steps?:{name:string;conclusion:string}[]}[]};
+    if(!Array.isArray(result.jobs))throw new JobLookupError("无法核对正式推送步骤");
+    const jobs=result.jobs.filter(j=>j.name==="mirror");
+    const steps=jobs.length===1&&jobs[0].conclusion==="success"?jobs[0].steps:undefined;
+    if(!Array.isArray(steps))throw new JobLookupError("未确认镜像执行记录");
+    const publish=steps.filter(s=>s.name==="Verify destination and publish");
+    if(publish.length!==1||publish[0].conclusion!=="success")conclusion="publish_unverified";
+  }
   await write(db,"UPDATE mirror_jobs SET state=?,run_id=?,conclusion=NULLIF(?,''),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state IN ('submitted','unknown','dispatching')",done?"completed":"submitted",runId,conclusion,id);
   return {...job,state:done?"completed":"submitted",run_id:runId,conclusion:conclusion||null};
 }

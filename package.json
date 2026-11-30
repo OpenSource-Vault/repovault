@@ -1,6 +1,6 @@
 {
   "name": "repovault",
-  "version": "0.12.0-dev",
+  "version": "1.0.0-rc.1",
   "private": true,
   "type": "module",
   "scripts": {

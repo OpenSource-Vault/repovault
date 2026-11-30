@@ -1,6 +1,6 @@
 export const HTML = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="theme-color" content="#212121"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><title>RepoVault · 开源资源库</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
-<body><header><div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v5H3z M5 9v11h14V9m-9 4h4"/></svg></span>RepoVault <small>0.12</small></div><button id="logout" hidden>退出</button></header>
+<body><header><div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v5H3z M5 9v11h14V9m-9 4h4"/></svg></span>RepoVault <small>1.0 RC</small></div><button id="logout" hidden>退出</button></header>
 <main><section class="intro"><p class="eyebrow">OPENSOURCE-VAULT</p><h1>你的开源资源库</h1><p>统一浏览组织仓库，查找项目与查看更新。</p></section>
 <section id="login" class="panel"><h2>访问私有资源库</h2><label for="key">管理访问密钥</label><input id="key" type="password" autocomplete="off" placeholder="输入独立访问密钥"><label for="login-duration">保存登录状态</label><select id="login-duration"><option value="0">本次浏览器会话</option><option value="1">1 天</option><option value="7" selected>7 天</option><option value="30">30 天</option><option value="custom">自定义（1–90 天）</option></select><div id="login-custom" hidden><label for="login-days">保留天数</label><input id="login-days" type="number" min="1" max="90" step="1" value="14" inputmode="numeric"></div><button id="connect" class="primary">连接资源库</button><p class="muted">仅保存安全登录会话，不保存原始密钥。共享设备请选择本次会话。</p></section>
 <p id="notice" role="status" aria-live="polite"></p>
@@ -204,7 +204,7 @@ function renderMirrorJob(j,card){
       if(!j.run_id){const a=el("a","查看 GitHub 工作流记录");a.href="https://github.com/OpenSource-Vault/vault-sync/actions/workflows/manual-mirror.yml";a.target="_blank";a.rel="noopener noreferrer";card.append(a);}if(j.run_id){const a=el("a","查看 GitHub Actions");a.href="https://github.com/OpenSource-Vault/vault-sync/actions/runs/"+j.run_id;a.target="_blank";a.rel="noopener noreferrer";card.append(a);}
       if(["submitted","unknown","dispatching"].includes(j.state)){const b=el("button","核对运行状态");b.onclick=()=>refreshMirror(j.id);card.append(b);}
       if(!j.publish&&j.state==="completed"&&j.conclusion==="success"){const prepare=el("button","检查 / 准备目标");prepare.onclick=()=>prepareMirrorTarget(j);card.append(prepare);const b=el("button","正式推送");b.onclick=()=>submitMirror(j.resource_id,true,j.target);card.append(b);}
-      if(j.publish&&j.state==="completed"&&j.conclusion==="success" ){const a=el("button","备份 Release 附件");a.onclick=()=>openReleasePicker(j,card);card.append(a);const link=el("a","历史发行归档");link.href="https://github.com/OpenSource-Vault/"+j.target+"/releases";link.target="_blank";link.rel="noopener noreferrer";card.append(link);}
+      if(j.publish&&j.state==="completed"&&j.conclusion==="success" ){const recovery=el("a","独立恢复验证（GitHub Actions）");recovery.href="https://github.com/OpenSource-Vault/vault-sync/actions/workflows/recovery-check.yml";recovery.target="_blank";recovery.rel="noopener noreferrer";card.append(recovery);const a=el("button","备份 Release 附件");a.onclick=()=>openReleasePicker(j,card);card.append(a);const link=el("a","历史发行归档");link.href="https://github.com/OpenSource-Vault/"+j.target+"/releases";link.target="_blank";link.rel="noopener noreferrer";card.append(link);}
 }
 async function loadArchives(){
  const session=sessionEpoch,seq=++archiveEpoch;
@@ -425,7 +425,7 @@ function renderMirrors(){
  if(!rows.length)list.append(el("p","该分类暂无已加载记录","muted"));
 }
 const taskKinds=[["validate","克隆验证","check"],["publish","代码备份 / 同步","mirror"],["archive","发行附件归档","archive"]];
-function statusLabel(j){const state=taskState(j);return el("span",state==="success"?"执行成功":state==="active"?"待核对":"执行失败","state-label "+state);}
+function statusLabel(j){const state=taskState(j);return el("span",j.conclusion==="publish_unverified"?"推送未核实":state==="success"?"执行成功":state==="active"?"待核对":"执行失败","state-label "+state);}
 function renderHomeActivity(){
  const box=$("home-activity");box.replaceChildren();
  const rows=[...mirrorJobs.map(j=>({...j,kind:j.publish?"publish":"validate"})),...archiveJobs.map(j=>({...j,kind:"archive"}))].sort((a,b)=>String(b.updated_at||b.created_at||"").localeCompare(String(a.updated_at||a.created_at||""))).slice(0,3);
@@ -486,7 +486,7 @@ function displayMonitor(box,m){
   const states={unchecked:"未检查",checking:"检查中",current:"引用已覆盖",changes:"发现差异",busy:"已有任务",blocked:"需要人工处理",submitted:"已尝试提交",check_failed:"检查失败"};
   const modes={off:"关闭",check:"自动检查",sync:"自动同步"};
   box.replaceChildren(el("p","监控："+modes[m.mode]+" · "+(states[m.state]||m.state),"muted"),el("p",m.detail||"尚无检查结果","muted"));
-  box.append(el("p",m.backedUp?"最近正式备份任务成功":"最近正式备份尚未确认成功","muted"));
+  box.append(el("p",m.backedUp?"曾成功备份 · 是否最新请检查更新":"最近正式备份尚未确认成功","muted"));
   if(!m.schedulerAvailable)box.append(el("p","自动调度未启用 · 可手动检查和同步","muted"));
   if(m.checked_at)box.append(el("p","最近检查："+new Date(m.checked_at*1000).toLocaleString(),"muted"));
 }
