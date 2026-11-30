@@ -1,5 +1,7 @@
 name: Verify and deploy RepoVault
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       deploy:
@@ -9,7 +11,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: repovault-deployment
+  group: repovault-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'deployment' }}
   cancel-in-progress: false
 jobs:
   verify:
@@ -35,7 +37,7 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
   deploy:
     needs: verify
-    if: ${{ inputs.deploy && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
