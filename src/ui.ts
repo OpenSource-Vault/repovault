@@ -2,10 +2,10 @@ export const HTML = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="theme-color" content="#212121"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><title>RepoVault · 开源资源库</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
 <body><header><div class="brand">RepoVault <small>DEV</small></div><button id="logout" hidden>退出</button></header>
 <main><section class="intro"><p class="eyebrow">OPENSOURCE-VAULT</p><h1>你的开源资源库</h1><p>统一浏览组织仓库，查找项目与查看更新。</p></section>
-<section id="login" class="panel"><h2>访问私有资源库</h2><label for="key">管理访问密钥</label><input id="key" type="password" autocomplete="off" placeholder="输入独立访问密钥"><button id="connect" class="primary">连接资源库</button><p class="muted">密钥仅用于本次页面会话，不是 GitHub Token。</p></section>
+<section id="login" class="panel"><h2>访问私有资源库</h2><label for="key">管理访问密钥</label><input id="key" type="password" autocomplete="off" placeholder="输入独立访问密钥"><label for="login-duration">保存登录状态</label><select id="login-duration"><option value="0">本次浏览器会话</option><option value="1">1 天</option><option value="7" selected>7 天</option><option value="30">30 天</option><option value="custom">自定义（1–90 天）</option></select><div id="login-custom" hidden><label for="login-days">保留天数</label><input id="login-days" type="number" min="1" max="90" step="1" value="14" inputmode="numeric"></div><button id="connect" class="primary">连接资源库</button><p class="muted">仅保存安全登录会话，不保存原始密钥。共享设备请选择本次会话。</p></section>
 <p id="notice" role="status" aria-live="polite"></p>
 <section id="dashboard" hidden><section id="page-home" class="page"><div class="stats"><div class="panel"><span>全部仓库</span><strong id="total">0</strong></div><div class="panel"><span>Fork</span><strong id="forks">0</strong></div><div class="panel"><span>镜像命名</span><strong id="mirrors">0</strong></div><div class="panel"><span>已归档</span><strong id="archived">0</strong></div></div>
-<div class="toolbar"><h2>仓库列表</h2><button id="refresh">刷新</button></div><div class="filters"><input id="search" type="search" placeholder="搜索名称、描述、语言或标签" aria-label="搜索仓库"><select id="filter" aria-label="筛选类型"><option value="all">全部类型</option><option value="fork">Fork</option><option value="mirror">镜像命名</option><option value="other">其他仓库</option><option value="archived">已归档</option></select></div><p class="muted" id="count"></p><div id="list"></div></section><section id="page-resources" class="registry page" hidden><div class="toolbar"><h2 id="resource-title">资源库</h2><button id="registry-refresh">刷新</button></div><div id="resource-menu" class="section-menu"></div><div id="resource-body" hidden><button id="resource-back" class="back">‹ 返回资源库</button><div id="resource-form" class="panel registration" hidden><label for="source">GitHub 仓库链接</label><input id="source" type="url" placeholder="https://github.com/OWNER/REPO"><label for="mode">管理方式</label><select id="mode"><option value="star">收藏记录</option><option value="fork">Fork 计划</option><option value="mirror">独立镜像计划</option><option value="snapshot">历史快照计划</option></select><details id="resource-extra"><summary>更多选项 · 分类、标签、备注</summary><div class="registration"><label for="category">分类</label><input id="category" maxlength="60" placeholder="例如 iOS、AI、工具"><label for="tags">标签（逗号分隔）</label><input id="tags" maxlength="300"><label for="notes">备注</label><textarea id="notes" maxlength="2000" rows="3"></textarea><label for="resource-status">管理状态</label><select id="resource-status"><option value="registered">正常登记</option><option value="paused">暂停管理</option></select></div></details><button class="primary" id="register">保存登记</button><button id="cancel-edit" hidden>取消编辑</button><p class="muted">仅登记计划，不创建 GitHub 仓库、不触发备份，也不执行 GitHub Star。</p></div><p id="registry-notice" role="status"></p><div id="resource-results" hidden><input id="resource-search" type="search" placeholder="搜索已加载资源" aria-label="搜索资源"><div id="resource-exports" class="filters"><button id="export-json">JSON 导出</button><button id="export-csv">CSV 导出</button><button id="export-md">Markdown 导出</button></div><div id="registry-list"></div><button id="registry-more" hidden>加载更多资源</button><div id="resource-pager" class="pager"></div></div></div></section><section id="page-mirrors" class="registry page" hidden><div class="toolbar"><h2 id="mirror-title">保存与镜像</h2><button id="mirrors-refresh">刷新</button></div><div id="mirror-menu" class="section-menu"></div><div id="mirror-body" hidden><button id="mirror-back" class="back">‹ 返回分类</button><input id="mirror-search" type="search" placeholder="搜索此类项目" aria-label="搜索此类项目"><div id="mirrors-list"></div><button id="mirrors-more" hidden>加载更多资源</button><div id="mirror-pager" class="pager"></div></div></section><section id="page-jobs" class="registry page" hidden><div class="toolbar"><h2 id="job-title">任务中心</h2><button id="jobs-refresh">读取任务</button></div><div id="job-menu" class="section-menu"></div><div id="job-body" hidden><button id="job-back" class="back">‹ 返回任务中心</button><div id="job-tabs" class="tabs"></div><p id="jobs-notice" role="status"></p><div id="jobs-list"></div><div id="archive-body" hidden><div class="toolbar"><h2>发行附件归档</h2><button id="archive-refresh">读取归档</button></div><p class="muted">按版本或单附件备份；每次最多512 MiB。</p><p id="archive-notice" role="status"></p><div id="archive-list"></div></div><div id="job-pager" class="pager"></div></div></section><section id="page-settings" class="registry page" hidden><h2>设置与连接</h2><div class="panel"><p>服务连接诊断（不显示密钥）</p><div id="configuration"></div><button id="config-refresh">检查连接</button></div><div class="panel install"><h2>添加到主屏幕</h2><p>iPhone：Safari 分享菜单 → 添加到主屏幕。安装后仍需访问密钥，资源及密钥不离线缓存。</p><p class="muted">Android 或桌面浏览器可使用浏览器提供的安装入口（如支持）。</p></div><div class="panel install"><h2>相关项目</h2><p><a href="https://github.com/OpenSource-Vault/repovault" target="_blank" rel="noopener noreferrer">RepoVault</a></p><p><a href="https://github.com/OpenSource-Vault/vault-sync" target="_blank" rel="noopener noreferrer">Vault Sync</a></p><p><a href="https://github.com/OpenSource-Vault/opensource-index" target="_blank" rel="noopener noreferrer">OpenSource Index</a></p></div></section><nav id="bottom-nav" aria-label="主导航"><button data-page="home" aria-current="page"><span aria-hidden="true">⌂</span>首页</button><button data-page="resources"><span aria-hidden="true">▤</span>资源库</button><button data-page="mirrors"><span aria-hidden="true">◇</span>保存</button><button data-page="jobs"><span aria-hidden="true">◷</span>任务</button><button data-page="settings"><span aria-hidden="true">⚙</span>设置</button></nav></section>
+<div class="toolbar"><h2>仓库列表</h2><button id="refresh">刷新</button></div><div class="filters"><input id="search" type="search" placeholder="搜索名称、描述、语言或标签" aria-label="搜索仓库"><select id="filter" aria-label="筛选类型"><option value="all">全部类型</option><option value="fork">Fork</option><option value="mirror">镜像命名</option><option value="other">其他仓库</option><option value="archived">已归档</option></select></div><p class="muted" id="count"></p><div id="list"></div></section><section id="page-resources" class="registry page" hidden><div class="toolbar"><h2 id="resource-title">资源库</h2><button id="registry-refresh">刷新</button></div><div id="resource-menu" class="section-menu"></div><div id="resource-body" hidden><button id="resource-back" class="back">‹ 返回资源库</button><div id="resource-form" class="panel registration" hidden><label for="source">GitHub 仓库链接</label><input id="source" type="url" placeholder="https://github.com/OWNER/REPO"><label for="mode">管理方式</label><select id="mode"><option value="star">收藏记录</option><option value="fork">Fork 计划</option><option value="mirror">独立镜像计划</option><option value="snapshot">历史快照计划</option></select><details id="resource-extra"><summary>更多选项 · 分类、标签、备注</summary><div class="registration"><label for="category">分类</label><input id="category" maxlength="60" placeholder="例如 iOS、AI、工具"><label for="tags">标签（逗号分隔）</label><input id="tags" maxlength="300"><label for="notes">备注</label><textarea id="notes" maxlength="2000" rows="3"></textarea><label for="resource-status">管理状态</label><select id="resource-status"><option value="registered">正常登记</option><option value="paused">暂停管理</option></select></div></details><button class="primary" id="register">保存登记</button><button id="cancel-edit" hidden>取消编辑</button><p class="muted">仅登记计划，不创建 GitHub 仓库、不触发备份，也不执行 GitHub Star。</p></div><p id="registry-notice" role="status"></p><div id="resource-results" hidden><input id="resource-search" type="search" placeholder="搜索已加载资源" aria-label="搜索资源"><div id="resource-exports" class="filters"><button id="export-json">JSON 导出</button><button id="export-csv">CSV 导出</button><button id="export-md">Markdown 导出</button></div><div id="registry-list"></div><button id="registry-more" hidden>加载更多资源</button><div id="resource-pager" class="pager"></div></div></div></section><section id="page-mirrors" class="registry page" hidden><div class="toolbar"><h2 id="mirror-title">保存与镜像</h2><button id="mirrors-refresh">刷新</button></div><div id="mirror-menu" class="section-menu"></div><div id="mirror-body" hidden><button id="mirror-back" class="back">‹ 返回分类</button><input id="mirror-search" type="search" placeholder="搜索此类项目" aria-label="搜索此类项目"><div id="mirrors-list"></div><button id="mirrors-more" hidden>加载更多资源</button><div id="mirror-pager" class="pager"></div></div></section><section id="page-jobs" class="registry page" hidden><div class="toolbar"><h2 id="job-title">任务中心</h2><button id="jobs-refresh">读取任务</button></div><div id="job-menu" class="section-menu"></div><div id="job-body" hidden><button id="job-back" class="back">‹ 返回任务中心</button><div id="job-tabs" class="tabs"></div><p id="jobs-notice" role="status"></p><div id="jobs-list"></div><div id="archive-body" hidden><div class="toolbar"><h2>发行附件归档</h2><button id="archive-refresh">读取归档</button></div><p class="muted">按版本或单附件备份；每次最多512 MiB。</p><p id="archive-notice" role="status"></p><div id="archive-list"></div></div><div id="job-pager" class="pager"></div></div></section><section id="page-settings" class="registry page" hidden><h2>设置与连接</h2><div class="panel install"><h2>登录与安全</h2><p id="session-info" class="muted">尚未读取会话</p><button id="session-change">退出并重新设置登录期限</button></div><div class="panel"><p>服务连接诊断（不显示密钥）</p><div id="configuration"></div><button id="config-refresh">检查连接</button></div><div class="panel install"><h2>添加到主屏幕</h2><p>iPhone：Safari 分享菜单 → 添加到主屏幕。安装后可选择保留登录会话，资源及原始密钥不离线缓存。</p><p class="muted">Android 或桌面浏览器可使用浏览器提供的安装入口（如支持）。</p></div><div class="panel install"><h2>相关项目</h2><p><a href="https://github.com/OpenSource-Vault/repovault" target="_blank" rel="noopener noreferrer">RepoVault</a></p><p><a href="https://github.com/OpenSource-Vault/vault-sync" target="_blank" rel="noopener noreferrer">Vault Sync</a></p><p><a href="https://github.com/OpenSource-Vault/opensource-index" target="_blank" rel="noopener noreferrer">OpenSource Index</a></p></div></section><nav id="bottom-nav" aria-label="主导航"><button data-page="home" aria-current="page"><span aria-hidden="true">⌂</span>首页</button><button data-page="resources"><span aria-hidden="true">▤</span>资源库</button><button data-page="mirrors"><span aria-hidden="true">◇</span>保存</button><button data-page="jobs"><span aria-hidden="true">◷</span>任务</button><button data-page="settings"><span aria-hidden="true">⚙</span>设置</button></nav></section>
 </main><footer>RepoVault · 私有资源库</footer></body></html>`;
 
 export const CSS = `
@@ -13,13 +13,13 @@ header{z-index:8}.section-menu{display:grid;grid-template-columns:repeat(2,minma
 
 :root{color-scheme:light dark;--bg:#fafaf9;--panel:#fff;--text:#202020;--muted:#686868;--line:#e5e5e2;--accent:#222;--on:#fff}
 @media(prefers-color-scheme:dark){:root{--bg:#212121;--panel:#2b2b2b;--text:#eee;--muted:#b0b0b0;--line:#444;--accent:#eee;--on:#222}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;padding:14px max(18px,calc((100vw - 900px)/2))}.brand{font-weight:700;font-size:20px}small,.eyebrow{font-size:11px;letter-spacing:.1em;color:var(--muted)}main{max-width:900px;margin:auto;padding:24px 18px}.intro{margin:14px 0 30px}h1{font-size:clamp(26px,5vw,38px);line-height:1.2;margin:10px 0}h2{font-size:18px;margin:0 0 12px}p{margin:8px 0}.muted,.intro p,footer,.stats span{color:var(--muted);font-size:13px}.panel,.repo{padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}button,input,select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:11px 14px;min-height:44px}button{cursor:pointer}.primary{background:var(--accent);color:var(--on);font-weight:600}#login{max-width:420px}#login input,#connect{display:block;width:100%;margin:8px 0 14px}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.stats strong{display:block;font-size:30px;font-weight:600}.toolbar{display:flex;align-items:center;justify-content:space-between;margin:26px 0 12px}.toolbar h2{margin:0}.filters{display:flex;gap:8px}.filters input{flex:1;min-width:0}.repo{margin:10px 0;overflow-wrap:anywhere}.repo a{font-weight:650;color:inherit;text-decoration:none}.repo a:hover{text-decoration:underline}.tags{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.tag{border:1px solid var(--line);border-radius:20px;padding:2px 9px;color:var(--muted);font-size:12px}footer{max-width:900px;margin:auto;padding:18px;text-align:center}[hidden]{display:none!important}textarea{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:11px 14px;resize:vertical}.registration{display:grid;gap:8px}.registration label{font-size:13px;color:var(--muted)}.registry{margin-top:32px}body:has(#dashboard:not([hidden])){padding-bottom:calc(78px + env(safe-area-inset-bottom))}#bottom-nav{position:fixed;z-index:5;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:8px max(12px,calc((100vw - 600px)/2)) calc(8px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line)}#bottom-nav button{border:0;background:transparent;color:var(--muted);font-size:12px;min-width:0;padding:4px 2px;display:grid;justify-items:center;gap:2px}#bottom-nav button span{font-size:22px;line-height:1.1}#bottom-nav button[aria-current="page"]{background:var(--bg);color:var(--text);font-weight:700}.page.registry{margin-top:0}.install{margin-top:12px}.install a{color:inherit}.repo button{margin-top:8px;margin-right:8px}button:disabled{opacity:.5}#notice{overflow-wrap:anywhere}@media(max-width:560px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{flex-direction:column}.panel,.repo{padding:14px}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;padding:14px max(18px,calc((100vw - 900px)/2))}.brand{font-weight:700;font-size:20px}small,.eyebrow{font-size:11px;letter-spacing:.1em;color:var(--muted)}main{max-width:900px;margin:auto;padding:24px 18px}.intro{margin:14px 0 30px}h1{font-size:clamp(26px,5vw,38px);line-height:1.2;margin:10px 0}h2{font-size:18px;margin:0 0 12px}p{margin:8px 0}.muted,.intro p,footer,.stats span{color:var(--muted);font-size:13px}.panel,.repo{padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}button,input,select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:11px 14px;min-height:44px}button{cursor:pointer}.primary{background:var(--accent);color:var(--on);font-weight:600}#login{max-width:420px}#login input,#login select,#connect{display:block;width:100%;margin:8px 0 14px}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.stats strong{display:block;font-size:30px;font-weight:600}.toolbar{display:flex;align-items:center;justify-content:space-between;margin:26px 0 12px}.toolbar h2{margin:0}.filters{display:flex;gap:8px}.filters input{flex:1;min-width:0}.repo{margin:10px 0;overflow-wrap:anywhere}.repo a{font-weight:650;color:inherit;text-decoration:none}.repo a:hover{text-decoration:underline}.tags{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.tag{border:1px solid var(--line);border-radius:20px;padding:2px 9px;color:var(--muted);font-size:12px}footer{max-width:900px;margin:auto;padding:18px;text-align:center}[hidden]{display:none!important}textarea{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:11px 14px;resize:vertical}.registration{display:grid;gap:8px}.registration label{font-size:13px;color:var(--muted)}.registry{margin-top:32px}body:has(#dashboard:not([hidden])){padding-bottom:calc(78px + env(safe-area-inset-bottom))}#bottom-nav{position:fixed;z-index:5;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:8px max(12px,calc((100vw - 600px)/2)) calc(8px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line)}#bottom-nav button{border:0;background:transparent;color:var(--muted);font-size:12px;min-width:0;padding:4px 2px;display:grid;justify-items:center;gap:2px}#bottom-nav button span{font-size:22px;line-height:1.1}#bottom-nav button[aria-current="page"]{background:var(--bg);color:var(--text);font-weight:700}.page.registry{margin-top:0}.install{margin-top:12px}.install a{color:inherit}.repo button{margin-top:8px;margin-right:8px}button:disabled{opacity:.5}#notice{overflow-wrap:anywhere}@media(max-width:560px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{flex-direction:column}.panel,.repo{padding:14px}}
 `;
 
 export const JS = `
 "use strict";
 const $ = id => document.getElementById(id);
-let key = "", repos = [], generation = 0, sessionEpoch = 0;
+let authenticated=false, sessionInfo=null, repos = [], generation = 0, sessionEpoch = 0, authBusy=false;
 const mode = r => r.fork ? "fork" : r.full_name.split("/")[1].startsWith("mirror-") ? "mirror" : "other";
 function el(tag,text,cls){const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x;}
 function render(){
@@ -45,10 +45,11 @@ function render(){
 async function load(){
   const g=++generation;$("notice").textContent="正在获取仓库…";$("connect").disabled=true;$("refresh").disabled=true;
   try{
-    const options={headers:{Authorization:"Bearer "+key},cache:"no-store"};
-    const auth=await fetch("/api/configuration",options);
+    const options={headers:{},cache:"no-store"};
+    const auth=await fetch("/api/session",options);
     if(g!==generation)return;
-    if(!auth.ok)throw Error(auth.status===401?"访问密钥错误":auth.status===503?"服务端尚未配置":"无法验证访问权限");
+    if(!auth.ok){if(auth.status===401){resetLogin("登录已过期，请重新输入访问密钥");return;}throw Error(auth.status===503?"服务端尚未配置":"无法验证访问权限");}
+    sessionInfo=await auth.json();if(g!==generation)return;authenticated=true;displaySession();
     $("login").hidden=true;$("dashboard").hidden=false;$("logout").hidden=false;$("notice").textContent="已连接";
     loadRegistry();loadJobs();
     const response=await fetch("/api/repositories",options);
@@ -63,11 +64,51 @@ async function load(){
   }catch(e){if(g===generation)$("notice").textContent=e.message;}
   finally{if(g===generation){$("connect").disabled=false;$("refresh").disabled=false;}}
 }
-$("connect").onclick=()=>{sessionEpoch++;key=$("key").value;$("key").value="";load();};
+function displaySession(){
+ const info=$("session-info");if(!sessionInfo){info.textContent="尚未登录";return;}
+ info.textContent=(sessionInfo.duration_days?sessionInfo.duration_days+" 天登录":"本次浏览器会话（最长12小时）")+" · 到期："+new Date(sessionInfo.expires_at*1000).toLocaleString();
+}
+function resetLogin(message){
+ generation++;sessionEpoch++;authenticated=false;sessionInfo=null;repos=[];$("list").replaceChildren();resetRegistry();resetJobs();showPage("home");$("configuration").replaceChildren();$("dashboard").hidden=true;$("logout").hidden=true;$("login").hidden=false;$("notice").textContent=message;$("connect").disabled=false;$("refresh").disabled=false;$("key").value="";displaySession();
+}
+$("login-duration").onchange=()=>{$("login-custom").hidden=$("login-duration").value!=="custom";};
+async function connect(){
+ if(authBusy)return;
+ const duration=$("login-duration").value,days=duration==="custom"?Number($("login-days").value):Number(duration);
+ if(!Number.isInteger(days)||days<0||days>90||(duration==="custom"&&days<1)){$("notice").textContent="请输入1至90天";return;}
+ const value=$("key").value;if(!value){$("notice").textContent="请输入访问密钥";return;}
+ $("key").value="";authBusy=true;$("connect").disabled=true;$("notice").textContent="正在登录…";
+ try{
+  const res=await fetch("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:value,days}),cache:"no-store"});
+  if(!res.ok){const data=await res.json();throw Error(data.error||"登录失败");}
+  sessionEpoch++;await load();
+ }catch(e){$("notice").textContent=e.message;}
+ finally{authBusy=false;$("connect").disabled=false;}
+}
+async function logout(){
+ if(authBusy)return;authBusy=true;$("logout").disabled=true;
+ try{
+  const res=await fetch("/api/session",{method:"DELETE",cache:"no-store"});
+  if(!res.ok)throw Error("退出未确认，请重试");
+  resetLogin("已退出 · 登录会话已撤销");
+ }catch(e){$("notice").textContent=e.message;}
+ finally{authBusy=false;$("logout").disabled=false;}
+}
+async function restoreLogin(){
+ if(authBusy)return;
+ authBusy=true;$("connect").disabled=true;
+ try{
+  const res=await fetch("/api/session",{cache:"no-store"});
+  if(res.ok)await load();
+  else if(res.status!==401)$("notice").textContent="无法检查登录状态，请重新登录";
+ }catch{$("notice").textContent="暂时无法连接，请重新登录";}
+ finally{authBusy=false;$("connect").disabled=false;}
+}
+$("connect").onclick=connect;
+$("key").onkeydown=e=>{if(e.key==="Enter")connect();};
 $("refresh").onclick=load;
 $("search").oninput=render;$("filter").onchange=render;
-$("logout").onclick=()=>{generation++;sessionEpoch++;key="";repos=[];$("list").replaceChildren();resetRegistry();resetJobs();showPage("home");$("configuration").replaceChildren();$("dashboard").hidden=true;$("logout").hidden=true;$("login").hidden=false;$("notice").textContent="已退出";$("connect").disabled=false;$("refresh").disabled=false;};
-
+$("logout").onclick=logout;$("session-change").onclick=logout;
 let registryGeneration=0, nextOffset=null, saving=false, editingId=null, registryRows=[];
 function clearEdit(){ $("resource-extra").open=false;editingId=null;$("source").disabled=false;$("register").textContent="保存登记";$("cancel-edit").hidden=true;$("resource-status").value="registered";$("resource-status").disabled=true;for(const id of ["source","category","tags","notes"])$(id).value="";$("mode").value="star";}
 function editResource(r){if(saving)return;openResource("form");$("resource-extra").open=true;editingId=r.id;$("source").value=r.upstream_url;$("source").disabled=true;$("mode").value=r.mode;$("category").value=r.category;$("tags").value=r.tags;$("notes").value=r.notes;$("resource-status").disabled=false;$("resource-status").value=r.status;$("register").textContent="保存修改";$("cancel-edit").hidden=false;$("source").scrollIntoView({block:"center"});}
@@ -85,8 +126,8 @@ async function loadRegistry(append=false){
   $("registry-more").hidden=true;
   $("registry-notice").textContent="读取登记记录…";
   try{
-    const res=await fetch("/api/resources?offset="+offset,{headers:{Authorization:"Bearer "+key},cache:"no-store"});
-    const data=await res.json();if(g!==registryGeneration||session!==sessionEpoch||!key)return;
+    const res=await fetch("/api/resources?offset="+offset,{headers:{},cache:"no-store"});
+    const data=await res.json();if(g!==registryGeneration||session!==sessionEpoch||!authenticated)return;
     if(!res.ok)throw Error(res.status===503?"数据库尚未配置":"无法读取登记记录");
     if(!append)registryRows=[];registryRows.push(...data.resources);
     nextOffset=data.nextOffset;renderResource();renderMirrors();
@@ -94,12 +135,12 @@ async function loadRegistry(append=false){
   }catch(e){if(g===registryGeneration&&session===sessionEpoch)$("registry-notice").textContent=e.message;}
 }
 async function saveResource(){
-  if(saving||!key)return;
+  if(saving||!authenticated)return;
   const session=sessionEpoch;saving=true;$("register").disabled=true;
   try{
     const id=editingId;const data={status:$("resource-status").value,url:$("source").value,mode:$("mode").value,category:$("category").value.trim()||"other",tags:$("tags").value,notes:$("notes").value};
-    const res=await fetch(id===null?"/api/resources":"/api/resources/"+id,{method:id===null?"POST":"PATCH",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify(data)});
-    if(session!==sessionEpoch||!key)return;
+    const res=await fetch(id===null?"/api/resources":"/api/resources/"+id,{method:id===null?"POST":"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+    if(session!==sessionEpoch||!authenticated)return;
     if(!res.ok)throw Error(res.status===409?"这个仓库已登记":res.status===503?"数据库尚未配置":res.status===400?"请检查仓库链接和字段长度":"保存失败");
     clearEdit();openResource("all");
     await loadRegistry();
@@ -110,12 +151,12 @@ async function saveResource(){
 $("register").onclick=saveResource;$("registry-refresh").onclick=()=>loadRegistry();$("registry-more").onclick=()=>loadRegistry(true);
 
 async function exportRegistry(format){
-  if(!key)return;
+  if(!authenticated)return;
   const session=sessionEpoch;
   try{
-    const response=await fetch("/api/resources/export?format="+format,{headers:{Authorization:"Bearer "+key},cache:"no-store"});
+    const response=await fetch("/api/resources/export?format="+format,{headers:{},cache:"no-store"});
     if(!response.ok)throw Error("导出失败，请检查数据库及记录数量");
-    const blob=await response.blob();if(session!==sessionEpoch||!key)return;
+    const blob=await response.blob();if(session!==sessionEpoch||!authenticated)return;
     const url=URL.createObjectURL(blob), a=document.createElement("a");a.href=url;a.download="repovault."+format;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(e){if(session===sessionEpoch)$("registry-notice").textContent=e.message;}
 }
@@ -125,7 +166,7 @@ let resourceView="menu",mirrorView="menu",jobView="menu",jobStatus="all",resourc
 let archiveEpoch=0,archiveBusy=false;
 function resetJobs(){mirrorJobs=[];archiveJobs=[];jobView="menu";jobDetail=null;renderJobMenu();jobsEpoch++;archiveEpoch++;archiveBusy=false;$("archive-list").replaceChildren();$("archive-notice").textContent="";jobBusy=false;$("jobs-list").replaceChildren();$("jobs-notice").textContent="";}
 async function jobRequest(path,body){
-  const opts={headers:{Authorization:"Bearer "+key},cache:"no-store"};
+  const opts={headers:{},cache:"no-store"};
   if(body!==undefined){opts.method="POST";opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body);}
   const res=await fetch(path,opts),data=await res.json();
   if(!res.ok)throw Error(data.error||"任务请求失败");
@@ -135,7 +176,7 @@ async function loadJobs(){
   const session=sessionEpoch,seq=++jobsEpoch;
   try{
     const data=await jobRequest("/api/jobs");
-    if(session!==sessionEpoch||seq!==jobsEpoch||!key)return;
+    if(session!==sessionEpoch||seq!==jobsEpoch||!authenticated)return;
     mirrorJobs=data.jobs;renderJobMenu();loadArchives();
   }catch(e){if(session===sessionEpoch&&seq===jobsEpoch)$("jobs-notice").textContent=e.message;}
 }
@@ -150,10 +191,10 @@ async function loadArchives(){
  const session=sessionEpoch,seq=++archiveEpoch;
  try{
   const data=await jobRequest("/api/archives");
-  if(session!==sessionEpoch||seq!==archiveEpoch||!key)return;
+  if(session!==sessionEpoch||seq!==archiveEpoch||!authenticated)return;
   archiveJobs=data.jobs;renderJobMenu();
   const pending=archiveJobs.find(j=>j.run_id&&["submitted","unknown","dispatching"].includes(j.state));
-  if(pending&&!archiveBusy){try{const updated=await jobRequest("/api/archives/"+pending.id+"/refresh",{});if(session!==sessionEpoch||seq!==archiveEpoch||!key)return;archiveJobs=archiveJobs.map(j=>j.id===updated.id?{...j,...updated}:j);if(jobView==="archive"||jobView==="menu")renderJobMenu();}catch(e){if(session===sessionEpoch&&seq===archiveEpoch)$("archive-notice").textContent="自动核对未完成："+e.message;}}
+  if(pending&&!archiveBusy){try{const updated=await jobRequest("/api/archives/"+pending.id+"/refresh",{});if(session!==sessionEpoch||seq!==archiveEpoch||!authenticated)return;archiveJobs=archiveJobs.map(j=>j.id===updated.id?{...j,...updated}:j);if(jobView==="archive"||jobView==="menu")renderJobMenu();}catch(e){if(session===sessionEpoch&&seq===archiveEpoch)$("archive-notice").textContent="自动核对未完成："+e.message;}}
  }catch(e){if(session===sessionEpoch&&seq===archiveEpoch)$("archive-notice").textContent=e.message;}
 }
 function renderArchiveJob(j,card){
@@ -164,7 +205,7 @@ function renderArchiveJob(j,card){
    card.append(el("p",j.release_id?"发行 ID "+j.release_id+(j.asset_id?" · 附件 ID "+j.asset_id:" · 整个发行版"):"历史全部发行任务","muted"));
 }
 async function submitRelease(j,releaseId,assetId,label){
- if(!key||archiveBusy)return;
+ if(!authenticated||archiveBusy)return;
  const session=sessionEpoch;
  if(!confirm("确认有权备份 "+label+"？最多512 MiB，消耗 Actions 额度。目标："+j.target))return;
  const confirmation=j.target;
@@ -175,7 +216,7 @@ async function submitRelease(j,releaseId,assetId,label){
  finally{if(session===sessionEpoch)archiveBusy=false;}
 }
 async function refreshRelease(id){
- if(!key||archiveBusy)return;
+ if(!authenticated||archiveBusy)return;
  const session=sessionEpoch;archiveBusy=true;
  try{await jobRequest("/api/archives/"+id+"/refresh",{});if(session===sessionEpoch)await loadArchives();}
  catch(e){if(session===sessionEpoch)$("archive-notice").textContent=e.message;}
@@ -183,11 +224,11 @@ async function refreshRelease(id){
 }
 $("archive-refresh").onclick=loadArchives;
 async function prepareMirrorTarget(job){
-  if(!key||jobBusy)return;
+  if(!authenticated||jobBusy)return;
   const session=sessionEpoch;jobBusy=true;
   try{
     const path="/api/targets/"+job.resource_id;
-    let t=await jobRequest(path);if(session!==sessionEpoch||!key)return;
+    let t=await jobRequest(path);if(session!==sessionEpoch||!authenticated)return;
     if(t.state==="not_configured"){ $("jobs-notice").textContent="自动建仓未配置管理令牌。可手动创建私有空仓库，描述："+t.description+"，关闭 Actions。";return; }
     if(t.state==="ready"){ $("jobs-notice").textContent="目标身份正确，Actions 已关闭；仍须配置推送令牌。";return; }
     if(t.state==="identity_conflict"){ $("jobs-notice").textContent="目标身份冲突，禁止修改或推送。";return; }
@@ -199,7 +240,7 @@ async function prepareMirrorTarget(job){
   finally{if(session===sessionEpoch)jobBusy=false;}
 }
 async function submitMirror(id,publish,target){
-  if(!key||jobBusy)return;
+  if(!authenticated||jobBusy)return;
   const session=sessionEpoch;let confirmation="";
   if(publish){if(!confirm("确认有权备份并推送至私有目标："+target+"？不会强制覆盖或删除引用。"))return;confirmation=target;}
   else if(!confirm("启动一次 GitHub Actions 验证？可能消耗组织额度，不会推送代码。"))return;
@@ -209,7 +250,7 @@ async function submitMirror(id,publish,target){
   finally{if(session===sessionEpoch)jobBusy=false;}
 }
 async function refreshMirror(id){
-  if(!key||jobBusy)return;
+  if(!authenticated||jobBusy)return;
   const session=sessionEpoch;jobBusy=true;
   try{await jobRequest("/api/jobs/"+id+"/refresh",{});if(session===sessionEpoch)await loadJobs();}
   catch(e){if(session===sessionEpoch)$("jobs-notice").textContent=e.message;}
@@ -228,7 +269,7 @@ function showPage(page){
   if(page==="resources")renderResource();
   if(page==="mirrors")renderMirrors();
   if(page==="jobs")renderJobMenu();
-  if(page==="settings"&&key)loadConfiguration();
+  if(page==="settings"&&authenticated)loadConfiguration();
   window.scrollTo(0,0);
 }
 const resourceModes=[["star","星标收藏","☆","链接与备注"],["fork","Fork","⑂","派生项目登记"],["mirror","独立镜像","◇","Git 历史与同步"],["snapshot","历史快照","▣","归档计划"]];
@@ -315,7 +356,7 @@ async function openReleasePicker(j,card,release=0,page=1,label=""){
  const session=sessionEpoch;let box=card.querySelector(".archive-picker");if(!box){box=el("div",undefined,"archive-picker");card.append(box);}box.replaceChildren(el("p","正在读取发行列表…","muted"));
  try{
   const data=await jobRequest("/api/archive-catalog/"+j.resource_id+"?release="+release+"&page="+page);
-  if(session!==sessionEpoch||!key||!box.isConnected)return;
+  if(session!==sessionEpoch||!authenticated||!box.isConnected)return;
   box.replaceChildren(el("strong",release?"选择附件 · "+label:"选择发行版本"));
   if(release){
    const back=el("button","‹ 返回发行版本","small-action");back.onclick=()=>openReleasePicker(j,card);box.append(back);
@@ -334,7 +375,7 @@ async function runMonitor(r,box,check){
   const session=sessionEpoch;try{
     box.textContent="正在查询…";
     const m=await jobRequest("/api/monitor/"+r.id+(check?"/check":""),check?{}:undefined);
-    if(session!==sessionEpoch||!key||!box.isConnected)return;
+    if(session!==sessionEpoch||!authenticated||!box.isConnected)return;
     displayMonitor(box,m);
   }catch(e){if(session===sessionEpoch&&box.isConnected)box.textContent=e.message;}
 }
@@ -347,7 +388,7 @@ function displayMonitor(box,m){
   if(m.checked_at)box.append(el("p","最近检查："+new Date(m.checked_at*1000).toLocaleString(),"muted"));
 }
 async function showMonitor(r,box){
-  if(!key||jobBusy)return;
+  if(!authenticated||jobBusy)return;
   const session=sessionEpoch;jobBusy=true;
   try{
     const url="/api/monitor/"+r.id,m=await jobRequest(url);
@@ -357,7 +398,7 @@ async function showMonitor(r,box){
     for(const [mode,label] of (m.schedulerAvailable?[["off","关闭监控"],["check","仅自动检查"],["sync","自动同步"]]:[["off","关闭监控"]])){
       const b=el("button",label);
       b.onclick=async()=>{
-        if(!key||jobBusy)return;
+        if(!authenticated||jobBusy)return;
         let confirmation="";
         if(mode==="sync"){confirmation=prompt("自动同步可能消耗 Actions 额度；不会强制覆盖或删除。输入完整目标名称："+m.target)||"";if(confirmation!==m.target)return;}
         jobBusy=true;
@@ -375,8 +416,8 @@ async function loadConfiguration(){
   $("configuration").textContent="正在实际检测服务连接…";
   $("config-refresh").disabled=true;
   try{
-    const res=await fetch("/api/diagnostics",{headers:{Authorization:"Bearer "+key},cache:"no-store"});
-    const data=await res.json();if(session!==sessionEpoch||seq!==configurationSequence||!key)return;
+    const res=await fetch("/api/diagnostics",{headers:{},cache:"no-store"});
+    const data=await res.json();if(session!==sessionEpoch||seq!==configurationSequence||!authenticated)return;
     if(!res.ok)throw Error("无法执行连接检测");
     $("configuration").replaceChildren();
     const messages={query_failed:"数据库查询失败",invalid_token_format:"令牌格式异常",invalid_token:"令牌无效或过期",permission_denied:"权限不足",rate_limited:"请求受限",organization_unavailable:"组织不可访问",request_failed:"请求失败",request_timeout:"请求超时",redirect_rejected:"跳转安全校验失败",workflow_read_failed:"无法读取工作流",workflow_not_active:"工作流未启用",invalid_workflow:"工作流响应异常"};
@@ -385,7 +426,7 @@ async function loadConfiguration(){
       $("configuration").append(el("p",name+"："+detail));
     }
     $("configuration").append(el("p","最近检查："+new Date(data.checkedAt).toLocaleString(),"muted"));
-  }catch(e){if(session===sessionEpoch&&seq===configurationSequence&&key)$("configuration").textContent=e.message;}
+  }catch(e){if(session===sessionEpoch&&seq===configurationSequence&&authenticated)$("configuration").textContent=e.message;}
   finally{if(seq===configurationSequence)$("config-refresh").disabled=false;}
 }
 for(const b of $("bottom-nav").querySelectorAll("button[data-page]"))b.onclick=()=>{const p=b.dataset.page;if(p==="resources")openResource("menu");if(p==="mirrors")openMirror("menu");if(p==="jobs"){openJobs("menu");loadJobs();}showPage(p);};
@@ -393,5 +434,7 @@ $("mirrors-refresh").onclick=()=>loadRegistry();
 $("mirrors-more").onclick=()=>loadRegistry(true);
 $("config-refresh").onclick=loadConfiguration;
 renderResource();renderMirrors();renderJobMenu();
+restoreLogin();
+window.addEventListener("pageshow",e=>{if(e.persisted)restoreLogin();});
 if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("/sw.js").catch(()=>{});
 `;

@@ -1,4 +1,5 @@
 import { listOrganizationRepositories, GitHubReadError } from "./github";
+import { authorized, createSession, readSession, revokeSession, clearCookie, sameOrigin } from "./auth";
 import { HTML, CSS, JS } from "./ui";
 import { MANIFEST, ICON, ICON_PNG, SW } from "./pwa";
 import { Database, InputError, listResources, register, readInput, updateResource, exportResources } from "./resources";
@@ -10,18 +11,6 @@ import { monitorStatus, configureMonitor, checkNow, scheduledMonitor } from "./m
 import { listArchives, submitArchive, refreshArchive, releaseCatalog } from "./archives";
 
 interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string; MONITOR_SCHEDULER_ENABLED?: string }
-
-async function authorized(request: Request, key?: string): Promise<boolean> {
-  if (!key || key.length < 32) return false;
-  const supplied = request.headers.get("Authorization");
-  if (!supplied?.startsWith("Bearer ") || supplied.length > 1024) return false;
-  const enc = new TextEncoder();
-  const a = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(supplied.slice(7))));
-  const b = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(key)));
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-  return diff === 0;
-}
 
 const headers = {
   "Cache-Control": "no-store",
@@ -38,22 +27,44 @@ export default {
   async scheduled(_event:unknown,env:Env):Promise<void>{if(env.MONITOR_SCHEDULER_ENABLED==="true")await scheduledMonitor(env);},
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
+    if(path.startsWith("/api/")&&request.method!=="GET"){
+      const origin=request.headers.get("Origin");
+      if((origin!==null&&!sameOrigin(request))||(!request.headers.has("Authorization")&&!sameOrigin(request)))return json({error:"Forbidden origin"},403);
+    }
+    if(path==="/api/session"){
+      if(!["GET","POST","DELETE"].includes(request.method))return json({error:"Method not allowed"},405);
+      if(!env.DB||!env.REPOVAULT_ACCESS_KEY||env.REPOVAULT_ACCESS_KEY.length<32)return json({error:"Service not configured"},503);
+      try{
+        if(request.method==="GET"){
+          const session=await readSession(request,env.DB,env.REPOVAULT_ACCESS_KEY);
+          return session?json({authenticated:true,...session}):json({authenticated:false},401);
+        }
+        if(!sameOrigin(request))return json({error:"Forbidden origin"},403);
+        if(request.method==="DELETE"){
+          await revokeSession(request,env.DB,env.REPOVAULT_ACCESS_KEY);
+          return Response.json({authenticated:false},{headers:{...headers,"Set-Cookie":clearCookie()}});
+        }
+        const result=await createSession(request,env.DB,env.REPOVAULT_ACCESS_KEY,await readInput(request));
+        if(!result)return json({error:"访问密钥错误"},401);
+        return Response.json({authenticated:true,...result.session},{headers:{...headers,"Set-Cookie":result.cookie}});
+      }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"会话服务异常，请重试"},503);}
+    }
     if (path === "/api/diagnostics") {
       if (request.method !== "GET") return json({error:"Method not allowed"},405);
       if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);
-      if (!(await authorized(request,env.REPOVAULT_ACCESS_KEY))) return json({error:"Unauthorized"},401);
+      if (!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB))) return json({error:"Unauthorized"},401);
       return json(await diagnose(env));
     }
     if (path === "/api/configuration") {
       if (request.method !== "GET") return json({error:"Method not allowed"},405);
       if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);
-      if (!(await authorized(request, env.REPOVAULT_ACCESS_KEY))) return json({error:"Unauthorized"},401);
+      if (!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB))) return json({error:"Unauthorized"},401);
       return json({database:Boolean(env.DB),githubRead:Boolean(env.GITHUB_READ_TOKEN),githubActions:Boolean(env.GITHUB_ACTIONS_TOKEN)});
     }
     const catalogId=/^\/api\/archive-catalog\/([1-9][0-9]*)$/.exec(path);
     if(catalogId){
       if(request.method!=="GET")return json({error:"Method not allowed"},405);
-      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY)))return json({error:"Unauthorized"},401);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
       if(!env.DB)return json({error:"Database not configured"},503);
       const q=new URL(request.url).searchParams;
       try{return json(await releaseCatalog(env,Number(catalogId[1]),Number(q.get("release")||0),Number(q.get("page")||1)));}
@@ -62,7 +73,7 @@ export default {
     const archiveId=/^\/api\/archives\/([0-9a-f-]{36})\/refresh$/.exec(path);
     if(path==="/api/archives"||archiveId){
       if(archiveId?request.method!=="POST":!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
-      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY)))return json({error:"Unauthorized"},401);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
       if(!env.DB)return json({error:"Database not configured"},503);
       try{
         if(request.method==="GET")return json({jobs:await listArchives(env.DB)});
@@ -74,7 +85,7 @@ export default {
     const monitorId=/^\/api\/monitor\/([1-9][0-9]*)(\/check)?$/.exec(path);
     if(monitorId){
       if(monitorId[2]?request.method!=="POST":!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
-      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY)))return json({error:"Unauthorized"},401);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
       if(!env.DB)return json({error:"Database not configured"},503);
       try{
         const id=Number(monitorId[1]);
@@ -90,7 +101,7 @@ export default {
     if (targetId) {
       if (!["GET","POST"].includes(request.method)) return json({error:"Method not allowed"},405);
       if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);
-      if (!(await authorized(request,env.REPOVAULT_ACCESS_KEY))) return json({error:"Unauthorized"},401);
+      if (!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB))) return json({error:"Unauthorized"},401);
       if (!env.DB) return json({error:"Database not configured"},503);
       try {
         const id=Number(targetId[1]);
@@ -104,7 +115,7 @@ export default {
     if (path === "/api/jobs" || jobId) {
       if (request.method !== "POST" && (jobId || request.method !== "GET")) return json({error:"Method not allowed"},405);
       if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);
-      if (!(await authorized(request, env.REPOVAULT_ACCESS_KEY))) return json({error:"Unauthorized"},401);
+      if (!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB))) return json({error:"Unauthorized"},401);
       if (!env.DB) return json({error:"Database not configured"},503);
       try {
         if (request.method === "GET") return json({jobs:await listJobs(env.DB)});
@@ -123,7 +134,7 @@ export default {
     if (path === "/api/resources/export" || resourceId) {
       if (request.method !== (resourceId ? "PATCH" : "GET")) return json({error:"Method not allowed"},405);
       if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);
-      if (!(await authorized(request, env.REPOVAULT_ACCESS_KEY))) return json({error:"Unauthorized"},401);
+      if (!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB))) return json({error:"Unauthorized"},401);
       if (!env.DB) return json({error:"Database not configured"},503);
       try {
         if (resourceId) {
@@ -139,7 +150,7 @@ export default {
     if (path === "/api/resources") {
       if (!["GET", "POST"].includes(request.method)) return json({ error: "Method not allowed" }, 405);
       if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({ error: "Service not configured" }, 503);
-      if (!(await authorized(request, env.REPOVAULT_ACCESS_KEY))) return json({ error: "Unauthorized" }, 401);
+      if (!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB))) return json({ error: "Unauthorized" }, 401);
       if (!env.DB) return json({ error: "Database not configured" }, 503);
       try {
         if (request.method === "POST") {
@@ -154,7 +165,7 @@ export default {
       }
     }
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-    if (path === "/health") return json({ service: "repovault", version: "0.9.1-dev" });
+    if (path === "/health") return json({ service: "repovault", version: "0.9.2-dev" });
     if (path === "/icon-192.png") return new Response(Uint8Array.from(atob(ICON_PNG), c=>c.charCodeAt(0)), {headers:{...headers,"Content-Type":"image/png"}});
     const assets: Record<string, [string, string]> = { "/": [HTML, "text/html"], "/style.css": [CSS, "text/css"], "/app.js": [JS, "text/javascript"], "/manifest.webmanifest": [MANIFEST, "application/manifest+json"], "/icon.svg": [ICON, "image/svg+xml"], "/sw.js": [SW, "text/javascript"] };
     if (Object.hasOwn(assets, path)) {
@@ -164,7 +175,7 @@ export default {
     if (path !== "/api/repositories") return json({ error: "Not found" }, 404);
     if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32 || !env.GITHUB_READ_TOKEN)
       return json({ error: "Service not configured" }, 503);
-    if (!(await authorized(request, env.REPOVAULT_ACCESS_KEY))) return json({ error: "Unauthorized" }, 401);
+    if (!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB))) return json({ error: "Unauthorized" }, 401);
     try {
       return json({ repositories: await listOrganizationRepositories(env.GITHUB_READ_TOKEN) });
     } catch (e) {
