@@ -1,6 +1,6 @@
 import { listOrganizationRepositories } from "./github";
 import { HTML, CSS, JS } from "./ui";
-import { Database, InputError, listResources, register, readInput } from "./resources";
+import { Database, InputError, listResources, register, readInput, updateResource, exportResources } from "./resources";
 
 interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database }
 
@@ -30,6 +30,23 @@ function json(body: unknown, status = 200) {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
+    const resourceId = /^\/api\/resources\/([1-9][0-9]*)$/.exec(path);
+    if (path === "/api/resources/export" || resourceId) {
+      if (request.method !== (resourceId ? "PATCH" : "GET")) return json({error:"Method not allowed"},405);
+      if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);
+      if (!(await authorized(request, env.REPOVAULT_ACCESS_KEY))) return json({error:"Unauthorized"},401);
+      if (!env.DB) return json({error:"Database not configured"},503);
+      try {
+        if (resourceId) {
+          if (request.headers.get("Origin") && request.headers.get("Origin") !== new URL(request.url).origin) return json({error:"Forbidden origin"},403);
+          return await updateResource(env.DB, Number(resourceId[1]), await readInput(request)) ? json({status:"updated"}) : json({error:"Not found"},404);
+        }
+        const out = await exportResources(env.DB, new URL(request.url).searchParams.get("format") ?? "json");
+        return new Response(out.body,{headers:{...headers,"Content-Type":out.type+"; charset=utf-8","Content-Disposition":'attachment; filename="repovault.'+out.extension+'"'}});
+      } catch(e) {
+        return e instanceof InputError ? json({error:e.message},400) : json({error:"Database request failed"},502);
+      }
+    }
     if (path === "/api/resources") {
       if (!["GET", "POST"].includes(request.method)) return json({ error: "Method not allowed" }, 405);
       if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({ error: "Service not configured" }, 503);
@@ -48,7 +65,7 @@ export default {
       }
     }
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-    if (path === "/health") return json({ service: "repovault", version: "0.2.0-dev" });
+    if (path === "/health") return json({ service: "repovault", version: "0.3.0-dev" });
     const assets: Record<string, [string, string]> = { "/": [HTML, "text/html"], "/style.css": [CSS, "text/css"], "/app.js": [JS, "text/javascript"] };
     if (Object.hasOwn(assets, path)) {
       const [body, type] = assets[path];
