@@ -1,88 +1,310 @@
 <div align="center">
 
-# RepoVault
+<img src="docs/assets/repovault-banner.svg" alt="RepoVault — 私有开源资源管理与独立备份中心" width="100%">
 
-**开源资源管理与独立备份中心**
+# RepoVault · 开源资源库
 
-TypeScript · Cloudflare Workers · D1 · GitHub Actions · Mobile First
+**把分散的 GitHub 收藏整理成自己的长期资源库，把重要项目保存为可独立恢复的备份。**
 
-[访问平台](https://repovault.abyssinian-pulsar.workers.dev/) · [使用指南与常见问题](docs/HELP.md) · [验收清单](docs/RELEASE-CHECKLIST.md) · [开发日记](docs/DEVELOPMENT.md)
+![Version](https://img.shields.io/badge/version-1.0.0--rc.1-536f62?style=flat-square)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square)
+![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-F38020?style=flat-square)
+![GitHub Actions](https://img.shields.io/badge/GitHub-Actions-24292f?style=flat-square)
+![PWA](https://img.shields.io/badge/mobile-PWA-769e8d?style=flat-square)
+
+[打开网站](https://repovault.abyssinian-pulsar.workers.dev/) · [使用指南](docs/HELP.md) · [开发路线](docs/ROADMAP.md) · [关联项目](#关联项目) · [验收记录](docs/RELEASE-CHECKLIST.md)
 
 </div>
 
-> 当前版本：**1.0.0-rc.1 发布候选**。并非正式稳定版。未通过真实验收的功能不得视为已完成。
+> **发布状态：1.0.0-rc.1（发布候选）**
+>
+> 已部署私有管理平台；首次独立 Git 镜像已有真实成功记录，发行附件已真实完成部分归档。断点续备、远端附件去重和独立恢复实测仍是正式版前的重点。本项目并非公开访问的第三方服务，需要授权登录。
 
-## 项目定位
+---
 
-集中登记、分类、收藏开源项目，使用独立私有 Git 镜像保存可达 Git 历史，并按发行版本或附件保存 Release 文件。普通 Fork 与独立镜像不是同一类备份。
+## 目录
 
-## 功能与验收
+- [项目介绍](#项目介绍)
+- [界面预览](#界面预览)
+- [核心功能](#核心功能)
+- [快速开始](#快速开始)
+- [AI 智能批量导入](#ai-智能批量导入)
+- [独立镜像与发行归档](#独立镜像与发行归档)
+- [数据与安全](#数据与安全)
+- [技术架构](#技术架构)
+- [本地开发与部署](#本地开发与部署)
+- [关联项目](#关联项目)
+- [当前状态与开发路线](#当前状态与开发路线)
+- [文档索引](#文档索引)
 
-| 模块 | 功能 | 当前状态 |
+## 项目介绍
+
+RepoVault 是 OpenSource-Vault 体系中的私有 Web 管理端，采用移动端优先的设计。它将项目登记、资料整理、Git 代码备份、发行附件归档与任务核对集中到一个工作台。
+
+适用于长期收集开源软件、跟踪开发者项目、保存有权备份的源码与发行文件，以及将收藏导出到 Obsidian 等知识管理工具的个人用户。
+
+它不是 GitHub 的替代品，也不会把一个收藏链接自动变成永久备份。**登记、执行、验证、恢复是四个不同环节。**
+
+## 界面预览
+
+<img src="docs/assets/mobile-workspace.svg" alt="首页、资源库、管理、设置四个移动端页面示意" width="100%">
+
+*基于当前页面结构绘制的界面示意，非实时截图。真实项目内容、数量与状态以登录后的页面为准。*
+
+| 首页 | 资源库 | 管理 | 设置 |
+| --- | --- | --- | --- |
+| 组织仓库概览、添加资源、近期任务 | 单个登记、AI 批量添加、分类浏览、导出 | 保存与镜像四项、任务中心四项 | 账户与安全、外观、帮助、相关 |
+
+- 顶部放大镜打开独立全屏搜索，支持关键词、分类、保存方式和排序。
+- 首页默认显示最新一条任务，点击查看全部原地展开最近三条。
+- 管理页直接展示八个入口；列表整卡可点击进入详情。
+- 支持系统、浅色、深色模式及黑白、淡青、淡蓝、淡粉、淡紫、米杏、雾绿、自定义 HEX 配色。
+- PWA 支持添加到主屏幕；不离线缓存私有资源与原始访问密钥。
+
+## 核心功能
+
+| 模块 | 能力 |
+| --- | --- |
+| 资源管理 | GitHub 地址登记、项目介绍、标签、分类、备注、暂停、去重、全库分页搜索 |
+| AI 导入 | 每条项目独立字段、1–1000 条自定义上限、预览与确认、错误条号提示 |
+| 保存方式 | 本地星标收藏、Fork 登记、独立 Git 镜像、历史快照计划 |
+| 镜像备份 | 克隆验证、私有目标准备、显式推送、实际执行步骤核对 |
+| 上游检查 | 分支与标签引用比较、手动同步、保留目标独有引用 |
+| 发行文件 | 全部 / 最新正式版 / 指定版本或附件、分批归档、SHA-256 清单 |
+| 任务管理 | 工作流提交、运行对账、失败与部分成功提示、归档索引 |
+| 数据安全 | JSON 业务备份、校验与非覆盖式恢复、操作日志 |
+| 个性化 | 多主题、自定义配色、可选登录期限、PWA、34 项帮助问答 |
+
+### 四种保存方式
+
+| 模式 | 用途 | 是否已保存代码 |
 | --- | --- | --- |
-| 资源库 | 单个及批量登记、分类、标签、备注、全库搜索 | 已部署；新增功能实机待验收 |
-| 收藏与 Fork | 本地收藏、可选个人 Star、显式公开 Fork | 本地登记可用；外部写操作待验收 |
-| 独立镜像 | 验证、自动建私有仓库、禁用 Actions、非强制推送 | 首次真实推送成功 |
-| 上游同步 | 分支及标签比较、手动同步 | 已部署；真实增量同步待验收 |
-| 定时任务 | 可选自动检查与同步 | Cloudflare 免费 Cron 额度已满，关闭 |
-| Release | 按版本或附件分批备份、SHA-256、离线恢复 | 旧全量任务超预算失败；分批真实上传待验收 |
-| Git LFS | 本地对象清点、归档与恢复 | 远端对象保存未启用 |
-| 数据安全 | JSON 业务备份、预检、非覆盖恢复、请求日志 | 已部署；真实下载与恢复待验收 |
-| 登录 | Cloudflare Access 与服务端可撤销 Cookie 会话 | 已部署；移动端期限验收待完成 |
-| 界面 | 四个底部导航（首页、资源库、管理、设置）、多级页面、浅色/深色、PWA | 已部署；真实浏览器验收待完成 |
+| `star` 星标收藏 | 私有链接与资料登记，可选个人 GitHub Star | 否 |
+| `fork` Fork | 研究、二次开发；实际创建需确认公开可见及授权 | 仅在 Fork 实际创建后 |
+| `mirror` 独立镜像 | 使用独立私有仓库保存可达 Git 历史 | 仅在正式推送并核验后 |
+| `snapshot` 历史快照 | 历史归档计划；通过镜像和归档任务实际保存 | 登记本身不保存 |
 
-## 架构
+## 快速开始
 
-```mermaid
-flowchart LR
- U[授权用户] --> A[Cloudflare Access]
- A --> W[RepoVault Worker]
- W --> D[D1 资源与任务]
- W --> G[GitHub API]
- W --> S[Vault Sync Actions]
- S --> M[私有 Git 镜像]
- S --> R[私有 Release 快照]
+1. 打开 [RepoVault](https://repovault.abyssinian-pulsar.workers.dev/)，完成 Cloudflare Access 验证（如要求）。
+2. 输入独立访问密钥，选择本次会话、1 天、7 天、30 天或自定义 1–90 天。Access 的有效期独立计算。
+3. 首页添加资源，或进入资源库批量添加。
+4. 选择保存方式、填写分类和标签。仅收藏无需创建远程仓库。
+5. 在管理页打开对应项目；如需备份，按验证、正式推送、归档的流程执行。
+6. 在任务详情核对实际结果；在设置 → 帮助与常见问题中查看操作指南。
+
+iPhone 用户可在 Safari 分享菜单中选择“添加到主屏幕”。外观设置可独立调整颜色模式与主题色；如旧 PWA 图标未更新，可重新添加快捷方式。
+
+## AI 智能批量导入
+
+入口：**资源库 → 批量添加**。
+
+标准格式：每行一个项目，分号分隔字段，等号连接字段和值，竖线分隔标签。
+
+```text
+https://github.com/ollama/ollama;分类=人工智能;标签=LLM|本地AI;方式=star;备注=本地模型运行工具
+https://github.com/vinzent03/obsidian-git;分类=笔记管理;标签=Obsidian|Git;方式=star;备注=笔记版本管理
 ```
 
-## 使用入口
+| 字段 | 规则 |
+| --- | --- |
+| 链接 | 标准 GitHub owner/repo 地址 |
+| 分类 | 独立填写；未指定则使用表单默认值 |
+| 标签 | 多个标签以 `|` 或逗号分隔 |
+| 方式 | star / fork / mirror / snapshot，默认 star |
+| 备注 | 简短用途；字段值不得包含分号或换行 |
 
-首页：资源概览与近期任务。资源库：添加、搜索、分类、导出。管理：保存与镜像（星标、Fork、镜像、快照）及任务中心（验证、代码备份、附件归档）。设置：外观、会话、数据与安全、连接诊断。
+普通 GitHub 链接仍可导入。每次最多 N 条（1–1000），规范化数据最多 512 KiB。预览不会写入业务记录；已有链接不会覆盖，同批冲突或格式错误需先修正。批量登记不会自动创建仓库、Star 或触发 Actions。
 
-镜像流程：登记 → 验证克隆 → 准备私有目标 → 确认推送 → 核对执行步骤 → 检查更新与恢复。推送永不强制覆盖或自动删除原有分支和标签；历史任务成功不表示当前与上游一致。
+<details>
+<summary><strong>复制给 ChatGPT 或其他 AI 的提示词</strong></summary>
+
+```text
+请逐一核实我提供的 GitHub 仓库链接，按真实项目用途整理分类和标签。
+输出纯文本，每行一个项目：
+链接;分类=分类名称;标签=标签1|标签2;方式=star;备注=简短用途
+方式可选 star、fork、mirror、snapshot，默认 star。
+统一同类项目的分类名称，不编造资料，不确定时分类填 other。
+字段值不得包含分号或换行，重复链接合并。
+不要添加序号、Markdown 代码围栏或额外解释。
+以下是需要整理的 GitHub 链接：
+```
+
+</details>
+
+网站的帮助中心也有标准格式、示例和一键复制提示词；AI 生成的信息需要人工核实。
+
+## 独立镜像与发行归档
+
+<img src="docs/assets/backup-workflow.svg" alt="从资源登记、克隆验证到独立镜像与发行归档的流程图" width="100%">
+
+### 代码备份
+
+入口：管理 → 独立镜像 → 项目详情 → 验证镜像。
+
+- 验证成功后准备独立私有目标，核对来源标记、仓库身份和目标 Actions 是否关闭。
+- 明确确认正式推送，使用非强制、原子推送保存分支与标签，不主动删除目标引用。
+- 在代码备份 / 同步详情核对实际推送步骤和 GitHub 目标；历史成功不表示当前引用仍然一致。
+- 检查更新并按需手动同步；历史冲突不通过强推解决。
+
+### 发行文件备份
+
+入口：管理 → 发行文件备份 → 选择已完成代码备份的项目。
+
+| 范围 | 行为 |
+| --- | --- |
+| 全部发行版 | 逐版本独立归档，单次最多 100 版 |
+| 仅最新正式版 | 读取 GitHub 官方 latest，不含预发行 |
+| 指定版本 / 附件 | 勾选最多 20 个版本或备份单个附件 |
+
+每个快照上限 512 MiB；超限版本按附件拆分，单个文件超过 512 MiB 仍不支持。每次任务尝试下载总预算 4 GiB、运行时间 60 分钟。额度不足时分批处理。
+
+发行快照发布到私有镜像的 Releases，使用清单记录原始附件名、大小和 SHA-256。失败不会删除此前保存的快照；批次索引存在不代表全部成功。归档历史可选择未完成版本继续备份，目前仍须人工选择，**自动断点续备和远端去重尚未实现**。
+
+### 独立恢复
+
+成功代码备份任务提供 [独立恢复验证工作流](https://github.com/OpenSource-Vault/vault-sync/actions/workflows/recovery-check.yml)。从私有镜像重新克隆、离线再克隆、检查 Git 对象和引用；真实执行仍待验收。
+
+Git 镜像不等于 GitHub 全站数据备份。LFS 实际对象、Release 附件、Issues、Pull Requests、Wiki 等需独立处理。当前远端 LFS 未启用。请仅备份有权复制的内容并遵守原项目许可。
+
+## 数据与安全
+
+| 保护 | 实现 |
+| --- | --- |
+| 访问控制 | Cloudflare Access + RepoVault 服务端访问密钥 |
+| 会话 | 可撤销 HttpOnly、Secure、SameSite Cookie；D1 存储摘要而非原始密钥 |
+| 凭据 | Worker / Actions Secrets 独立配置，不提交到仓库 |
+| 写入保护 | 同源检查、显式确认、目标身份核验、活动任务防重 |
+| 数据导出 | 资源 JSON / CSV / Markdown；业务 JSON 备份独立入口 |
+| 数据恢复 | SHA-256 预检、仅补入缺失资源、默认暂停、不重放任务 |
+| 操作日志 | 尽力记录管理请求，不记录密钥和请求正文 |
+
+业务备份上限 2000 行、1 MiB，超限拒绝生成不完整文件。导出包含业务记录，不含 Token、会话、Git 对象或附件实体。历史任务、元数据和监控设置作为迁移参考，不直接恢复为已成功的任务。SHA-256 校验不是加密或数字签名。
+
+## 技术架构
+
+<img src="docs/assets/architecture.svg" alt="Cloudflare Access、Workers、D1、GitHub Actions、私有镜像与索引的关系" width="100%">
+
+| 层级 | 技术 | 职责 |
+| --- | --- | --- |
+| 客户端 | HTML / CSS / JavaScript / PWA | 移动端管理、搜索、预览和任务交互 |
+| API | TypeScript / Cloudflare Workers | 访问控制、D1 操作、GitHub API、任务协调 |
+| 存储 | Cloudflare D1 | 资源、会话摘要、任务、监控、日志 |
+| 执行器 | GitHub Actions / Python / Git | 克隆、推送、附件归档、完整性校验 |
+| 长期副本 | 独立私有 GitHub 仓库与 Releases | 保存 Git 引用和已上传附件 |
+| 独立索引 | JSON / JSON Schema | 资源登记规范；尚未与 D1 自动同步 |
+
+### 主要目录
+
+```text
+repovault/
+├── src/
+│   ├── index.ts          # Worker 路由
+│   ├── ui.ts             # 移动端页面与交互
+│   ├── pwa.ts            # Manifest / 图标 / Service Worker
+│   ├── auth.ts           # 登录会话
+│   ├── resources.ts      # 资源登记
+│   ├── management.ts     # 批量导入 / 搜索 / 项目资料
+│   ├── github.ts         # GitHub 读取
+│   ├── public-github.ts  # 公开 API 限流回退
+│   ├── jobs.ts           # 镜像任务
+│   ├── targets.ts        # 私有目标身份
+│   ├── monitor.ts        # 上游检查
+│   ├── archives.ts       # 发行归档任务
+│   └── backup.ts         # 业务备份与恢复
+├── migrations/           # D1 数据结构
+├── tests/                # 自动化回归测试
+├── docs/                 # 使用、部署、开发和验收文档
+│   └── assets/           # README 插图（本地 SVG）
+├── package.json
+└── wrangler.toml
+```
 
 ## 本地开发与部署
 
-Node.js 22.13+。运行 `npm install`、`npm run check`、`npm test`、`npm run build:check`。生产 main 通过 Cloudflare Workers Builds 部署。先阅读部署文档，准备独立 D1 和运行时 Secrets；不要提交凭据，不要执行第三方源码，不默认启用付费服务。生产数据库已经包含 0001–0009 的业务结构，部分迁移由管理 API 应用；不可盲目重放 ALTER TABLE。
+需要 Node.js 22.13+、Git 和 Cloudflare 账户。克隆自己有权访问的项目后执行：
 
-| 文档 | 用途 |
+```bash
+npm install
+npm run check
+npm test
+npm run build:check
+npm run dev
+```
+
+生产环境使用 GitHub main 与 Cloudflare Workers Builds 自动部署。自行部署时应创建独立 D1、替换配置中的数据库 ID、核对迁移记录、配置专用 Access 策略及 Secrets；不得直接将本项目生产绑定用于新实例。
+
+| 凭据名称（非值） | 位置 / 用途 |
 | --- | --- |
-| [部署](docs/DEPLOYMENT.md) | Cloudflare 与环境配置 |
-| [镜像任务](docs/JOBS.md) / [目标准备](docs/TARGETS.md) | Git 备份 |
-| [监控](docs/MONITOR.md) | 上游检查及调度限制 |
-| [备份与恢复](docs/BACKUP.md) | 业务 JSON 与迁移 |
-| [发行归档](https://github.com/OpenSource-Vault/vault-sync/blob/main/docs/REMOTE-ARCHIVE.md) | 附件与 LFS |
-| [发布验收](docs/RELEASE-CHECKLIST.md) | 真实证据、剩余阻塞项 |
-| [开发日记](docs/DEVELOPMENT.md) | 版本演进与历史记录 |
+| REPOVAULT_ACCESS_KEY | Worker；管理登录 |
+| GITHUB_READ_TOKEN | Worker；读取组织与目标引用 |
+| GITHUB_ACTIONS_TOKEN | Worker；vault-sync 工作流提交与核对 |
+| GITHUB_MIRROR_ADMIN_TOKEN | Worker；目标身份与可选自动建仓 |
+| VAULT_MIRROR_TOKEN | vault-sync Actions；向授权镜像推送与归档 |
+| GITHUB_STAR_TOKEN | Worker；可选个人星标授权 |
 
-## 关联仓库
+不要发送或提交凭据值。权限应遵循最小授权原则，自动建仓需要特别审慎评估组织管理权限。详见 [部署说明](docs/DEPLOYMENT.md) 与 [目标管理](docs/TARGETS.md)。
 
-[Vault Sync](https://github.com/OpenSource-Vault/vault-sync) — 执行器与恢复工具；[OpenSource Index](https://github.com/OpenSource-Vault/opensource-index) — 独立索引及管理规范（未与 D1 自动同步）。
+生产 D1 已包含 0001–0009 的业务结构，部分迁移通过管理 API 执行；不可盲目重放非幂等 ALTER TABLE。定时触发器当前关闭，保持免费配置，不擅自开通付费服务。
 
-业务 JSON 不包含密钥、会话、Git 对象或附件实体；仅恢复缺失资源并保持暂停，历史记录供参考。长期保护仍需要独立副本。
-### 发行归档修复
-全量单快照改为逐版本独立归档，每批最多20版本，单快照512 MiB、总尝试下载4 GiB；超限版本按附件拆分，单文件超限明确失败。任务页支持本页批次/全部版本（不超过20），批次索引即使部分失败也可核对；具体选择记录在工作流输入及批次清单。代码备份任务详情增加立即同步入口。未执行真实归档或同步，仍待验收。
+## 关联项目
 
-## AI 结构化导入与发行备份导航
-批量输入支持每行 `https://github.com/OWNER/REPO;分类=iOS;标签=Swift|工具;方式=star;备注=项目用途`，普通链接仍可用默认分类。N 可设1–1000，规范化、预览、去重、确认后单SQL写入；总规范化内容限512 KiB。已有项目不覆盖，重复冲突提示修正。发行文件备份新增独立项目选择、范围、版本、附件详情与归档历史，最新取 GitHub 官方 latest（不含预发行）；每批最多20版，更多按页分批，仍受4 GiB/512 MiB预算。未启动真实归档。
-全部发行版独立确认页面允许最多100版本，显式选择组最多20版本；4 GiB/60分钟及单附件512 MiB限制仍存在，不保证一次运行覆盖任意数量。
+| 项目 | 职责 | 入口 |
+| --- | --- | --- |
+| **RepoVault** | 网站、API、资源与任务管理 | [当前仓库](https://github.com/OpenSource-Vault/repovault) · [网站](https://repovault.abyssinian-pulsar.workers.dev/) |
+| **Vault Sync** | Git 镜像、发行归档、恢复工具及 Actions | [仓库](https://github.com/OpenSource-Vault/vault-sync) · [归档说明](https://github.com/OpenSource-Vault/vault-sync/blob/main/docs/REMOTE-ARCHIVE.md) |
+| **OpenSource Index** | 独立资源索引、JSON Schema、管理规范 | [仓库](https://github.com/OpenSource-Vault/opensource-index) · [管理规范](https://github.com/OpenSource-Vault/opensource-index/blob/main/docs/POLICY.md) |
+| **OpenSource-Vault** | 组织及授权的独立镜像仓库 | [组织主页](https://github.com/OpenSource-Vault) |
 
-### 导航优化
-首页近期任务默认显示最新一条，原地展开最近三条。顶部放大镜为独立全屏全库搜索，资源库不再重复设置入口。设置按账户与安全、外观、帮助与常见问题、相关四项分组；退出登录位于账户与安全底部。
+关联仓库为私有资源时需使用已授权 GitHub 账号访问。OpenSource Index 不等于当前 D1 资源库，二者尚未自动同步。
 
+## 当前状态与开发路线
 
-### 移动端交互与配色
-底部保存、任务合并为管理；详情列表整卡点击，所有普通单选下拉使用站内底部选择面板，输入框去除粗焦点边框（保留键盘操作提示）。外观独立选择明暗模式与低饱和主题配色，可使用系统调色盘或 HEX 自定义；仅保存非敏感本地偏好。主屏幕图标更换为 GitHub 字样与自定义分支图形，已安装 PWA 可能需重新添加以更新图标。
+| 验收项目 | 状态 |
+| --- | --- |
+| 最新功能部署（2026-11-30） | 77/77 自动化测试通过、Workers Builds 成功 |
+| 独立 Git 镜像首次推送 | 真实成功 |
+| 逐版本发行归档 | 真实部分成功；已修复限流处理，待再次实测 |
+| 真实增量同步与独立恢复 | 待验收 |
+| 数据导出、导入与移动端完整联调 | 已实现，仍需完整实测 |
+| 公开 Fork、个人 Star | 可选授权功能，未完整验收 |
+| 定时调度 | 账户免费 Cron 名额已满，关闭 |
+| 远端 LFS | 未启用 |
 
+| 版本 | 主要目标 |
+| --- | --- |
+| **v1.0.0** | 归档清单、断点续备、去重、失败分类、真实恢复和稳定发布 |
+| v1.1.0 | 分类 / 标签管理、批量编辑、置顶和浏览记录 |
+| v1.2.0 | 增量监控、发行更新、受控自动化备份 |
+| v1.3.0 | GitHub 在线搜索、项目发现和同类项目 |
+| v1.4.0 | 可选 AI 分析、分类、翻译和比较 |
+| v1.5.0 | 个人项目笔记、知识关联、Obsidian 工作流 |
+| v2.0.0 | 统一开源资源发现、管理、备份及知识库 |
 
-### 管理首页及限流修复
-管理一级页面直接呈现保存与镜像四项、任务中心四项；进入列表或备份范围后可返回管理。发行批次失败但已发布索引时标记未全部成功，可选择未完成版本重新归档（不会自动判断或跳过已保存附件）。上游匿名403/429时尝试现有只读令牌，并先核验公开项目身份；不自动启用调度。真实归档运行46369035805为7完整、1部分、12失败，主要原因API限流。已保存快照保留。修复全部发行版确认页分支位置。
+以上为规划而非已实现功能。详见 [开发路线图](docs/ROADMAP.md) 与 [发布验收清单](docs/RELEASE-CHECKLIST.md)。
+
+## 文档索引
+
+| 文档 | 内容 |
+| --- | --- |
+| [HELP.md](docs/HELP.md) | 34 项内置帮助、操作与常见问题 |
+| [DEPLOYMENT.md](docs/DEPLOYMENT.md) | 部署与配置参考（含早期历史） |
+| [JOBS.md](docs/JOBS.md) | 镜像任务状态与权限 |
+| [TARGETS.md](docs/TARGETS.md) | 独立镜像目标安全 |
+| [MONITOR.md](docs/MONITOR.md) | 更新检查与调度限制 |
+| [BACKUP.md](docs/BACKUP.md) | 业务数据导出、恢复与迁移 |
+| [ROADMAP.md](docs/ROADMAP.md) | 后续版本与验收目标 |
+| [RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md) | 实际验证证据及正式版门槛 |
+| [DEVELOPMENT.md](docs/DEVELOPMENT.md) | 独立开发日记与历史决策 |
+
+---
+
+<div align="center">
+
+**RepoVault · OpenSource-Vault**
+
+Collect thoughtfully. Preserve independently. Verify before trusting.
+
+[打开资源库](https://repovault.abyssinian-pulsar.workers.dev/) · [返回顶部](#repovault--开源资源库)
+
+</div>
