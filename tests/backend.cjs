@@ -9,7 +9,7 @@ test('read-only backend authorization and response filtering', async () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'repovault-test-'));
   const originalFetch = global.fetch;
   try {
-    execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '--noEmit', 'false', '--module', 'commonjs', '--outDir', out], { cwd: path.resolve(__dirname, '..'), stdio: 'inherit' });
+    execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '--noEmit', 'false', '--module', 'commonjs', '--moduleResolution', 'node', '--outDir', out], { cwd: path.resolve(__dirname, '..'), stdio: 'inherit' });
     const worker = require(path.join(out, 'index.js')).default;
     const key = 'x'.repeat(40), env = { REPOVAULT_ACCESS_KEY: key, GITHUB_READ_TOKEN: 'mock-token' };
     let calls = 0;

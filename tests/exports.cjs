@@ -4,7 +4,7 @@ const {DatabaseSync}=require('node:sqlite');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const out=fs.mkdtempSync(path.join(os.tmpdir(),'registry-export-'));
-execFileSync(process.execPath,[require.resolve('typescript/bin/tsc'),'--target','ES2022','--module','commonjs','--lib','ES2022,WebWorker','--strict','--outDir',out,'src/resources.ts'],{cwd:path.resolve(__dirname,'..')});
+execFileSync(process.execPath,[require.resolve('typescript/bin/tsc'),'--project','tsconfig.json','--noEmit','false','--module','commonjs','--moduleResolution','node','--outDir',out],{cwd:path.resolve(__dirname,'..')});
 const {register,updateResource,exportResources,listResources}=require(path.join(out,'resources.js'));
 process.on('exit',()=>fs.rmSync(out,{recursive:true,force:true}));
 function db(){const d=new DatabaseSync(':memory:');d.exec(fs.readFileSync(path.join(__dirname,'../migrations/0002_resources.sql'),'utf8'));return {prepare(q){return {bind(...v){return {async run(){return {success:true,meta:{changes:Number(d.prepare(q).run(...v).changes)}}},async all(){return {success:true,results:d.prepare(q).all(...v)}}}}}}};}

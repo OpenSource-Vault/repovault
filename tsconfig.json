@@ -7,7 +7,9 @@
       "ES2022",
       "WebWorker"
     ],
-    "noEmit": true
+    "noEmit": true,
+    "moduleResolution": "Bundler",
+    "types": []
   },
   "include": [
     "src/**/*.ts"

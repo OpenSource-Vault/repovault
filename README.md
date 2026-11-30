@@ -12,7 +12,7 @@
 
 </div>
 
-> **当前版本：0.5.0-dev** — 未部署的开发预览；资源登记不等于实际备份完成。
+> **当前版本：0.5.0-dev** — 已部署的私有开发预览（公网入口关闭）；资源登记不等于实际备份完成。
 
 ## 项目简介
 
@@ -45,7 +45,7 @@ flowchart LR
   S --> A["本地发行附件归档"]
 ```
 
-专用 D1 已创建并初始化，配置已写入 Wrangler，运行时绑定尚未验收；任务中心已编写联动代码，尚未实际触发运行。
+专用 D1 已创建并初始化，配置已写入 Wrangler，Cloudflare 已确认部署绑定，真实 API 仍待验收；任务中心已编写联动代码，尚未实际触发运行。
 
 ## 快速开始
 
@@ -94,7 +94,8 @@ repovault/
 - [x] 专用 D1 创建、前三个迁移及绑定配置
 - [x] 移动端导航与 PWA 安装配置
 - [x] 手动构建、验证及部署工作流
-- [ ] Worker 部署和真实运行时联调
+- [x] Worker 首次部署与 D1 绑定确认
+- [ ] 运行时密钥与真实 API 联调
 - [x] 备份任务联动候选代码
 - [ ] 真实镜像执行及恢复验收
 - [ ] 定时同步与正式发布
@@ -114,4 +115,4 @@ repovault/
 
 ## 部署与移动端
 
-参见 [部署指南](docs/DEPLOYMENT.md) 与 [手动验证工作流](https://github.com/OpenSource-Vault/repovault/actions/workflows/verify-deploy.yml)。Cloudflare Git 集成返回断开连接错误，需授权新组织；网站尚未上线。手动工作流默认只验证，不部署。未生成依赖锁文件。
+参见 [部署指南](docs/DEPLOYMENT.md) 与 [手动验证工作流](https://github.com/OpenSource-Vault/repovault/actions/workflows/verify-deploy.yml)。Cloudflare Git 集成已连接 main 并完成首次部署；公网入口关闭，运行时密钥待配置。自动构建须先通过类型检查和测试。手动工作流默认只验证，不部署。未生成依赖锁文件。

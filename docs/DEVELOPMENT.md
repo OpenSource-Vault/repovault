@@ -20,3 +20,6 @@
 
 ## 0.5.0-dev 移动端与部署准备
 新增五页导航、设置状态接口、PWA 清单和图标、仅首页导航的 Service Worker、手动 CI 验证和部署入口、关闭公开及版本 URL。已从 GitHub 读取真实 UI 源码验证 JavaScript 语法、44 个唯一 ID 和五个导航目标；PWA 清单及 Service Worker 语法与模拟请求绕过检查通过。未完成全量编译、真机或 CI 执行。Cloudflare 仓库查询与创建连接均返回 404，创建连接报告 Git 账户断开，需要用户重新授权组织。未创建 Worker，未改变海外雷达或启用付费套餐。
+
+### 2026-11-30 云端部署
+用户完成 GitHub 组织授权；Cloudflare 确认 main 仓库连接、首次构建成功、100% 部署版本及 DB 绑定。workers.dev 与预览 URL 关闭。自动构建命令已设为 npm run check && npm test，部署命令 npm run deploy。首轮全量验证因 Node 第三方类型解析失败而阻止部署；修正 tsconfig 的 Bundler 模块解析与显式空 ambient types，测试统一使用项目配置并覆盖 CommonJS 模块解析。待确认复验结果。未设置运行时密钥或开放访问。

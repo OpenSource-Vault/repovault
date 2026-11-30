@@ -6,7 +6,7 @@ const os=require('node:os');
 const path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const out=fs.mkdtempSync(path.join(os.tmpdir(),'registry-'));
-execFileSync(process.execPath,[require.resolve('typescript/bin/tsc'),'--target','ES2022','--module','commonjs','--lib','ES2022,WebWorker','--strict','--outDir',out,'src/resources.ts'],{cwd:path.resolve(__dirname,'..')});
+execFileSync(process.execPath,[require.resolve('typescript/bin/tsc'),'--project','tsconfig.json','--noEmit','false','--module','commonjs','--moduleResolution','node','--outDir',out],{cwd:path.resolve(__dirname,'..')});
 const {normalize,register,listResources,readInput}=require(path.join(out,'resources.js'));
 process.on('exit',()=>fs.rmSync(out,{recursive:true,force:true}));
 const input={url:'https://github.com/Example/Project.git',mode:'mirror',notes:"x'); DROP TABLE resources; --"};

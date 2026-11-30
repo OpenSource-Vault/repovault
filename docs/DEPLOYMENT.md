@@ -25,11 +25,9 @@ npm run build:check
 
 若选择 GitHub Actions 作为实际部署渠道：在 repovault 仓库设置 Secrets and variables → Actions，添加 CLOUDFLARE_API_TOKEN（限制到该 Cloudflare 账户、Worker 部署所需最小权限），添加变量 CLOUDFLARE_ACCOUNT_ID（从 Cloudflare 控制台复制）。验证通过后才可在 main 上选择 deploy=true。不要将 Token 发到聊天。默认不会配置公网路由或自动运行数据库迁移。
 
-## 4. Cloudflare Workers Builds（推荐替代渠道）
+## 4. Cloudflare Workers Builds（当前部署渠道）
 
-Cloudflare API 的仓库查询和创建连接请求返回 404，后者报告项目与 Git 账户断开连接。需要在 Cloudflare 控制台 Workers & Pages → Create application → Connect to Git / Import a repository，安装或重新授权 Cloudflare 的 GitHub App，选择 OpenSource-Vault 组织和 repovault 私有仓库。不同账户中的按钮名称可能略有差异。
-
-连接后确认 Worker 名称 repovault、生产分支 main、构建命令 npm run check && npm test、部署命令 npm run deploy。避免同时启用两套自动部署渠道。连接及部署尚未成功。
+GitHub 组织授权已恢复。2026-11-30 首次 Cloudflare 构建成功，Worker repovault 已部署并绑定专用 D1。main 自动构建已连接，构建命令为 npm run check && npm test，部署命令为 npm run deploy；验证失败不更新已部署版本。勿同时启用两套自动部署渠道。
 
 ## 5. 运行时密钥与入口
 
@@ -39,4 +37,4 @@ Worker 创建后，在 Cloudflare 的 Variables and Secrets 中添加 REPOVAULT_
 
 ## 6. 本轮验收范围
 
-通过实际 GitHub 提交的 UI JavaScript 解析、44 个元素 ID 唯一性及引用核对、五个导航目标校验、PWA manifest 解析、Service Worker JavaScript 解析和模拟请求的私有 API 绕过检查。新增可重现的 Node 测试。完整 TypeScript/Worker 构建、CI 实际运行、Safari 真机和真实远程联调尚未验收。未创建 Worker、未开放路由、未开通付费套餐。
+通过实际 GitHub 提交的 UI JavaScript 解析、44 个元素 ID 唯一性及引用核对、五个导航目标校验、PWA manifest 解析、Service Worker JavaScript 解析和模拟请求的私有 API 绕过检查。新增可重现的 Node 测试。完整 TypeScript/Worker 构建、CI 实际运行、Safari 真机和真实远程联调尚未验收。Worker 已创建并首次部署，未开放路由、未开通付费套餐。完整验证构建首次因第三方类型解析失败，已提交修正，需核对后续构建结果。
