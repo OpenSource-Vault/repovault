@@ -5,7 +5,7 @@ const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const {execFileSync}=require("node:child_process");
 const out=fs.mkdtempSync(path.join(os.tmpdir(),"repovault-archive-"));
 execFileSync(process.execPath,[require.resolve("typescript/bin/tsc"),"--project","tsconfig.json","--noEmit","false","--module","commonjs","--moduleResolution","node","--outDir",out],{cwd:path.resolve(__dirname,"..")});
-const {submitArchive,refreshArchive,listArchives}=require(path.join(out,"archives.js"));
+const {submitArchive,refreshArchive,listArchives,releaseCatalog,archiveProjects}=require(path.join(out,"archives.js"));
 const {targetFor}=require(path.join(out,"jobs.js"));
 const {register}=require(path.join(out,"resources.js"));
 process.on("exit",()=>fs.rmSync(out,{recursive:true,force:true}));
@@ -83,4 +83,16 @@ test("batch selection dispatches bounded IDs and allows partial index confirmati
  await assert.rejects(submitArchive(env,{resourceId:1,publish:true,confirm:target,batchIds:[1,1]}),/Invalid batch/);
  const j=await submitArchive(env,{resourceId:1,publish:true,confirm:target,batchIds:[123,456]});
  const done=await refreshArchive(env,j.id);assert.equal(done.conclusion,"failure");assert.match(done.archive_url,/repovault-archive-321-1$/);
+});
+
+test("archive project list contains only eligible successful mirror records",async t=>{
+ const {db,target}=await fixture(t);
+ const result=await archiveProjects(db,0);
+ assert.equal(result.projects.length,1);assert.equal(result.projects[0].target,target);
+});
+test("latest release resolves official stable release without assuming first list entry",async t=>{
+ const {env}=await fixture(t);
+ global.fetch=async url=>{assert.equal(url,"https://api.github.com/repos/example/project/releases/latest");return Response.json({id:88,draft:false,prerelease:false,tag_name:"v2.1",name:"Stable",published_at:"2026-11-01T00:00:00Z"});};
+ const result=await releaseCatalog(env,1,0,1,true);
+ assert.equal(result.latest.id,88);assert.equal(result.latest.tag,"v2.1");
 });

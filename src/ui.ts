@@ -227,7 +227,7 @@ function renderArchiveJob(j,card){
 async function submitRelease(j,releaseId,assetId,label,batchIds=[]){
  if(!authenticated||archiveBusy)return;
  const session=sessionEpoch;
- if(!await askAction("备份发行附件","确认有权备份 "+label+"？"+(releaseId?"单次最多512 MiB。":"按版本独立处理，每次最多20个版本、总尝试下载4 GiB；失败版本不会影响已完成版本。")+"消耗 Actions 额度。目标："+j.target)||session!==sessionEpoch||!authenticated||archiveBusy)return;
+ if(!await askAction("备份发行附件","确认有权备份 "+label+"？"+(releaseId?"单次最多512 MiB。":"按版本独立处理，全部模式最多100版、选择模式最多20版、总尝试下载4 GiB；失败版本不会影响已完成版本。")+"消耗 Actions 额度。目标："+j.target)||session!==sessionEpoch||!authenticated||archiveBusy)return;
  const confirmation=j.target;
  wizardEpoch++;wizardProject=null;
  showPage("jobs");openJobs("archive");
@@ -489,8 +489,11 @@ function startArchive(j=null){
 function openReleasePicker(j){startArchive(j);}
 function wizardBack(){
  if(wizardStep==="assets"){wizardStep="versions";wizardRelease=0;wizardPage=1;}
- else if(wizardStep==="versions"||wizardStep==="latest"){wizardStep="scope";wizardPage=1;}
- else if(wizardStep==="scope"){wizardStep="projects";wizardProject=null;wizardPage=1;}
+ else if(wizardStep==="versions"||wizardStep==="latest"||wizardStep==="all"){wizardStep="scope";wizardPage=1;}
+ else if(wizardStep==="all"){
+  const card=el("article",undefined,"repo detail-card");card.append(el("strong","逐版本保存全部公开发行版"),el("p","每个版本独立上传、校验；超过512 MiB的版本自动按附件拆分。"),el("p","单次最多100版、4 GiB尝试下载、60分钟。超过限制需按页继续；单个超过512 MiB的附件仍需另行处理。","muted"));const b=el("button","开始全部版本备份","primary");b.onclick=()=>submitRelease(wizardProject,0,0,"全部公开发行版");card.append(b);const select=el("button","改为分组选取版本");select.onclick=()=>{wizardStep="versions";wizardPage=1;renderArchiveWizard();};card.append(select);screen.append(card);return;
+ }
+ if(wizardStep==="scope"){wizardStep="projects";wizardProject=null;wizardPage=1;}
  else{wizardEpoch++;openJobs("menu");return;}renderArchiveWizard();
 }
 function wizardTile(box,label,icon,desc,fn){box.append(menuTile(label,icon,desc,fn));}
@@ -502,11 +505,11 @@ function wizardNav(box,next,fn){
 async function renderArchiveWizard(){
  const session=sessionEpoch,seq=++wizardEpoch,screen=$("archive-screen"),step=$("archive-step");
  const valid=()=>session===sessionEpoch&&seq===wizardEpoch&&authenticated&&jobView==="archive-create";
- screen.replaceChildren();step.textContent="发行文件备份 / "+({projects:"选择项目",scope:"备份范围",versions:"发行版本",assets:"附件详情",latest:"最新正式版"}[wizardStep]);
+ screen.replaceChildren();step.textContent="发行文件备份 / "+({projects:"选择项目",scope:"备份范围",versions:"发行版本",assets:"附件详情",latest:"最新正式版",all:"全部发行版"}[wizardStep]);
  if(wizardProject){const hero=el("article",undefined,"repo");hero.append(el("strong",wizardProject.source),el("p","独立私有镜像 · 已有成功代码备份","muted"));screen.append(hero);}
  if(wizardStep==="scope"){
   const menu=el("div",undefined,"section-menu");screen.append(menu);
-  wizardTile(menu,"全部发行版","archive","逐版本备份；超过20个请按页继续",async()=>{wizardStep="versions";wizardPage=1;renderArchiveWizard();});
+  wizardTile(menu,"全部发行版","archive","逐版本备份全部 · 最多100个版本",()=>{wizardStep="all";renderArchiveWizard();});
   wizardTile(menu,"仅最新正式版","clock","GitHub 标记的最新正式发行版",()=>{wizardStep="latest";renderArchiveWizard();});
   wizardTile(menu,"指定版本 / 附件","list","浏览版本与文件大小",()=>{wizardStep="versions";wizardPage=1;renderArchiveWizard();});
   return;
@@ -532,9 +535,9 @@ async function renderArchiveWizard(){
    if(!data.assets.length)box.append(el("p","没有附件，可保存版本元数据","muted"));
   }else{
    if(data.releases.length){const panel=el("article",undefined,"repo detail-card");
-    if(wizardPage===1&&!data.next){const all=el("button","逐版本备份全部发行版","primary");all.onclick=()=>submitRelease(j,0,0,"全部发行版");panel.append(all);}
+    if(wizardPage===1){const all=el("button","逐版本备份全部发行版","primary");all.onclick=()=>submitRelease(j,0,0,"全部发行版");panel.append(all);}
     const batch=el("button","备份本页 "+data.releases.length+" 个版本");batch.onclick=()=>submitRelease(j,0,0,"本页发行版",data.releases.map(x=>x.id));panel.append(batch);
-    panel.append(el("p","每批最多20个版本、4 GiB总预算；若还有下一页，按页分批。","muted"));box.append(panel);}
+    panel.append(el("p","本页最多20个版本；全部模式最多100个版本。每次4 GiB总预算。","muted"));box.append(panel);}
    for(const item of data.releases)box.append(compactRow(item.tag,(item.name||"发行版")+" · "+item.published,()=>{wizardRelease=item.id;wizardLabel=item.tag;wizardPage=1;wizardStep="assets";renderArchiveWizard();}));
    if(!data.releases.length)box.append(el("p","没有公开发行版本","muted"));
   }
