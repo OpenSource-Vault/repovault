@@ -53,3 +53,31 @@ export async function readInput(request: Request): Promise<unknown> {
     throw new InputError("Invalid JSON");
   } finally { reader.releaseLock(); }
 }
+
+export async function updateResource(db: Database, id: number, input: unknown) {
+  if (!Number.isSafeInteger(id) || id < 1) throw new InputError("Invalid ID");
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new InputError("Invalid data");
+  const x = input as Record<string, unknown>;
+  if (x.status !== "registered" && x.status !== "paused") throw new InputError("Invalid status");
+  const values = normalize({ ...x, url: "https://github.com/example/placeholder" });
+  const result = await db.prepare("UPDATE resources SET mode=?, category=?, tags=?, notes=?, status=? WHERE id=?").bind(values.mode, values.category, values.tags, values.notes, x.status, id).run();
+  if (!result.success) throw new Error("Database update failed");
+  return result.meta.changes === 1;
+}
+export async function exportResources(db: Database, format: string) {
+  if (!["json", "csv", "md"].includes(format)) throw new InputError("Invalid export format");
+  const result = await db.prepare(SELECT).bind(1001, 0).all<Record<string, unknown>>();
+  if (!result.success) throw new Error("Database read failed");
+  if (result.results.length > 1000) throw new InputError("Export limit: 1000 records; no partial export generated");
+  const rows = result.results;
+  const fields = ["id","upstream_url","mode","category","tags","notes","status","created_at"];
+  const csv = (value: unknown) => {
+    let s = String(value ?? "");
+    if (/^[\s\uFEFF]*[=+@-]/.test(s) || /^[\t\r\n]/.test(s)) s = "'" + s;
+    return '"' + s.replaceAll('"','""') + '"';
+  };
+  const md = (value: unknown) => String(value ?? "").replace(/[\r\n]+/g," ").replace(/[\\|`*_<>\[\]#]/g, ch => "\\" + ch);
+  if (format === "json") return {body: JSON.stringify({schemaVersion:1,resources:rows},null,2),type:"application/json",extension:"json"};
+  if (format === "csv") return {body: [fields.join(","),...rows.map(r=>fields.map(k=>csv(r[k])).join(","))].join("\r\n"),type:"text/csv",extension:"csv"};
+  return {body: "# RepoVault 资源索引\n\n"+rows.map(r=>["## "+md(r.upstream_url),"","- 模式："+md(r.mode),"- 分类："+md(r.category),"- 标签："+md(r.tags),"- 状态："+md(r.status),"- 备注："+md(r.notes),""].join("\n")).join("\n"),type:"text/markdown",extension:"md"};
+}
