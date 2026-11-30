@@ -1,4 +1,4 @@
-import {automationList,automationAction} from "./automation";
+import {automationList,automationAction,scheduledAutomation} from "./automation";
 import {libraryState,libraryMutation,searchLibrary} from "./library";
 import { syncStatus, checkSync, trackedSync, releaseWatchProjects, checkRelease, acknowledgeRelease } from "./sync-status";
 import { inventoryPage, inventoryProjects } from "./inventory";
@@ -17,7 +17,7 @@ import { inspectTarget, prepareTarget, TargetError } from "./targets";
 import { monitorStatus, configureMonitor, checkNow, scheduledMonitor } from "./monitor";
 import { listArchives, submitArchive, refreshArchive, releaseCatalog, archiveProjects } from "./archives";
 
-interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string; MONITOR_SCHEDULER_ENABLED?: string; GITHUB_STAR_TOKEN?: string; GITHUB_INDEX_TOKEN?: string }
+interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string; MONITOR_SCHEDULER_ENABLED?: string; GITHUB_STAR_TOKEN?: string; GITHUB_INDEX_TOKEN?: string; AUTOMATION_SCHEDULER_ENABLED?: string; BARK_DEVICE_KEY?: string }
 
 const headers = {
   "Cache-Control": "no-store",
@@ -31,7 +31,7 @@ function json(body: unknown, status = 200) {
 }
 
 const worker = {
-  async scheduled(_event:unknown,env:Env):Promise<void>{if(env.MONITOR_SCHEDULER_ENABLED==="true")await scheduledMonitor(env);},
+  async scheduled(_event:unknown,env:Env):Promise<void>{if(env.AUTOMATION_SCHEDULER_ENABLED==="true")await scheduledAutomation(env);else if(env.MONITOR_SCHEDULER_ENABLED==="true")await scheduledMonitor(env);},
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     if(path.startsWith("/api/")&&request.method!=="GET"){
