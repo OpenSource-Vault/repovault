@@ -17,3 +17,6 @@
 
 ### Cloudflare 基础资源
 在当前唯一授权账户中创建独立 D1 repovault-db；通过 Cloudflare API 应用仓库前三个迁移（十条 SQL 全部成功），核对迁移记录、业务表及活动任务唯一索引。Wrangler 已配置 DB；未创建或部署 Worker，未修改海外雷达资源，未启用付费功能。运行时绑定尚未验证。
+
+## 0.5.0-dev 移动端与部署准备
+新增五页导航、设置状态接口、PWA 清单和图标、仅首页导航的 Service Worker、手动 CI 验证和部署入口、关闭公开及版本 URL。已从 GitHub 读取真实 UI 源码验证 JavaScript 语法、44 个唯一 ID 和五个导航目标；PWA 清单及 Service Worker 语法与模拟请求绕过检查通过。未完成全量编译、真机或 CI 执行。Cloudflare 仓库查询与创建连接均返回 404，创建连接报告 Git 账户断开，需要用户重新授权组织。未创建 Worker，未改变海外雷达或启用付费套餐。
