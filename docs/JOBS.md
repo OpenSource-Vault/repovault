@@ -13,7 +13,7 @@
 
 - RepoVault Worker Secrets：GITHUB_ACTIONS_TOKEN，仅授权 vault-sync 的 Actions write；保留独立的只读组织令牌和管理访问密钥。
 - vault-sync 仓库 Actions Secret：VAULT_MIRROR_TOKEN，仅授权明确的目标镜像仓库，参考 vault-sync/docs/MANUAL-MIRROR.md。
-- D1 应用迁移 0003_mirror_jobs.sql。真实数据库绑定、Worker 部署及边界限流仍待完成。
+- D1 应用迁移 0003_mirror_jobs.sql。专用 D1 已创建并应用前三个迁移，Wrangler 已配置 DB；Worker 部署、运行时绑定及边界限流仍待完成。
 - 运行 Actions 可能使用私有仓库额度，检查额度后手动发起。没有 cron 或自动重试。
 
 ## 状态与防重
