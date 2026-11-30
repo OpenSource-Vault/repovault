@@ -6,7 +6,7 @@
 
 **把分散的 GitHub 收藏整理成自己的长期资源库，把重要项目保存为可独立恢复的备份。**
 
-![Version](https://img.shields.io/badge/version-1.0.0-536f62?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.1.0--rc-536f62?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-F38020?style=flat-square)
 ![GitHub Actions](https://img.shields.io/badge/GitHub-Actions-24292f?style=flat-square)
@@ -16,9 +16,9 @@
 
 </div>
 
-> **v1.0.0 · 第一版稳定软件**
+> **v1.1.0 · 发布候选（正式 Release 待验收）**
 >
-> 真实 Git 增量推送、独立代码恢复、实际发行附件恢复、Index 隔离业务恢复及单附件复用抽样均已通过。稳定版本指核心软件与抽样验收，不代表所有历史附件已保存或每台手机都完成测试。网站为授权访问的私有管理平台。详见 [验收报告](docs/FINAL-ACCEPTANCE.md)。
+> 已完成智能资源管理、全站UI重构和独立恢复核验。基线107项测试和双引擎浏览器验收已通过，真机、网站Index同步及正式发行仍待确认。历史稳定版验收见 [v1.0.0](docs/FINAL-ACCEPTANCE.md)，本版见 [v1.1.0验收](docs/ACCEPTANCE-1.1.0.md)。
 
 ---
 
@@ -29,7 +29,7 @@
 | 管理端 · Workers + D1 | 执行端 · Git + Python + Actions | 档案端 · JSON + Node.js |
 | 收藏、搜索、任务与状态 | 镜像、发行归档与独立恢复 | 业务快照、比较与恢复 |
 
-[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.0.0.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/FINAL-ACCEPTANCE.md)
+[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.1.0.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/ACCEPTANCE-1.1.0.md)
 
 ## 目录
 
@@ -63,7 +63,7 @@ RepoVault 是 OpenSource-Vault 体系中的私有 Web 管理端，采用移动�
 
 | 首页 | 资源库 | 管理 | 设置 |
 | --- | --- | --- | --- |
-| 组织仓库概览、添加资源、近期任务 | 单个登记、AI 批量添加、分类浏览、导出 | 保存与镜像四项、任务中心四项 | 账户与安全、外观、帮助、相关 |
+| 资源总览、快捷操作、最近任务 | 内容优先列表、分类标签、筛选、批量导入与导出 | 备份、任务证据、核验和恢复 | 安全、外观、数据与帮助 |
 
 - 顶部放大镜打开独立全屏搜索，支持关键词、分类、保存方式和排序。
 - 首页默认显示最新一条任务，点击查看全部原地展开最近三条。
@@ -299,7 +299,7 @@ npm run dev
 
 | 验收项目 | 状态 |
 | --- | --- |
-| 最新功能部署（2026-11-30） | v1.0.0：92/92 自动化测试全部通过，Workers Builds 成功 |
+| 最新已验收功能部署 | v1.1.0候选：107/107 自动化测试通过，Workers Builds 成功；正式发行待确认 |
 | 独立 Git 镜像首次推送 | 真实成功 |
 | 逐版本发行归档 | 历史批次7完整、1部分、12未成功；真实已有附件复用只读通过；未完成归档仍需续备 |
 | 真实增量同步与独立恢复 | 已通过（Git、一个真实附件、Index 隔离资源恢复） |
@@ -318,7 +318,7 @@ npm run dev
 | v1.5.0 | 个人项目笔记、知识关联、Obsidian 工作流 |
 | v2.0.0 | 统一开源资源发现、管理、备份及知识库 |
 
-v1.0.0 的核心功能已交付；v1.1.0 起为后续规划。详见 [开发路线图](docs/ROADMAP.md) 与 [发布验收清单](docs/RELEASE-CHECKLIST.md)。
+v1.1.0 功能已进入最终验收；下一阶段 v1.2.0 自动化备份尚未启用。详见 [开发路线图](docs/ROADMAP.md) 与 [发布验收清单](docs/RELEASE-CHECKLIST.md)。
 
 ## 文档索引
 
