@@ -42,7 +42,7 @@ export async function automationAction(env:Env,input:unknown){
  }
  const key=id(x.id),q=await row(db,key);
  if(x.action==="pause"){
-  if(!await write(db,"UPDATE automation_queue SET state='paused',updated_at=? WHERE id=? AND lock_id='' AND state IN ('ready','retry','waiting','blocked')",now(),key))throw new InputError("正在处理或任务已结束；请稍后暂停");
+  if(!await write(db,"UPDATE automation_queue SET state='paused',updated_at=? WHERE id=? AND lock_id='' AND state IN ('ready','retry','waiting')",now(),key))throw new InputError("正在处理或任务已结束；请稍后暂停");
   return row(db,key);
  }
  if(x.action==="resume"){
@@ -64,6 +64,8 @@ export async function automationAction(env:Env,input:unknown){
    const table=q.phase==="archive"?"archive_jobs":"mirror_jobs";
    if(!(await all(db,"SELECT id FROM "+table+" WHERE id=?",q.job_id)).length)throw new InputError("未找到已记录工作流，不能证明未提交；请人工核查，禁止自动重发");
    await write(db,"UPDATE automation_queue SET state='waiting',lock_id='',locked_at=0,next_at=0,updated_at=? WHERE id=? AND lock_id=? AND state=?",now(),key,q.lock_id,q.state);
+  }else if(q.phase==="catalog"||!q.lock_id){
+   await write(db,"UPDATE automation_queue SET state='ready',lock_id='',locked_at=0,next_at=0,updated_at=? WHERE id=? AND lock_id=? AND state=?",now(),key,q.lock_id,q.state);
   }else throw new InputError("无可安全对账的远端请求，请人工检查");
   return row(db,key);
  }
@@ -120,14 +122,14 @@ async function advance(env:Env,q:Queue){
   // Reserve a unique durable correlation ID before any network dispatch, and bound total daily automatic dispatches.
   const used=(await all<{n:number}>(db,"SELECT count(*) n FROM automation_attempts WHERE created_at>?",t-86400))[0].n;
   if(used>=DAY_LIMIT)return finish(q.phase,"retry","已达到每日自动提交上限（10次/滚动24小时）","",q.retries,t+3600);
+  if(q.phase==="mirror"){
+   const target=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,q.resource_id);
+   if(target.state!=="ready")return finish(q.phase,"blocked","私有目标身份或 Actions 状态不再就绪","",q.retries);
+  }
   const job=crypto.randomUUID();
   if(!await write(db,"UPDATE automation_queue SET job_id=?,updated_at=? WHERE id=? AND lock_id=? AND job_id=''",job,now(),q.id,lock))throw Error("Lost queue claim");
   q.job_id=job;
   await write(db,"INSERT INTO automation_attempts(job_id,queue_id,created_at) VALUES(?,?,?)",job,q.id,t);
-  if(q.phase==="mirror"){
-   const target=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,q.resource_id);
-   if(target.state!=="ready")return finish(q.phase,"blocked","私有目标身份或 Actions 状态不再就绪",job,q.retries);
-  }
   const request={resourceId:q.resource_id,publish:q.phase!=="validate",confirm:q.target,...(q.phase==="archive"&&q.release_id?{releaseId:q.release_id}:{})};
   const submitted=q.phase==="archive"?await submitArchive(env,request,job):await submitJob(db,env.GITHUB_ACTIONS_TOKEN,request,undefined,job);
   return finish(q.phase,submitted.state==="rejected"?"blocked":"waiting","已记录工作流请求；核对实际状态后才进入下一阶段",job,q.retries,now()+15);

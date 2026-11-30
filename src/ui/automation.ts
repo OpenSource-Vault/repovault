@@ -1,5 +1,5 @@
 export const AUTOMATION = `
-let automationEpoch=0;
+var automationEpoch=0;
 async function openAutomation(){
  openResource("automation");
  const root=$("automation-panel"),epoch=++automationEpoch,session=sessionEpoch;
