@@ -6,7 +6,7 @@
 
 TypeScript · Cloudflare Workers · D1 · GitHub Actions · Mobile First
 
-[访问平台](https://repovault.abyssinian-pulsar.workers.dev/) · [验收清单](docs/RELEASE-CHECKLIST.md) · [开发日记](docs/DEVELOPMENT.md)
+[访问平台](https://repovault.abyssinian-pulsar.workers.dev/) · [使用指南与常见问题](docs/HELP.md) · [验收清单](docs/RELEASE-CHECKLIST.md) · [开发日记](docs/DEVELOPMENT.md)
 
 </div>
 
