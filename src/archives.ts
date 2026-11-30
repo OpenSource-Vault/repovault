@@ -95,7 +95,7 @@ export async function releaseCatalog(env:Env,id:number,release:number,page:numbe
  const next=response.headers.get("Link")?.includes('rel="next"')?page+1:null;
  if(release){
   if(!data.every(safeAsset))throw new InputError("附件列表格式异常");
-  return {source,release,assets:data.map(x=>({id:x.id,name:x.name.slice(0,255),size:x.size})),next};
+  return {source,release,assets:data.map(x=>({id:x.id,name:x.name.slice(0,255),size:x.size,digest:typeof x.digest==="string"&&/^sha256:[0-9a-f]{64}$/.test(x.digest)?x.digest.slice(7):null})),next};
  }
  const releases=data.filter(x=>x?.draft===false&&Number.isSafeInteger(x.id)&&x.id>0&&typeof x.tag_name==="string").map(x=>({id:x.id,tag:x.tag_name.slice(0,200),name:typeof x.name==="string"?x.name.slice(0,200):"",published:typeof x.published_at==="string"?x.published_at.slice(0,10):""}));
  return {source,releases,next};

@@ -225,3 +225,16 @@ test("release watcher retains changed reminder until explicit acknowledgement",a
  assert.equal((await acknowledgeRelease(db,1,{revision:again.revision,latestId:11})).baseline_id,11);
  fail=true;const unknown=await checkRelease({DB:db},1);assert.equal(unknown.state,"unknown");assert.equal(unknown.latest_id,11);
 });
+
+test("project coverage requires exact digest and size; incomplete scan cannot claim absence",()=>{
+ const ui=fs.readFileSync(path.join(__dirname,"../src/ui.ts"),"utf8");
+ const js=new Function(ui.replaceAll("export const ","const ")+"\nreturn JS;")();
+ const code=js.slice(js.indexOf("function summarizeCoverage("),js.indexOf("function coverageActive("));
+ const summarize=new Function(code+"\nreturn summarizeCoverage;")();
+ const sha="a".repeat(64),v=[{id:1,assetsComplete:true,assets:[{id:2,size:10,digest:sha},{id:3,size:10,digest:"b".repeat(64)},{id:4,size:10,digest:null}]},{id:2,assetsComplete:true,assets:[]}];
+ const a={release_id:1,asset_id:2,size:10,sha256:sha,archive_release_id:5,archive_asset_id:9};
+ const records=[{kind:"snapshot",state:"metadata_verified",assets:[a,a]},{kind:"batch_index",state:"metadata_verified",assets:[{...a,asset_id:3,sha256:"b".repeat(64)}]}];
+ const d=summarize(v,records,true);assert.equal(d.counts.verified,1);assert.equal(d.counts.unmatched,1);assert.equal(d.counts.unknown,1);assert.equal(d.counts.remoteCopies,1);assert.equal(d.counts.remoteBytes,10);assert.equal(d.counts.partial,1);assert.equal(d.counts.noAssets,1);
+ const p=summarize(v,records,false);assert.equal(p.counts.unmatched,0);assert.equal(p.counts.unknown,2);assert.equal(p.counts.verified,1);
+ const bad=summarize([{...v[0],assetsComplete:false}],records,true);assert.equal(bad.versions[0].state,"unconfirmed");
+});
