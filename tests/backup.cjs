@@ -238,3 +238,15 @@ test("project coverage requires exact digest and size; incomplete scan cannot cl
  const p=summarize(v,records,false);assert.equal(p.counts.unmatched,0);assert.equal(p.counts.unknown,2);assert.equal(p.counts.verified,1);
  const bad=summarize([{...v[0],assetsComplete:false}],records,true);assert.equal(bad.versions[0].state,"unconfirmed");
 });
+
+test("snapshot payload ordering is deterministic across database row order",async t=>{
+ const {db}=fixture(t);
+ await register(db,{url:"https://github.com/example/z",mode:"star"});
+ await register(db,{url:"https://github.com/example/a",mode:"mirror"});
+ const reversed={prepare(sql){const p=db.prepare(sql);return {bind(...args){const b=p.bind(...args);return {...b,async all(){const result=await b.all();return {...result,results:[...result.results].reverse()};}};}};}};
+ const a=await indexSnapshot(db),b=await indexSnapshot(reversed);
+ assert.deepEqual(a.backup.payload.tables,b.backup.payload.tables);
+ assert.equal(a.contentSha256,b.contentSha256);
+ b.backup.payload.createdAt=a.backup.payload.createdAt;
+ assert.equal(await checksum(b.backup.payload),a.backup.sha256);
+});

@@ -34,6 +34,9 @@ export async function exportBackup(db:Database){
  const tables=Object.fromEntries(entries.map(([name])=>[name,[]])) as unknown as Tables;
  let total=0;
  for(const row of rows){total+=new TextEncoder().encode(row.row_json).byteLength;if(total>BYTES)throw new InputError("备份超过1 MiB上限；没有生成不完整文件");tables[row.name].push(JSON.parse(row.row_json));}
+ // SQL row order is not guaranteed. Normalize the order before sealing the raw payload,
+ // so confirming an unchanged preview cannot fail solely because query order changed.
+ for(const rows of Object.values(tables))rows.sort((a,b)=>{const x=JSON.stringify(a),y=JSON.stringify(b);return x<y?-1:x>y?1:0;});
  const payload:Payload={format:"repovault-backup",schemaVersion:1,createdAt:new Date().toISOString(),tables};
  const digest=await checksum(payload),result={payload,sha256:digest};
  if(new TextEncoder().encode(JSON.stringify(result)).byteLength>BYTES)throw new InputError("备份超过1 MiB上限");
