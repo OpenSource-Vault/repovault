@@ -54,6 +54,11 @@ export async function indexConnection(env:Env){
  try{const t=token(env);await identity(t);const res=await request(t,"/contents/README.md?ref="+BRANCH);if(!res.ok)throw new InputError("仓库内容读取失败 (HTTP "+res.status+")");await res.body?.cancel();return {state:"ready",repository:REPO,note:"私有身份和读取已核验；写权限须实际上传验证"};}
  catch(e){return {state:"failed",repository:REPO,note:e instanceof InputError?e.message:"连接或响应异常"};}
 }
+export async function checkIndexContent(env:Env){
+ const t=token(env),snapshot=await indexSnapshot(env.DB!);await identity(t);
+ const current=await read(t,"snapshots/"+snapshot.contentSha256+".json",snapshot.contentSha256);
+ return {state:current?"current":"changed",contentSha256:snapshot.contentSha256,createdAt:current?.createdAt||"",url:current?.url||null};
+}
 export async function syncIndex(env:Env,input:unknown){
  if(!input||typeof input!=="object"||Array.isArray(input))throw new InputError("请先预览快照");
  const x=input as Record<string,unknown>;

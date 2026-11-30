@@ -1,5 +1,6 @@
+import { syncStatus, checkSync, trackedSync, releaseWatchProjects, checkRelease, acknowledgeRelease } from "./sync-status";
 import { inventoryPage, inventoryProjects } from "./inventory";
-import { indexConnection, syncIndex, indexHistory, indexDetail, indexCompare, indexRestore, saveInventory } from "./index-sync";
+import { indexConnection, indexHistory, indexDetail, indexCompare, indexRestore, saveInventory } from "./index-sync";
 import { exportBackup, indexSnapshot, previewRestore, restoreBackup, auditEvent, auditRoute, listAudit } from "./backup";
 import { listOrganizationRepositories, GitHubReadError } from "./github";
 import { bulkRegister, cachedMetadata, fetchMetadata, searchResources, operationStatus, operate } from "./management";
@@ -35,6 +36,20 @@ const worker = {
       const origin=request.headers.get("Origin");
       if((origin!==null&&!sameOrigin(request))||(!request.headers.has("Authorization")&&!sameOrigin(request)))return json({error:"Forbidden origin"},403);
     }
+    if(["/api/sync-status","/api/sync-check","/api/release-watch","/api/release-check","/api/release-ack"].includes(path)){
+      const read=path==="/api/sync-status"||path==="/api/release-watch";
+      if(request.method!==(read?"GET":"POST"))return json({error:"Method not allowed"},405);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
+      if(!env.DB)return json({error:"Database not configured"},503);
+      const q=new URL(request.url).searchParams;
+      try{
+        if(path==="/api/sync-status")return json(await syncStatus(env.DB));
+        if(path==="/api/sync-check")return json(await checkSync(env));
+        if(path==="/api/release-watch")return json(await releaseWatchProjects(env.DB,Number(q.get("offset")||0)));
+        if(path==="/api/release-check")return json(await checkRelease(env,Number(q.get("id"))));
+        return json(await acknowledgeRelease(env.DB,Number(q.get("id")),await readInput(request,4096)));
+      }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"同步状态读取或检查异常，请稍后核对"},502);}
+    }
     if(["/api/inventory-projects","/api/inventory","/api/inventory-save"].includes(path)){
       const write=path==="/api/inventory-save";
       if(request.method!==(write?"POST":"GET"))return json({error:"Method not allowed"},405);
@@ -67,7 +82,7 @@ const worker = {
       if(request.method!==(read?"GET":"POST"))return json({error:"Method not allowed"},405);
       if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
       if(!env.DB)return json({error:"Database not configured"},503);
-      try{return json(read?await indexConnection(env):await syncIndex(env,await readInput(request,4096)));}
+      try{return json(read?await indexConnection(env):await trackedSync(env,await readInput(request,4096)));}
       catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"独立索引请求异常，未确认远端结果，请重新核对"},502);}
     }
     if(path==="/api/index-snapshot"||path==="/api/backup"||path==="/api/backup/preview"||path==="/api/backup/restore"||path==="/api/audit"){

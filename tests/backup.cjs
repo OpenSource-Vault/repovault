@@ -198,3 +198,30 @@ test("inventory API requires authorization and safe origin",async t=>{
  assert.equal((await worker.fetch(new Request("https://example.test/api/inventory?id=1"),env)).status,401);
  assert.equal((await worker.fetch(new Request("https://example.test/api/inventory-save",{method:"POST",headers:{Authorization:"Bearer "+secret,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),env)).status,403);
 });
+
+test("sync status detects current content without writing and excludes operational state from snapshots",async t=>{
+ const {db}=fixture(t);await register(db,{url:"https://github.com/example/a",mode:"star"});
+ const {checkSync,syncStatus}=require(path.join(out,"sync-status.js"));const snap=await indexSnapshot(db);
+ const base="https://api.github.com/repos/OpenSource-Vault/opensource-index",file="snapshots/"+snap.contentSha256+".json",raw=JSON.stringify(snap.backup);
+ const env={DB:db,GITHUB_INDEX_TOKEN:"sample-index-token-1234567890123"};let available=false,fail=false;
+ const old=global.fetch;t.after(()=>global.fetch=old);
+ global.fetch=async(url,opt)=>{assert.equal(opt.method,"GET");if(url===base)return Response.json({id:1476913773,full_name:"OpenSource-Vault/opensource-index",private:true,visibility:"private",fork:false,archived:false,disabled:false,default_branch:"main"});
+ if(url===base+"/contents/"+file+"?ref=main"){if(fail)return new Response(null,{status:403});return available?Response.json({type:"file",path:file,encoding:"base64",content:Buffer.from(raw).toString("base64"),size:Buffer.byteLength(raw),sha:"a".repeat(40)}):new Response(null,{status:404});}throw Error(url);};
+ assert.equal((await checkSync(env)).state,"changed");available=true;
+ const verified=await checkSync(env);assert.equal(verified.state,"current");assert.equal(verified.verified_digest,snap.contentSha256);
+ fail=true;assert.equal((await checkSync(env)).state,"unknown");assert.equal((await syncStatus(db)).verified_digest,snap.contentSha256);
+ assert.equal((await indexSnapshot(db)).contentSha256,snap.contentSha256);
+});
+test("release watcher retains changed reminder until explicit acknowledgement",async t=>{
+ const {db,raw}=fixture(t);await register(db,{url:"https://github.com/example/a",mode:"mirror"});
+ raw.exec("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,conclusion) VALUES('old',1,'example/a','mirror-example',1,'completed','success')");
+ const {checkRelease,acknowledgeRelease}=require(path.join(out,"sync-status.js"));
+ let id=10,fail=false;const old=global.fetch;t.after(()=>global.fetch=old);
+ global.fetch=async(url)=>{assert.equal(url,"https://api.github.com/repos/example/a/releases/latest");return fail?new Response(null,{status:404}):Response.json({id,tag_name:"v"+id,name:"",published_at:"2026-11-30",draft:false,prerelease:false});};
+ assert.equal((await checkRelease({DB:db},1)).state,"baseline");id=11;
+ const changed=await checkRelease({DB:db},1);assert.equal(changed.state,"changed");assert.equal(changed.baseline_id,10);
+ const again=await checkRelease({DB:db},1);assert.equal(again.state,"changed");
+ await assert.rejects(acknowledgeRelease(db,1,{revision:changed.revision,latestId:11}),/状态已变化/);
+ assert.equal((await acknowledgeRelease(db,1,{revision:again.revision,latestId:11})).baseline_id,11);
+ fail=true;const unknown=await checkRelease({DB:db},1);assert.equal(unknown.state,"unknown");assert.equal(unknown.latest_id,11);
+});
