@@ -8,3 +8,6 @@
 
 ## 0.2.0-dev 资源登记
 新增资源模型、D1 迁移、鉴权登记/列表 API、分页及网页登记界面。资源模块和迁移与本地实际测试源码 blob 匹配；六项本地 SQLite/TypeScript 测试通过。未验收完整 Worker、浏览器、真实 D1，未启用远程写操作或部署。
+
+## 0.3.0-dev 资源维护与导出
+新增 PATCH 编辑、暂停及恢复登记，JSON/CSV/Markdown 导出，网页操作入口及保存会话修复。实际资源模块 blob aa7294c507fd121a1e159c4b2bbf08cc544e57a8 与本地 TypeScript 编译源码一致，六项本地 SQLite 模块测试通过。完整 Worker、浏览器、云端 D1 仍未验收。统一重写三个仓库 README，开发日记独立保留。
