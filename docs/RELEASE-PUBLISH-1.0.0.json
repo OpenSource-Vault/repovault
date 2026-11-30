@@ -1,0 +1,10 @@
+{
+  "tag": "v1.0.0",
+  "target": "a93e72515d8d6efe16c4ab52dc5a7441258ba3f1",
+  "cloudflareBuild": "e15ffbe3-3bc2-4d02-8cc3-09a435694953",
+  "tests": {
+    "repovault": 92,
+    "vaultSync": 37,
+    "index": 4
+  }
+}

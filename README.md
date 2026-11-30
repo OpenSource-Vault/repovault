@@ -29,7 +29,7 @@
 | 管理端 · Workers + D1 | 执行端 · Git + Python + Actions | 档案端 · JSON + Node.js |
 | 收藏、搜索、任务与状态 | 镜像、发行归档与独立恢复 | 业务快照、比较与恢复 |
 
-[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.0.0.md) · [实际验收](docs/FINAL-ACCEPTANCE.md)
+[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.0.0.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/FINAL-ACCEPTANCE.md)
 
 ## 目录
 
@@ -290,7 +290,7 @@ npm run dev
 
 | 验收项目 | 状态 |
 | --- | --- |
-| 最新功能部署（2026-11-30） | 上一轮 92/92 自动化测试通过；本版构建以 Cloudflare 最新记录为准 |
+| 最新功能部署（2026-11-30） | v1.0.0：92/92 自动化测试全部通过，Workers Builds 成功 |
 | 独立 Git 镜像首次推送 | 真实成功 |
 | 逐版本发行归档 | 历史批次7完整、1部分、12未成功；真实已有附件复用只读通过；未完成归档仍需续备 |
 | 真实增量同步与独立恢复 | 已通过（Git、一个真实附件、Index 隔离资源恢复） |

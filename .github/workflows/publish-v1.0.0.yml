@@ -1,0 +1,33 @@
+name: Publish verified RepoVault v1.0.0
+on:
+  push:
+    branches: [main]
+    paths: [docs/RELEASE-PUBLISH-1.0.0.json]
+permissions:
+  contents: write
+concurrency:
+  group: repovault-v1-0-0-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: ${{ github.repository == 'OpenSource-Vault/repovault' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: a93e72515d8d6efe16c4ab52dc5a7441258ba3f1
+          persist-credentials: false
+      - name: Publish only the verified commit, never overwrite
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: a93e72515d8d6efe16c4ab52dc5a7441258ba3f1
+          TAG: v1.0.0
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          test "$(node -p 'require("./package.json").version')" = "1.0.0"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET" --jq .sha)" = "$TARGET"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$TARGET" >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$TARGET"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "RepoVault v1.0.0" --notes-file docs/RELEASE-1.0.0.md --latest

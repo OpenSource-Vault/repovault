@@ -4,14 +4,14 @@
 
 | 验收项目 | 实际证据 |
 | --- | --- |
-| 网站上一轮构建 | fad9cc9：92/92；本版以 Workers Builds 最终状态为准 |
+| v1.0.0 网站构建 | [a93e725](https://github.com/OpenSource-Vault/repovault/commit/a93e72515d8d6efe16c4ab52dc5a7441258ba3f1)，92/92、Workers Builds e15ffbe3-3bc2-4d02-8cc3-09a435694953 成功 |
 | Git 真实增量同步 | [run 46410895692](https://github.com/OpenSource-Vault/vault-sync/actions/runs/46410895692)，正式推送步骤成功，检查时两端 main 为 83fd7c7d09f9ed478e3296d7fc99b544b467bc25 |
 | Vault Sync 最新 Python | [run 46412281319](https://github.com/OpenSource-Vault/vault-sync/actions/runs/46412281319)，89be506 实际37/37 |
 | Git 独立恢复 | 同一运行从真实私有镜像重新克隆、fsck、离线再克隆及引用比对全部成功 |
 | 发行真实恢复 | 同一运行实际恢复一个附件，30,894,993 字节、SHA-256 校验通过，不联系上游或写入镜像 |
 | 已有附件真实复用 | [run 46412917489](https://github.com/OpenSource-Vault/vault-sync/actions/runs/46412917489)，选择真实已保存附件，使用实际远端目录与上游元数据，判定 reused；只读检查，附件下载/上传均0，批次索引写入模拟 |
 | Index 真实业务快照 | [c33db47](https://github.com/OpenSource-Vault/opensource-index/commit/c33db47d5cd9cf5729756ae4b9c22a42540b7e41)，15条记录、1资源、0警告 |
-| Index 离线工具及隔离恢复 | [run 46412600155](https://github.com/OpenSource-Vault/opensource-index/actions/runs/46412600155)，真实快照在内存 SQLite 恢复1条资源且默认暂停，重复插入0，保留原备注；不写生产 D1 |
+| Index 离线工具及隔离恢复 | [run 46412600155](https://github.com/OpenSource-Vault/opensource-index/actions/runs/46412600155)，4/4 Node 测试通过，真实快照在内存 SQLite 恢复1条资源且默认暂停，重复插入0，保留原备注；不写生产 D1 |
 | 历史发行批次 | [run 46369035805](https://github.com/OpenSource-Vault/vault-sync/actions/runs/46369035805)，7完整、1部分、12未成功；未宣称已补齐 |
 | 发行更新提醒 | 生产 release_watch 已建立基准 |
 
