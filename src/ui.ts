@@ -342,7 +342,7 @@ async function readMetadata(r,box){
 }
 function showOperation(box,m){
  box.replaceChildren(el("p",m.detail||"尚未执行","muted"));
- if(m.target&&/^https:\/\/github\.com\/[a-z0-9_-]+\/[a-z0-9_.-]+$/i.test(m.target)){const a=el("a","打开 GitHub 目标");a.href=m.target;a.target="_blank";a.rel="noopener noreferrer";box.append(a);}
+ if(typeof m.target==="string"&&m.target.startsWith("https://github.com/")){const a=el("a","打开 GitHub 目标");a.href=m.target;a.target="_blank";a.rel="noopener noreferrer";box.append(a);}
 }
 async function loadResourceOperation(r,box){
  const session=sessionEpoch;
@@ -360,7 +360,7 @@ async function runResourceOperation(r,box,execute){
 }
 $("bulk-save").onclick=async()=>{
  if(!authenticated||managementBusy)return;
- const urls=$("bulk-urls").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ const urls=$("bulk-urls").value.split(String.fromCharCode(10)).map(x=>x.trim()).filter(Boolean);
  if(urls.length<1||urls.length>15){$("registry-notice").textContent="每批请输入1至15个链接";return;}
  const session=sessionEpoch;managementBusy=true;$("bulk-save").disabled=true;
  try{const result=await jobRequest("/api/resources/bulk",{urls,mode:$("bulk-mode").value,category:$("bulk-category").value.trim()||"other"});if(session!==sessionEpoch)return;
