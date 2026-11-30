@@ -1,5 +1,5 @@
 import {Database,InputError} from "./resources";
-import {checksum,indexSnapshot,verifyIndexBackup} from "./backup";
+import {checksum,indexSnapshot,verifyIndexBackup,previewRestore,restoreBackup} from "./backup";
 const REPO="OpenSource-Vault/opensource-index", ID=1476913773, BRANCH="main";
 const BASE="https://api.github.com/repos/"+REPO, WEB="https://github.com/"+REPO;
 const SHA=/^[a-f0-9]{64}$/, GIT_SHA=/^[a-f0-9]{40}$/;
@@ -43,9 +43,10 @@ async function read(t:string,path:string,digest:string){
  if(x.type!=="file"||x.path!==path||x.encoding!=="base64"||typeof x.content!=="string"||!GIT_SHA.test(x.sha||"")||!Number.isSafeInteger(x.size)||x.size<1||x.size>1048576)throw new InputError("已有快照结构异常，拒绝覆盖");
  const raw=decode(x.content);
  if(new TextEncoder().encode(raw).byteLength!==x.size)throw new InputError("已有快照大小不符，拒绝覆盖");
- const v=await verifyIndexBackup(JSON.parse(raw));
+ const backup=JSON.parse(raw);
+ const v=await verifyIndexBackup(backup);
  if(v.contentSha256!==digest)throw new InputError("已有快照内容摘要不符，拒绝覆盖");
- return {...v,blobSha:x.sha,url:WEB+"/blob/"+BRANCH+"/"+path};
+ return {...v,blobSha:x.sha,url:WEB+"/blob/"+BRANCH+"/"+path,backup};
 }
 export async function indexConnection(env:Env){
  if(!env.GITHUB_INDEX_TOKEN)return {state:"missing",repository:REPO};
@@ -65,7 +66,7 @@ export async function syncIndex(env:Env,input:unknown){
  const digest=x.contentSha256,path="snapshots/"+digest+".json";
  await identity(t);
  const existing=await read(t,path,digest);
- if(existing)return {state:"unchanged",...existing,commitSha:null};
+ if(existing){const {backup:_backup,...meta}=existing;return {state:"unchanged",...meta,commitSha:null};}
  const content=encode(JSON.stringify(backup));
  await identity(t);
  let commitSha:string|null=null,attempted=false;
@@ -81,7 +82,67 @@ export async function syncIndex(env:Env,input:unknown){
   await identity(t);
   const saved=await read(t,path,digest);
   if(saved){if(commitSha&&saved.sha256!==backup.sha256)throw new InputError("提交与回读不一致，请人工核对");
-   return {state:commitSha?"saved":"reconciled",...saved,commitSha};}
+   const {backup:_backup,...meta}=saved;return {state:commitSha?"saved":"reconciled",...meta,commitSha};}
  }catch(e){if(e instanceof InputError)throw e;}
  throw new InputError("远端写入结果待核对：请保留本次预览，稍后再次确认同一内容；不会覆盖已有文件");
+}
+
+function digestValue(value:unknown):string{
+ if(typeof value!=="string"||!SHA.test(value))throw new InputError("无效快照摘要");
+ return value;
+}
+async function getSnapshot(t:string,digest:string){
+ const item=await read(t,"snapshots/"+digest+".json",digest);
+ if(!item)throw new InputError("远端快照不存在或不可访问");
+ return item;
+}
+export async function indexHistory(env:Env,page:number){
+ if(!Number.isSafeInteger(page)||page<1||page>100)throw new InputError("无效历史页码");
+ const t=token(env);await identity(t);
+ const res=await request(t,"/commits?sha="+BRANCH+"&path=snapshots&per_page=6&page="+page);
+ if(!res.ok)throw new InputError("历史读取失败 (HTTP "+res.status+")");
+ const next=/<[^>]+>;\s*rel="next"/.test(res.headers.get("Link")||"");
+ const rows=await bounded(res,300000);
+ if(!Array.isArray(rows)||rows.length>6)throw new InputError("历史格式异常");
+ const entries: {commitSha:string;committedAt:string;digest:string;change:string;url:string}[]=[];
+ for(const row of rows){
+  if(!GIT_SHA.test(row?.sha||"")||typeof row.commit?.committer?.date!=="string"||!Number.isFinite(Date.parse(row.commit.committer.date)))throw new InputError("历史提交格式异常");
+  const detail=await request(t,"/commits/"+row.sha+"?per_page=100");
+  if(!detail.ok||/<[^>]+>;\s*rel="next"/.test(detail.headers.get("Link")||""))throw new InputError("提交文件列表读取不完整，停止分页");
+  const body=await bounded(detail,1600000);
+  if(body.sha!==row.sha||!Array.isArray(body.files)||body.files.length>100)throw new InputError("提交文件列表异常");
+  for(const file of body.files){
+   const match=typeof file.filename==="string"&&/^snapshots\/([a-f0-9]{64})\.json$/.exec(file.filename);
+   if(!match)continue;
+   if(!["added","modified","removed","renamed","copied","changed","unchanged"].includes(file.status))throw new InputError("历史文件状态异常");
+   entries.push({commitSha:row.sha,committedAt:row.commit.committer.date,digest:match[1],change:file.status,url:WEB+"/commit/"+row.sha});
+  }
+ }
+ return {entries,nextPage:next&&page<100?page+1:null,limitReached:next&&page===100,notice:"提交历史不是完整性证明；打开快照时核验当前远端文件。已删除或修改记录不会被视为有效备份。"};
+}
+export async function indexDetail(env:Env,digest:unknown){
+ const d=digestValue(digest),t=token(env);await identity(t);
+ const item=await getSnapshot(t,d);
+ const preview=await previewRestore(env.DB!,item.backup);
+ return {...item,preview};
+}
+export async function indexCompare(env:Env,base:unknown,other:unknown){
+ const a=digestValue(base),t=token(env);await identity(t);
+ const left=await getSnapshot(t,a);
+ const right=other==="current"?(await indexSnapshot(env.DB!)).backup:(await getSnapshot(t,digestValue(other))).backup;
+ const fields=["mode","category","tags","notes","status"];
+ const map=(backup:any)=>new Map<string,Record<string,unknown>>(backup.payload.tables.resources.map((x:any)=>[x.upstream_url,x]));
+ const old=map(left.backup),now=map(right);
+ const added=[...now.keys()].filter(k=>!old.has(k)).sort(),missing=[...old.keys()].filter(k=>!now.has(k)).sort();
+ const changed=[...now.keys()].filter(k=>old.has(k)).sort().map(url=>({url,fields:fields.filter(k=>old.get(url)![k]!==now.get(url)![k])})).filter(x=>x.fields.length);
+ return {base:a,other,counts:{added:added.length,missing:missing.length,changed:changed.length},added:added.slice(0,50),missing:missing.slice(0,50),changed:changed.slice(0,50),truncated:Math.max(added.length,missing.length,changed.length)>50};
+}
+export async function indexRestore(env:Env,input:unknown){
+ if(!input||typeof input!=="object"||Array.isArray(input))throw new InputError("请先预检快照");
+ const x=input as Record<string,unknown>;
+ if(Object.keys(x).length!==2||typeof x.confirm!=="string"||!SHA.test(x.confirm))throw new InputError("请确认原始快照校验值");
+ const t=token(env);await identity(t);
+ const item=await getSnapshot(t,digestValue(x.digest));
+ if(item.sha256!==x.confirm)throw new InputError("快照校验值已变化，请重新预检");
+ return restoreBackup(env.DB!,{backup:item.backup,confirm:x.confirm});
 }

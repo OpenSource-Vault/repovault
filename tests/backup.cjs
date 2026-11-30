@@ -147,3 +147,35 @@ test("Index sync APIs reject unauthorized and cross-origin writes",async t=>{
  const res=await worker.fetch(new Request(base+"/api/index-connection",{headers:{Authorization:"Bearer "+secret}}),env);assert.equal((await res.json()).state,"missing");
  const post=await worker.fetch(new Request(base+"/api/index-sync",{method:"POST",headers:{Authorization:"Bearer "+secret,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),env);assert.equal(post.status,403);
 });
+
+test("Index history verifies remote snapshots, compares and restores missing resources",async t=>{
+ const {db,raw}=fixture(t);await register(db,{url:"https://github.com/example/old",mode:"star",notes:"old"});
+ const snapshot=await indexSnapshot(db),digest=snapshot.contentSha256,sha="a".repeat(40),file="snapshots/"+digest+".json",base="https://api.github.com/repos/OpenSource-Vault/opensource-index";
+ raw.exec("UPDATE resources SET upstream_url='https://github.com/example/current'");
+ const env={DB:db,GITHUB_INDEX_TOKEN:"sample-index-token-1234567890123"};
+ const {indexHistory,indexDetail,indexCompare,indexRestore}=require(path.join(out,"index-sync.js"));
+ const old=global.fetch;t.after(()=>global.fetch=old);let tamper=false;
+ global.fetch=async(url,opt)=>{
+  assert.equal(opt.method,"GET");
+  if(url===base)return Response.json({id:1476913773,full_name:"OpenSource-Vault/opensource-index",private:true,visibility:"private",fork:false,archived:false,disabled:false,default_branch:"main"});
+  if(url.startsWith(base+"/commits?"))return Response.json([{sha,commit:{committer:{date:"2026-11-30T00:00:00Z"}}}]);
+  if(url===base+"/commits/"+sha+"?per_page=100")return Response.json({sha,files:[{filename:file,status:"added"},{filename:"README.md",status:"modified"}]});
+  if(url===base+"/contents/"+file+"?ref=main"){const data=JSON.stringify(snapshot.backup);return Response.json({type:"file",path:file,encoding:"base64",content:Buffer.from(tamper?data.replace('"old"','"bad"'):data).toString("base64"),size:Buffer.byteLength(data),sha});}
+  throw Error("Unexpected "+url);
+ };
+ assert.equal((await indexHistory(env,1)).entries[0].digest,digest);
+ const detail=await indexDetail(env,digest);assert.equal(detail.preview.add,1);
+ const diff=await indexCompare(env,digest,"current");assert.deepEqual(diff.counts,{added:1,missing:1,changed:0});
+ await assert.rejects(indexRestore(env,{digest,confirm:"b".repeat(64)}),/校验值已变化/);
+ assert.equal((await indexRestore(env,{digest,confirm:detail.sha256})).inserted,1);
+ assert.equal(raw.prepare("SELECT status FROM resources WHERE upstream_url=?").get("https://github.com/example/old").status,"paused");
+ assert.equal((await indexRestore(env,{digest,confirm:detail.sha256})).inserted,0);
+ tamper=true;await assert.rejects(indexDetail(env,digest),/校验不一致/);
+});
+test("Index history rejects unsafe digest and cross-origin restore",async t=>{
+ const {db}=fixture(t),secret="sample-very-long-access-key-1234567890",env={DB:db,REPOVAULT_ACCESS_KEY:secret};
+ const base="https://example.test";
+ assert.equal((await worker.fetch(new Request(base+"/api/index-history"),env)).status,401);
+ assert.equal((await worker.fetch(new Request(base+"/api/index-detail?digest=../../README.md",{headers:{Authorization:"Bearer "+secret}}),env)).status,400);
+ assert.equal((await worker.fetch(new Request(base+"/api/index-restore",{method:"POST",headers:{Authorization:"Bearer "+secret,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),env)).status,403);
+});
