@@ -277,8 +277,10 @@ async function refreshMirror(id){
 $("jobs-refresh").onclick=loadJobs;
 
 const pages=["home","resources","mirrors","jobs","settings"];
+let currentPage="home";
 function showPage(page){
   if(!pages.includes(page))return;
+  currentPage=page;
   for(const name of pages)$("page-"+name).hidden=name!==page;
   for(const b of $("bottom-nav").querySelectorAll("button[data-page]")){
     if(b.dataset.page===page)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
@@ -303,6 +305,7 @@ function resourceMatches(r,q){return [r.upstream_url,r.category,r.tags,r.notes,m
 function openResource(view){resourceView=view;resourceDetail=null;resourcePage=0;renderResource();window.scrollTo(0,0);}
 function renderResource(){
  const menu=$("resource-menu"),body=$("resource-body"),list=$("registry-list");menu.hidden=resourceView!=="menu";body.hidden=resourceView==="menu";menu.replaceChildren();
+ $("resource-back").textContent=resourceDetail!==null?"‹ 返回资源列表":"‹ 返回资源库";
  $("resource-title").textContent=resourceView==="form"?(editingId?"编辑资源":"添加资源"):resourceView==="all"?"全部登记":resourceView==="bulk"?"批量添加":resourceView==="discover"?"全库搜索":"资源库";
  if(resourceView==="menu"){
   menu.append(menuTile("添加资源","plus","仅填写链接和管理方式",()=>{clearEdit();openResource("form");}),menuTile("全部登记","list",registryRows.length+" 条已加载",()=>openResource("all")),menuTile("分类浏览","grid","按四种保存方式",()=>{showPage("mirrors");openMirror("menu");}),menuTile("导出资料","download","JSON / CSV / Markdown",()=>openResource("export")),menuTile("批量添加","plus","每批最多15个项目",()=>openResource("bulk")),menuTile("全库搜索","search","关键词、分类、排序",()=>openResource("discover")));
@@ -319,7 +322,7 @@ function renderResource(){
  const selected=registryRows.find(r=>r.id===resourceDetail);
  if(selected){const card=resourceCard(selected,false);list.append(card);return;}
  const rows=registryRows.filter(r=>resourceMatches(r,$("resource-search").value));
- for(const r of paginate(rows,resourcePage,$("resource-pager"),p=>{resourcePage=p;renderResource();}))list.append(compactRow(r.upstream_url.replace("https://github.com/",""),modeLabel(r.mode)+" · "+r.category+" · "+(r.status==="paused"?"已暂停":"已登记"),()=>{resourceDetail=r.id;renderResource();}));
+ for(const r of paginate(rows,resourcePage,$("resource-pager"),p=>{resourcePage=p;renderResource();}))list.append(compactRow(r.upstream_url.replace("https://github.com/",""),modeLabel(r.mode)+" · "+r.category+" · "+(r.status==="paused"?"已暂停":"已登记"),()=>{resourceDetail=r.id;renderResource();window.scrollTo(0,0);}));
  if(!rows.length)list.append(el("p","没有匹配的已加载资源","muted"));
 }
 function resourceCard(r,mirror){
@@ -408,6 +411,7 @@ $("discover-go").onclick=()=>discover();
 function openMirror(view){mirrorView=view;mirrorDetail=null;mirrorPage=0;renderMirrors();window.scrollTo(0,0);}
 function renderMirrors(){
  const menu=$("mirror-menu"),body=$("mirror-body"),list=$("mirrors-list");menu.hidden=mirrorView!=="menu";body.hidden=mirrorView==="menu";menu.replaceChildren();
+ $("mirror-back").textContent=mirrorDetail!==null?"‹ 返回项目列表":"‹ 返回分类";
  $("mirror-title").textContent=mirrorView==="menu"?"保存与镜像":modeLabel(mirrorView);
  if(mirrorView==="menu"){for(const [value,label,icon,desc] of resourceModes)menu.append(menuTile(label,icon,desc+" · "+registryRows.filter(r=>r.mode===value).length+" 条已加载",()=>openMirror(value)));return;}
  list.replaceChildren();$("mirror-pager").replaceChildren();
@@ -416,7 +420,7 @@ function renderMirrors(){
  const selected=registryRows.find(r=>r.id===mirrorDetail&&r.mode===mirrorView);
  if(selected){list.append(resourceCard(selected,true));return;}
  const rows=registryRows.filter(r=>r.mode===mirrorView&&resourceMatches(r,$("mirror-search").value));
- for(const r of paginate(rows,mirrorPage,$("mirror-pager"),p=>{mirrorPage=p;renderMirrors();}))list.append(compactRow(r.upstream_url.replace("https://github.com/",""),r.category+" · "+(r.status==="paused"?"已暂停":"已登记"),()=>{mirrorDetail=r.id;renderMirrors();}));
+ for(const r of paginate(rows,mirrorPage,$("mirror-pager"),p=>{mirrorPage=p;renderMirrors();}))list.append(compactRow(r.upstream_url.replace("https://github.com/",""),r.category+" · "+(r.status==="paused"?"已暂停":"已登记"),()=>{mirrorDetail=r.id;renderMirrors();window.scrollTo(0,0);}));
  if(!rows.length)list.append(el("p","该分类暂无已加载记录","muted"));
 }
 const taskKinds=[["validate","克隆验证","check"],["publish","代码备份 / 同步","mirror"],["archive","发行附件归档","archive"]];
@@ -425,7 +429,7 @@ function renderHomeActivity(){
  const box=$("home-activity");box.replaceChildren();
  const rows=[...mirrorJobs.map(j=>({...j,kind:j.publish?"publish":"validate"})),...archiveJobs.map(j=>({...j,kind:"archive"}))].sort((a,b)=>String(b.updated_at||b.created_at||"").localeCompare(String(a.updated_at||a.created_at||""))).slice(0,3);
  if(!rows.length){box.append(el("p","暂无已读取的近期任务","muted"));return;}
- for(const j of rows){const item=compactRow(j.source,taskKinds.find(x=>x[0]===j.kind)?.[1]||"任务",()=>{showPage("jobs");openJobs(j.kind);jobDetail=j.id;renderJobMenu();});item.querySelector(".item-main").append(statusLabel(j));box.append(item);}
+ for(const j of rows){const item=compactRow(j.source,taskKinds.find(x=>x[0]===j.kind)?.[1]||"任务",()=>{showPage("jobs");openJobs(j.kind);jobDetail=j.id;renderJobMenu();window.scrollTo(0,0);});item.querySelector(".item-main").append(statusLabel(j));box.append(item);}
 }
 function taskState(j){if(["dispatching","submitted","unknown"].includes(j.state))return "active";if(j.state==="completed"&&j.conclusion==="success")return "success";return "failed";}
 function taskRows(type){return type==="archive"?archiveJobs:mirrorJobs.filter(j=>type==="publish"?j.publish:!j.publish);}
@@ -433,6 +437,7 @@ function openJobs(view){jobView=view;jobDetail=null;jobPage=0;jobStatus="all";re
 function renderJobMenu(){
  renderHomeActivity();
  const menu=$("job-menu"),body=$("job-body"),list=$("jobs-list"),archive=$("archive-list");menu.hidden=jobView!=="menu";body.hidden=jobView==="menu";menu.replaceChildren();
+ $("job-back").textContent=jobDetail!==null?"‹ 返回任务列表":"‹ 返回任务中心";
  $("job-title").textContent=jobView==="menu"?"任务中心":taskKinds.find(x=>x[0]===jobView)?.[1]||"任务中心";
  if(jobView==="menu"){for(const [kind,label,icon] of taskKinds){const rows=taskRows(kind);menu.append(menuTile(label,icon,rows.length+" 条近期 · "+rows.filter(j=>taskState(j)==="active").length+" 待核对",()=>openJobs(kind)));}return;}
  $("archive-body").hidden=jobView!=="archive";list.hidden=jobView==="archive";$("jobs-notice").hidden=jobView==="archive";list.replaceChildren();archive.replaceChildren();$("job-pager").replaceChildren();
@@ -526,7 +531,7 @@ async function loadConfiguration(){
   }catch(e){if(session===sessionEpoch&&seq===configurationSequence&&authenticated)$("configuration").textContent=e.message;}
   finally{if(seq===configurationSequence)$("config-refresh").disabled=false;}
 }
-for(const b of $("bottom-nav").querySelectorAll("button[data-page]"))b.onclick=()=>{const p=b.dataset.page;if(p==="resources")openResource("menu");if(p==="mirrors")openMirror("menu");if(p==="jobs"){openJobs("menu");loadJobs();}showPage(p);};
+for(const b of $("bottom-nav").querySelectorAll("button[data-page]"))b.onclick=()=>{const p=b.dataset.page;if(p===currentPage){if(p==="resources"){clearEdit();openResource("menu");}if(p==="mirrors")openMirror("menu");if(p==="jobs")openJobs("menu");}showPage(p);if(p==="jobs")loadJobs();};
 $("mirrors-refresh").onclick=()=>loadRegistry();
 $("mirrors-more").onclick=()=>loadRegistry(true);
 $("config-refresh").onclick=loadConfiguration;
