@@ -45,7 +45,7 @@ async function refs(repo:string,token?:string):Promise<Map<string,string>>{
   const headers:Record<string,string>={Accept:"application/vnd.github+json","User-Agent":"RepoVault","X-GitHub-Api-Version":"2022-11-28"};
   if(token){token=token.trim();if(!/^[A-Za-z0-9_-]{20,1024}$/.test(token))throw new CheckError("读取令牌格式异常");headers.Authorization="Bearer "+token;}
   for(const kind of ["heads","tags"]){
-    const r=await fetch("https://api.github.com/repos/"+repo+"/git/matching-refs/"+kind+"/",{headers,redirect:"manual",signal:AbortSignal.timeout(10000)});
+    const r=await fetch("https://api.github.com/repos/"+repo+"/git/matching-refs/"+kind+",{headers,redirect:"manual",signal:AbortSignal.timeout(10000)});
     if(!r.ok)throw new CheckError((token?"目标":"上游")+"引用查询失败 (HTTP "+r.status+")；不存在、私有、权限不足或限流均不推断为已删除");
     if(r.headers.get("Link")?.includes('rel="next"'))throw new CheckError("引用超过单页范围，停止自动同步");
     const reader=r.body?.getReader();
@@ -78,6 +78,11 @@ async function check(env:Env,m:Monitor,automatic:boolean){
     if(!env.GITHUB_READ_TOKEN||!env.GITHUB_MIRROR_ADMIN_TOKEN)throw new CheckError("需要读取令牌（Contents read）和目标管理令牌");
     const t=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,c.id);
     if(t.state!=="ready")throw new CheckError("目标未就绪，禁止同步");
+    if(automatic&&m.mode==="sync"){
+      if(!env.GITHUB_ACTIONS_TOKEN)throw new CheckError("Actions 令牌未配置");
+      const active=(await all<Job>(db,"SELECT id,state,conclusion,publish FROM mirror_jobs WHERE resource_id=? AND state IN ('dispatching','submitted','unknown') LIMIT 1",c.id))[0];
+      if(active){const run=await refreshJob(db,env.GITHUB_ACTIONS_TOKEN,active.id);await finish(db,m,"busy","已有任务："+run.state+(run.conclusion?" / "+run.conclusion:"")+"；本次不重复提交");return;}
+    }
     const source=await refs(c.source),target=await refs("OpenSource-Vault/"+c.target,env.GITHUB_READ_TOKEN);
     if(!source.size||!target.size)throw new CheckError("上游或目标引用为空，禁止自动同步");
     const d=compareRefs(source,target);
@@ -86,8 +91,6 @@ async function check(env:Env,m:Monitor,automatic:boolean){
     await finish(db,m,"changes",detail);
     if(!automatic||m.mode!=="sync")return;
     if(!env.GITHUB_ACTIONS_TOKEN)throw new CheckError("Actions 令牌未配置");
-    const active=(await all<Job>(db,"SELECT id,state,conclusion,publish FROM mirror_jobs WHERE resource_id=? AND state IN ('dispatching','submitted','unknown') LIMIT 1",c.id))[0];
-    if(active){await refreshJob(db,env.GITHUB_ACTIONS_TOKEN,active.id);await finish(db,m,"busy",detail+"；已有任务，已尝试核对，不重复提交");return;}
     const job=await latest(db,c);
     if(job?.state!=="completed"||job.conclusion!=="success"){await finish(db,m,"blocked",detail+"；上次正式任务未成功，需人工处理");return;}
     const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([...source].sort())))),b=>b.toString(16).padStart(2,"0")).join("");
