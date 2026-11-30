@@ -74,14 +74,14 @@ export async function refreshArchive(env:Env,id:string){
 
 type Asset={id:number;name:string;size:number};
 function safeAsset(x:any):x is Asset{return Number.isSafeInteger(x?.id)&&x.id>0&&typeof x.name==="string"&&Number.isSafeInteger(x.size)&&x.size>=0;}
-export async function releaseCatalog(env:Env,id:number,release:number,page:number){
+export async function releaseCatalog(env:Env,id:number,release:number,page:number,latest=false){
  if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(release)||release<0||!Number.isSafeInteger(page)||page<1||page>100)throw new InputError("Invalid catalog request");
  const db=env.DB!;
  const row=(await all<{upstream_url:string}>(db,"SELECT upstream_url FROM resources WHERE id=? AND mode='mirror' AND status='registered'",id))[0];
  const source=row?.upstream_url.replace(/^https:\/\/github\.com\//,"");
  if(!source||! /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/.test(source)||[".",".."].includes(source.split("/")[1]))throw new InputError("Invalid source");
  const base="https://api.github.com/repos/"+source+"/releases";
- const url=base+(release?"/"+release+"/assets":"")+"?per_page=20&page="+page;
+ const url=latest?base+"/latest":base+(release?"/"+release+"/assets":"")+"?per_page=20&page="+page;
  const response=await fetch(url,{headers:{Accept:"application/vnd.github+json","User-Agent":"RepoVault","X-GitHub-Api-Version":"2022-11-28"},redirect:"manual",signal:AbortSignal.timeout(15000)});
  if(!response.ok)throw new InputError("上游发行列表读取失败 (HTTP "+response.status+")");
  const reader=response.body?.getReader();if(!reader)throw new InputError("空响应");
@@ -89,6 +89,7 @@ export async function releaseCatalog(env:Env,id:number,release:number,page:numbe
  try{while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>2000000){await reader.cancel();throw new InputError("发行列表超过读取上限");}body+=decoder.decode(value,{stream:true});}body+=decoder.decode();}
  finally{reader.releaseLock();}
  const data=JSON.parse(body);
+ if(latest){if(!data||data.draft!==false||data.prerelease!==false||!Number.isSafeInteger(data.id)||data.id<1||typeof data.tag_name!=="string")throw new InputError("未确认正式最新版本");return {source,latest:{id:data.id,tag:data.tag_name.slice(0,200),name:typeof data.name==="string"?data.name.slice(0,200):"",published:typeof data.published_at==="string"?data.published_at.slice(0,10):""}};}
  if(!Array.isArray(data)||data.length>20)throw new InputError("发行列表格式异常");
  const next=response.headers.get("Link")?.includes('rel="next"')?page+1:null;
  if(release){
@@ -97,4 +98,10 @@ export async function releaseCatalog(env:Env,id:number,release:number,page:numbe
  }
  const releases=data.filter(x=>x?.draft===false&&Number.isSafeInteger(x.id)&&x.id>0&&typeof x.tag_name==="string").map(x=>({id:x.id,tag:x.tag_name.slice(0,200),name:typeof x.name==="string"?x.name.slice(0,200):"",published:typeof x.published_at==="string"?x.published_at.slice(0,10):""}));
  return {source,releases,next};
+}
+
+export async function archiveProjects(db:Database,offset:number){
+ if(!Number.isSafeInteger(offset)||offset<0||offset>100000)throw new InputError("Invalid offset");
+ const rows=await all<{resource_id:number;source:string;target:string}>(db,"SELECT j.resource_id,j.source,j.target FROM mirror_jobs j JOIN resources r ON r.id=j.resource_id AND r.mode='mirror' AND r.status='registered' AND r.upstream_url='https://github.com/'||j.source WHERE j.publish=1 AND j.state='completed' AND j.conclusion='success' AND j.rowid=(SELECT MAX(k.rowid) FROM mirror_jobs k WHERE k.resource_id=j.resource_id AND k.source=j.source AND k.target=j.target AND k.publish=1 AND k.state='completed' AND k.conclusion='success') ORDER BY j.resource_id DESC LIMIT 13 OFFSET ?",offset);
+ return {projects:rows.slice(0,12),nextOffset:rows.length>12?offset+12:null};
 }
