@@ -7,22 +7,23 @@ function load(file, names) {
   const text=fs.readFileSync(path.join(__dirname,"..","src",file),"utf8");
   return new Function(text.replaceAll("export const ","const ")+"\nreturn {"+names.join(",")+"};")();
 }
-test("five navigation destinations, unique HTML IDs and valid frontend JavaScript",()=>{
+test("four navigation destinations, unique HTML IDs and valid frontend JavaScript",()=>{
   const {HTML,JS}=load("ui.ts",["HTML","JS"]);
   const ids=[...HTML.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
   const refs=[...JS.matchAll(/\$\("([^"]+)"\)/g)].map(m=>m[1]);
   const pages=[...HTML.matchAll(/data-page="([^"]+)"/g)].map(m=>m[1]);
   assert.equal(new Set(ids).size,ids.length);
-  assert.deepEqual(pages,["home","resources","mirrors","jobs","settings"]);
+  assert.deepEqual(pages,["home","resources","manage","settings"]);
   for(const page of pages)assert.ok(ids.includes("page-"+page));
   for(const ref of refs)assert.ok(ids.includes(ref),"Missing element: "+ref);
   assert.doesNotThrow(()=>new vm.Script(JS));
 });
 test("install manifest, icon and service worker bypass private API",()=>{
-  const {MANIFEST,ICON_PNG,SW}=load("pwa.ts",["MANIFEST","ICON_PNG","SW"]);
+  const {MANIFEST,ICON_PNG,SW,ICON}=load("pwa.ts",["MANIFEST","ICON_PNG","SW","ICON"]);
   const m=JSON.parse(MANIFEST);
   assert.equal(m.display,"standalone");
   assert.equal(m.scope,"/");
+  assert.ok(m.icons.some(x=>x.src==="/icon-192.png?v=2"));assert.ok(ICON.includes(">GitHub</text>"));
   const png=Buffer.from(ICON_PNG,"base64");
   assert.equal(png.readUInt32BE(16),192);
   assert.equal(png.readUInt32BE(20),192);
