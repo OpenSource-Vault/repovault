@@ -1,8 +1,7 @@
 const assert=require("node:assert/strict");
 const {test}=require("node:test");
 const fs=require("node:fs"),path=require("node:path");
-const src=fs.readFileSync(path.join(__dirname,"../src/ui.ts"),"utf8");
-const {HTML,JS,CSS}=new Function(src.replaceAll("export const ","const ")+"\nreturn {HTML,JS,CSS};")();
+const {HTML,JS,CSS}=require("./ui-fixture.cjs");
 test("dashboard shortcuts and all four SVG navigation icons",()=>{
  const nav=HTML.split('<nav id="bottom-nav"')[1].split("</nav>")[0];
  assert.equal((nav.match(/<svg /g)||[]).length,4);

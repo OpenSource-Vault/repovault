@@ -19,6 +19,8 @@ jobs:
       - name: Install browser test dependency
         run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
       - name: Check mobile, dark and desktop navigation
-        run: node tests/browser-ui.mjs
+        run: |
+          node tests/browser-ui.mjs
+          UI_ENGINE=webkit node tests/browser-ui.mjs
