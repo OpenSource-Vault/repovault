@@ -62,3 +62,7 @@
 - [ ] I2 远端私有仓库写入及回读校验。
 
 - 生产 D1 原九表查询复现 compound SELECT 限制；分组 SQL 实际读取15行成功。网站端预览/下载仍需实机确认。
+
+
+## I2 独立索引手动同步（候选）
+资源库 → 独立索引备份 → 检查仓库连接 → 生成预览 → 确认备份至 GitHub。新增专用 Worker Secret GITHUB_INDEX_TOKEN：fine-grained PAT，组织 OpenSource-Vault，仅 opensource-index，Contents 读写、Metadata 读取；不复用其他管理令牌。固定仓库 ID/私有身份/main 分支校验；服务器重新读取 D1 并核验15分钟内预览摘要，按 snapshots/<内容SHA256>.json 排他创建，不提供更新 SHA，上传后回读原始校验及内容摘要。同内容已存在时复用；不确定结果仅核对，不自动重发。连接成功仅证明读取及身份，不证明写权限。尚未配置专用令牌或真实写入生产数据；历史列表/比较网页与自动调度后续实现。

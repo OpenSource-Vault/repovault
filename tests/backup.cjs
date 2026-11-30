@@ -109,3 +109,41 @@ test("backup query avoids D1 compound SELECT limit while retaining one statement
  }return db.prepare(sql);}};
  const data=await indexSnapshot(wrapped);assert.equal(calls,1);assert.equal(Object.keys(data.counts).length,9);
 });
+
+test("Index sync creates once, verifies bytes, and reuses existing content",async t=>{
+ const {db}=fixture(t);await register(db,{url:"https://github.com/example/a",mode:"star",notes:"中文"});
+ const {syncIndex,indexConnection}=require(path.join(out,"index-sync.js"));
+ const env={DB:db,GITHUB_INDEX_TOKEN:"sample-index-token-1234567890123"},snapshot=await indexSnapshot(db);
+ const input={confirm:"OpenSource-Vault/opensource-index",createdAt:snapshot.backup.payload.createdAt,sha256:snapshot.backup.sha256,contentSha256:snapshot.contentSha256};
+ const base="https://api.github.com/repos/OpenSource-Vault/opensource-index",file="snapshots/"+input.contentSha256+".json",sha="a".repeat(40);let writes=0,stored=null;
+ const old=global.fetch;t.after(()=>global.fetch=old);
+ global.fetch=async(url,opt)=>{
+  assert.equal(opt.redirect,"manual");assert.equal(opt.headers.Authorization,"Bearer "+env.GITHUB_INDEX_TOKEN);
+  if(url===base)return Response.json({id:1476913773,full_name:"OpenSource-Vault/opensource-index",private:true,visibility:"private",fork:false,archived:false,disabled:false,default_branch:"main"});
+  if(url===base+"/contents/README.md?ref=main")return Response.json({});
+  if(url===base+"/contents/"+file+"?ref=main")return stored?Response.json(stored):new Response(null,{status:404});
+  if(url===base+"/contents/"+file&&opt.method==="PUT"){writes++;const body=JSON.parse(opt.body);assert.equal(body.branch,"main");assert.equal(body.sha,undefined);assert.deepEqual(JSON.parse(Buffer.from(body.content,"base64").toString()),snapshot.backup);stored={type:"file",path:file,encoding:"base64",content:body.content,size:Buffer.from(body.content,"base64").length,sha};return Response.json({commit:{sha}},{status:201});}
+  throw Error("Unexpected URL "+url);
+ };
+ assert.equal((await indexConnection(env)).state,"ready");
+ assert.equal((await syncIndex(env,input)).state,"saved");assert.equal((await syncIndex(env,input)).state,"unchanged");assert.equal(writes,1);
+});
+test("Index sync rejects missing token, changed preview, public target",async t=>{
+ const {db,raw}=fixture(t);const {syncIndex}=require(path.join(out,"index-sync.js"));
+ await register(db,{url:"https://github.com/example/a",mode:"star"});
+ const s=await indexSnapshot(db),input={confirm:"OpenSource-Vault/opensource-index",createdAt:s.backup.payload.createdAt,sha256:s.backup.sha256,contentSha256:s.contentSha256};
+ await assert.rejects(syncIndex({DB:db},input),/GITHUB_INDEX_TOKEN/);
+ const env={DB:db,GITHUB_INDEX_TOKEN:"sample-index-token-1234567890123"};
+ const old=global.fetch;t.after(()=>global.fetch=old);let calls=0;
+ global.fetch=async()=>{calls++;return Response.json({id:1476913773,full_name:"OpenSource-Vault/opensource-index",private:false,visibility:"public",fork:false,archived:false,disabled:false,default_branch:"main"});};
+ await assert.rejects(syncIndex(env,input),/禁止上传/);assert.equal(calls,1);
+ raw.exec("UPDATE resources SET notes='changed'");
+ await assert.rejects(syncIndex(env,input),/数据已变化/);assert.equal(calls,1);
+});
+test("Index sync APIs reject unauthorized and cross-origin writes",async t=>{
+ const {db}=fixture(t),secret="sample-very-long-access-key-1234567890",env={DB:db,REPOVAULT_ACCESS_KEY:secret};
+ const base="https://example.test";
+ assert.equal((await worker.fetch(new Request(base+"/api/index-connection"),env)).status,401);
+ const res=await worker.fetch(new Request(base+"/api/index-connection",{headers:{Authorization:"Bearer "+secret}}),env);assert.equal((await res.json()).state,"missing");
+ const post=await worker.fetch(new Request(base+"/api/index-sync",{method:"POST",headers:{Authorization:"Bearer "+secret,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),env);assert.equal(post.status,403);
+});

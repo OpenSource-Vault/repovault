@@ -1,3 +1,4 @@
+import { indexConnection, syncIndex } from "./index-sync";
 import { exportBackup, indexSnapshot, previewRestore, restoreBackup, auditEvent, auditRoute, listAudit } from "./backup";
 import { listOrganizationRepositories, GitHubReadError } from "./github";
 import { bulkRegister, cachedMetadata, fetchMetadata, searchResources, operationStatus, operate } from "./management";
@@ -12,7 +13,7 @@ import { inspectTarget, prepareTarget, TargetError } from "./targets";
 import { monitorStatus, configureMonitor, checkNow, scheduledMonitor } from "./monitor";
 import { listArchives, submitArchive, refreshArchive, releaseCatalog, archiveProjects } from "./archives";
 
-interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string; MONITOR_SCHEDULER_ENABLED?: string; GITHUB_STAR_TOKEN?: string }
+interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string; MONITOR_SCHEDULER_ENABLED?: string; GITHUB_STAR_TOKEN?: string; GITHUB_INDEX_TOKEN?: string }
 
 const headers = {
   "Cache-Control": "no-store",
@@ -32,6 +33,14 @@ const worker = {
     if(path.startsWith("/api/")&&request.method!=="GET"){
       const origin=request.headers.get("Origin");
       if((origin!==null&&!sameOrigin(request))||(!request.headers.has("Authorization")&&!sameOrigin(request)))return json({error:"Forbidden origin"},403);
+    }
+    if(path==="/api/index-sync"||path==="/api/index-connection"){
+      const read=path==="/api/index-connection";
+      if(request.method!==(read?"GET":"POST"))return json({error:"Method not allowed"},405);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
+      if(!env.DB)return json({error:"Database not configured"},503);
+      try{return json(read?await indexConnection(env):await syncIndex(env,await readInput(request,4096)));}
+      catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"独立索引请求异常，未确认远端结果，请重新核对"},502);}
     }
     if(path==="/api/index-snapshot"||path==="/api/backup"||path==="/api/backup/preview"||path==="/api/backup/restore"||path==="/api/audit"){
       const read=path==="/api/index-snapshot"||path==="/api/backup"||path==="/api/audit";

@@ -56,3 +56,7 @@ opensource-index/
 
 ## I1 当前进展
 Index 已提供业务快照 v1 契约与 Node 离线工具；RepoVault 提供只读 /api/index-snapshot 和独立索引备份预览、下载。同一 JSON 可用原恢复预检；内容指纹忽略生成时间，包含所有九张业务表。I2 固定私有目标、远程提交与回读尚待实现。
+
+
+## I2 独立索引手动同步（候选）
+资源库 → 独立索引备份 → 检查仓库连接 → 生成预览 → 确认备份至 GitHub。新增专用 Worker Secret GITHUB_INDEX_TOKEN：fine-grained PAT，组织 OpenSource-Vault，仅 opensource-index，Contents 读写、Metadata 读取；不复用其他管理令牌。固定仓库 ID/私有身份/main 分支校验；服务器重新读取 D1 并核验15分钟内预览摘要，按 snapshots/<内容SHA256>.json 排他创建，不提供更新 SHA，上传后回读原始校验及内容摘要。同内容已存在时复用；不确定结果仅核对，不自动重发。连接成功仅证明读取及身份，不证明写权限。尚未配置专用令牌或真实写入生产数据；历史列表/比较网页与自动调度后续实现。
