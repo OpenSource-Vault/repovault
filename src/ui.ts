@@ -152,10 +152,12 @@ async function loadArchives(){
   const data=await jobRequest("/api/archives");
   if(session!==sessionEpoch||seq!==archiveEpoch||!key)return;
   archiveJobs=data.jobs;renderJobMenu();
+  const pending=archiveJobs.find(j=>j.run_id&&["submitted","unknown","dispatching"].includes(j.state));
+  if(pending&&!archiveBusy){try{const updated=await jobRequest("/api/archives/"+pending.id+"/refresh",{});if(session!==sessionEpoch||seq!==archiveEpoch||!key)return;archiveJobs=archiveJobs.map(j=>j.id===updated.id?{...j,...updated}:j);if(jobView==="archive"||jobView==="menu")renderJobMenu();}catch(e){if(session===sessionEpoch&&seq===archiveEpoch)$("archive-notice").textContent="自动核对未完成："+e.message;}}
  }catch(e){if(session===sessionEpoch&&seq===archiveEpoch)$("archive-notice").textContent=e.message;}
 }
 function renderArchiveJob(j,card){
-   card.append(el("strong",j.source),el("p",(j.publish?"持久归档":"仅下载验证")+" · "+j.state+(j.conclusion?" / "+j.conclusion:""),"muted"),el("p",j.archive_url?"已确认发布及清单存在":j.state==="completed"?"尚未确认持久归档（可能没有 Release 或查询失败）":"需核对运行结果","muted"));
+   card.append(el("strong",j.source),el("p",(j.publish?"持久归档":"仅下载验证")+" · "+j.state+(j.conclusion?" / "+j.conclusion:""),"muted"),el("p",j.archive_url?"已确认发布及清单存在":j.state==="completed"?(j.conclusion==="success"?"尚未确认持久归档（可能没有 Release 或查询失败）":"归档执行失败 · 查看 GitHub Actions 日志"):"需核对运行结果","muted"));
    const log=el("a","查看 GitHub Actions");log.href=j.run_id?"https://github.com/OpenSource-Vault/vault-sync/actions/runs/"+j.run_id:"https://github.com/OpenSource-Vault/vault-sync/actions/workflows/release-archive.yml";log.target="_blank";log.rel="noopener noreferrer";card.append(log);
    if(j.archive_url){const a=el("a","打开备份文件");a.href=j.archive_url;a.target="_blank";a.rel="noopener noreferrer";card.append(a);}
    if(["submitted","unknown","dispatching"].includes(j.state)||(j.publish&&j.state==="completed"&&j.conclusion==="success"&&!j.archive_url)){const b=el("button","核对归档");b.onclick=()=>refreshRelease(j.id);card.append(b);}
@@ -166,6 +168,7 @@ async function submitRelease(j,releaseId,assetId,label){
  const session=sessionEpoch;
  if(!confirm("确认有权备份 "+label+"？最多512 MiB，消耗 Actions 额度。目标："+j.target))return;
  const confirmation=j.target;
+ showPage("jobs");openJobs("archive");
  archiveBusy=true;
  try{const result=await jobRequest("/api/archives",{resourceId:j.resource_id,publish:true,confirm:confirmation,releaseId,assetId});if(session!==sessionEpoch)return;openJobs("archive");await loadArchives();if(session===sessionEpoch)$("archive-notice").textContent="归档任务："+result.state+"；核对后才确认发布。";}
  catch(e){if(session===sessionEpoch)$("archive-notice").textContent=e.message;}
