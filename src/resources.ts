@@ -34,7 +34,7 @@ export async function listResources(db: Database, offset: number) {
   if (!result.success) throw new Error("Database read failed");
   return { resources: result.results.slice(0, 100), nextOffset: result.results.length > 100 ? offset + 100 : null };
 }
-export async function readInput(request: Request): Promise<unknown> {
+export async function readInput(request: Request, maxBytes=16384): Promise<unknown> {
   if (request.headers.get("Content-Type")?.split(";")[0].trim() !== "application/json" || !request.body) throw new InputError("JSON required");
   const reader = request.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -44,7 +44,7 @@ export async function readInput(request: Request): Promise<unknown> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 16384) { await reader.cancel(); throw new InputError("Request too large"); }
+      if (size > maxBytes) { await reader.cancel(); throw new InputError("Request too large"); }
       body += decoder.decode(value, { stream: true });
     }
     return JSON.parse(body + decoder.decode());

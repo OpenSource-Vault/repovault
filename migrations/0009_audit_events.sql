@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS audit_events (
+ id INTEGER PRIMARY KEY,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ kind TEXT NOT NULL,
+ resource_id INTEGER NOT NULL DEFAULT 0,
+ detail TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audit_recent ON audit_events(created_at);

@@ -1,3 +1,4 @@
+import { exportBackup, previewRestore, restoreBackup, auditEvent, auditRoute, listAudit } from "./backup";
 import { listOrganizationRepositories, GitHubReadError } from "./github";
 import { bulkRegister, cachedMetadata, fetchMetadata, searchResources, operationStatus, operate } from "./management";
 import { authorized, createSession, readSession, revokeSession, clearCookie, sameOrigin } from "./auth";
@@ -24,13 +25,28 @@ function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers });
 }
 
-export default {
+const worker = {
   async scheduled(_event:unknown,env:Env):Promise<void>{if(env.MONITOR_SCHEDULER_ENABLED==="true")await scheduledMonitor(env);},
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     if(path.startsWith("/api/")&&request.method!=="GET"){
       const origin=request.headers.get("Origin");
       if((origin!==null&&!sameOrigin(request))||(!request.headers.has("Authorization")&&!sameOrigin(request)))return json({error:"Forbidden origin"},403);
+    }
+    if(path==="/api/backup"||path==="/api/backup/preview"||path==="/api/backup/restore"||path==="/api/audit"){
+      const read=path==="/api/backup"||path==="/api/audit";
+      if(request.method!==(read?"GET":"POST"))return json({error:"Method not allowed"},405);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
+      if(!env.DB)return json({error:"Database not configured"},503);
+      try{
+        if(path==="/api/audit")return json(await listAudit(env.DB,Number(new URL(request.url).searchParams.get("before")||0)));
+        if(path==="/api/backup"){
+          const backup=await exportBackup(env.DB);
+          return new Response(JSON.stringify(backup),{headers:{...headers,"Content-Type":"application/json; charset=utf-8","Content-Disposition":'attachment; filename="repovault-backup-'+backup.payload.createdAt.slice(0,10)+'.json"'}});
+        }
+        const input=await readInput(request,1048576+4096);
+        return json(path.endsWith("/preview")?await previewRestore(env.DB,input):await restoreBackup(env.DB,input));
+      }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"备份或恢复请求异常，请检查文件与数据库"},502);}
     }
     if(path==="/api/session"){
       if(!["GET","POST","DELETE"].includes(request.method))return json({error:"Method not allowed"},405);
@@ -182,7 +198,7 @@ export default {
       }
     }
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-    if (path === "/health") return json({ service: "repovault", version: "0.11.0-dev" });
+    if (path === "/health") return json({ service: "repovault", version: "0.12.0-dev" });
     if (path === "/icon-192.png") return new Response(Uint8Array.from(atob(ICON_PNG), c=>c.charCodeAt(0)), {headers:{...headers,"Content-Type":"image/png"}});
     const assets: Record<string, [string, string]> = { "/": [HTML, "text/html"], "/style.css": [CSS, "text/css"], "/app.js": [JS, "text/javascript"], "/manifest.webmanifest": [MANIFEST, "application/manifest+json"], "/icon.svg": [ICON, "image/svg+xml"], "/sw.js": [SW, "text/javascript"] };
     if (Object.hasOwn(assets, path)) {
@@ -199,4 +215,17 @@ export default {
       return json({ error: "GitHub request failed", code: e instanceof GitHubReadError ? e.code : "network_or_response_error", upstreamStatus: e instanceof GitHubReadError ? e.upstreamStatus : null }, 502);
     }
   }
+};
+
+export default {
+ scheduled:worker.scheduled,
+ async fetch(request:Request,env:Env){
+  const response=await worker.fetch(request,env);
+  const route=auditRoute(new URL(request.url).pathname,request.method);
+  // Best effort request audit; never misreport a successful remote operation if logging fails.
+  if(route&&response.ok&&env.DB){
+   try{await auditEvent(env.DB,route.kind,route.id,"HTTP "+response.status+" / 已处理请求（非远程结果证明）");}catch{ /* Keep business response unchanged. */ }
+  }
+  return response;
+ }
 };
