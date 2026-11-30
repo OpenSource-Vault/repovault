@@ -386,3 +386,58 @@ test("automation endpoint requires auth and rejects cross-origin mutation",async
  assert.equal((await worker.fetch(new Request(url,{method:"POST",headers:{Authorization:"Bearer "+env.REPOVAULT_ACCESS_KEY,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),env)).status,403);
  assert.equal((await worker.fetch(new Request(url,{headers:{Authorization:"Bearer "+env.REPOVAULT_ACCESS_KEY}}),env)).status,200);
 });
+
+test("opt-in scheduler detects real refs; unchanged does not dispatch; disabled is inert",async t=>{
+ const {db,raw}=fixture(t),{automationAction,scheduledAutomation}=require(path.join(out,"automation.js"));
+ const env={DB:db,GITHUB_ACTIONS_TOKEN:"actions-token-123456789012345",GITHUB_MIRROR_ADMIN_TOKEN:"admin-token-123456789012345",GITHUB_READ_TOKEN:"read-token-123456789012345"};
+ const body={url:"https://github.com/example/a",strategy:"code"};const p=await automationAction(env,{...body,action:"preview"});const q=await automationAction(env,{...body,action:"enqueue",confirm:p.target,accept:true});
+ const old=global.fetch;t.after(()=>global.fetch=old);let calls=0,change=false;
+ global.fetch=async(url,opt={})=>{calls++;const path=new URL(url).pathname;
+  if(path.endsWith("/actions/permissions"))return Response.json({enabled:false});
+  if(path==="/repos/OpenSource-Vault/"+p.target)return Response.json({id:123,full_name:"OpenSource-Vault/"+p.target,private:true,fork:false,archived:false,disabled:false,description:"RepoVault source: example/a"});
+  if(path.endsWith("/git/matching-refs/heads"))return Response.json([{ref:"refs/heads/main",object:{sha:(change&&path.startsWith("/repos/example/")?"b":"a").repeat(40)}}]);
+  if(path.endsWith("/git/matching-refs/tags"))return Response.json([]);
+  throw Error("Unexpected "+path);
+ };
+ assert.equal((await scheduledAutomation(env)).state,"disabled");assert.equal(calls,0);
+ env.AUTOMATION_SCHEDULER_ENABLED="true";
+ assert.equal((await scheduledAutomation(env)).state,"idle");assert.equal(calls,0);
+ await automationAction(env,{action:"policy",id:q.id,confirm:p.target,background:true,interval:21600,indexSync:false,bark:false});
+ raw.prepare("UPDATE automation_queue SET state='completed',phase='done' WHERE id=?").run(q.id);
+ raw.prepare("UPDATE automation_policies SET next_check=0").run();
+ assert.equal((await scheduledAutomation(env)).state,"current");
+ raw.prepare("UPDATE automation_policies SET next_check=0").run();change=true;
+ assert.equal((await scheduledAutomation(env)).state,"queued");
+ assert.equal(raw.prepare("SELECT phase,state FROM automation_queue").get().phase,"mirror");
+ assert.equal(raw.prepare("SELECT count(*) n FROM automation_attempts").get().n,0);
+});
+test("release fingerprints detect metadata changes and refuse incomplete scope",async t=>{
+ const {releaseFingerprint}=require(path.join(out,"automation-support.js"));const old=global.fetch;t.after(()=>global.fetch=old);
+ let version="2026-11-30",overflow=false;
+ global.fetch=async()=>Response.json([{id:9,tag_name:"v1",draft:false,prerelease:false,updated_at:version,assets:[{id:1,name:"test.zip",size:10,updated_at:version,digest:"sha256:"+"a".repeat(64)}]}],{headers:overflow?{Link:'<https://api.github.com/next>; rel="next"'}:{}});
+ const a=await releaseFingerprint({},"example/a","full");version="2026-12-01";assert.notEqual(await releaseFingerprint({},"example/a","full"),a);
+ overflow=true;await assert.rejects(releaseFingerprint({},"example/a","full"),/Duplicate|超过/);
+});
+test("notification outbox verifies Index and sends generic Bark only once",async t=>{
+ const {db,raw}=fixture(t),{automationAction}=require(path.join(out,"automation.js")),{terminalEvent,processEvent}=require(path.join(out,"automation-support.js"));
+ const env={DB:db,GITHUB_ACTIONS_TOKEN:"actions-token-123456789012345",GITHUB_MIRROR_ADMIN_TOKEN:"admin-token-123456789012345",GITHUB_READ_TOKEN:"read-token-123456789012345",GITHUB_INDEX_TOKEN:"index-token-123456789012345",BARK_DEVICE_KEY:"fake-device-key-12345678"};
+ const body={url:"https://github.com/example/private-name",strategy:"code"};const p=await automationAction(env,{...body,action:"preview"});let q=await automationAction(env,{...body,action:"enqueue",confirm:p.target,accept:true});
+ await automationAction(env,{action:"policy",id:q.id,confirm:p.target,background:true,interval:0,indexSync:true,bark:true});
+ raw.prepare("UPDATE automation_queue SET state='completed',phase='done'").run();q=raw.prepare("SELECT * FROM automation_queue").get();
+ await terminalEvent(db,q);await terminalEvent(db,q);assert.equal(raw.prepare("SELECT count(*) n FROM automation_events").get().n,1);
+ const old=global.fetch;t.after(()=>global.fetch=old);let saved=null,puts=0,barks=0;
+ const root="https://api.github.com/repos/OpenSource-Vault/opensource-index";
+ global.fetch=async(url,opt={})=>{
+  if(url==="https://api.day.app/push"){barks++;assert.equal(opt.redirect,"manual");const x=JSON.parse(opt.body);assert.equal(x.device_key,env.BARK_DEVICE_KEY);assert.ok(!x.body.includes("private-name"));throw Error("uncertain delivery");}
+  if(url===root)return Response.json({id:1476913773,full_name:"OpenSource-Vault/opensource-index",private:true,visibility:"private",fork:false,archived:false,disabled:false,default_branch:"main"});
+  if(url.startsWith(root+"/contents/snapshots/")){
+   if(opt.method==="PUT"){puts++;const x=JSON.parse(opt.body);const path=url.slice((root+"/contents/").length);saved={type:"file",path,encoding:"base64",content:x.content,size:Buffer.from(x.content,"base64").length,sha:"a".repeat(40)};return Response.json({commit:{sha:"a".repeat(40)}},{status:201});}
+   return saved?Response.json(saved):new Response(null,{status:404});
+  }throw Error("Unexpected "+url);
+ };
+ assert.equal((await processEvent(env,true)).state,"done");assert.equal(puts,1);
+ assert.equal((await processEvent(env,true)).state,"review");assert.equal(barks,1);
+ assert.equal((await processEvent(env,true)).state,"idle");assert.equal(barks,1);
+ assert.equal(raw.prepare("SELECT bark_state FROM automation_events").get().bark_state,"review");
+ const backup=await exportBackup(db);assert.ok(!JSON.stringify(backup).includes(env.BARK_DEVICE_KEY));assert.equal(backup.payload.tables.automation_events,undefined);
+});

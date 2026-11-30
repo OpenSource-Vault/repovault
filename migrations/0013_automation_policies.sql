@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS automation_policies (
 );
 CREATE TABLE IF NOT EXISTS automation_events (
  id TEXT PRIMARY KEY, queue_id TEXT NOT NULL REFERENCES automation_queue(id), state TEXT NOT NULL, detail TEXT NOT NULL,
- created_at INTEGER NOT NULL, read_at INTEGER NOT NULL DEFAULT 0,
+ created_at INTEGER NOT NULL, read_at INTEGER NOT NULL DEFAULT 0, attempt_at INTEGER NOT NULL DEFAULT 0,
  index_state TEXT NOT NULL CHECK(index_state IN ('off','pending','sending','done','review')),
  bark_state TEXT NOT NULL CHECK(bark_state IN ('off','pending','sending','done','review'))
 );

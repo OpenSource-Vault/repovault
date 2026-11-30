@@ -16,7 +16,7 @@ const server=createServer((req,res)=>{
  if(url.pathname==="/api/session")return response({duration_days:7,expires_at:1900000000});
  if(url.pathname==="/api/repositories")return response({repositories:[]});
  if(url.pathname==="/api/resources")return response({resources:[row],nextOffset:null});
- if(url.pathname==="/api/automation")return response({items:[],dispatches:0,limit:10,configured:true,scheduled:false});
+ if(url.pathname==="/api/automation")return response({items:[],dispatches:0,limit:10,configured:true,scheduled:false,policies:[],events:[],indexConfigured:false,barkConfigured:false});
  if(url.pathname==="/api/library")return response(state);
  if(url.pathname==="/api/library/search"||url.pathname==="/api/resources/search")return response({resources:[row],nextOffset:null});
  if(url.pathname==="/api/jobs")return response({jobs:[]});
@@ -59,7 +59,7 @@ try{
   await page.getByRole("button",{name:"‹ 返回资源库",exact:true}).click();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"horizontal overflow "+width);
   await page.locator('button[data-page="manage"]').click();await page.getByRole("heading",{name:"备份与管理",exact:true}).waitFor();
-  await page.getByRole("button",{name:/自动化备份/}).click();await page.getByRole("heading",{name:"新建首次备份",exact:true}).waitFor();await page.getByText("尚无自动化任务。").waitFor();
+  await page.getByRole("button",{name:/自动化备份/}).click();await page.getByRole("heading",{name:"新建首次备份",exact:true}).waitFor();await page.getByText("尚无自动化任务。").waitFor();await page.getByRole("heading",{name:"站内通知",exact:true}).waitFor();
   await page.locator('button[data-page="settings"]').click();await page.locator("#settings-data-shortcut").waitFor();
   await page.locator("#help-open").click();await page.locator("#help-search").waitFor();
   assert.deepEqual(errors,[]);await context.close();

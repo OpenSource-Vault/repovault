@@ -14,11 +14,11 @@ async function openAutomation(){
  for(let i=0;i<=2;i++){const o=el("option",String(i)+" 次");o.value=String(i);retries.append(o);}retries.value="2";
  let busy=false,running=false,selected="";
  const safe=async(fn)=>{if(busy||!active())return;busy=true;try{await fn();}catch(e){if(active())notice.textContent=e.message;}finally{busy=false;}};
- form.append(el("h3","新建首次备份"),el("p","现阶段从网页推进持久队列；关闭网页后已发出的 Actions 继续运行，但后续阶段需重新打开继续。尚无定时调度。仅发行版策略需现有镜像依赖，暂未开放。","muted"),el("label","仓库地址"),url,el("label","备份策略"),strategy,el("label","归档失败重试次数"),retries);
+ form.append(el("h3","新建首次备份"),el("p","首次备份可由网页推进。开启后台调度需全局 Cron 及单项目授权；关闭网页后已提交的 Actions 不会取消。","muted"),el("label","仓库地址"),url,el("label","备份策略"),strategy,el("label","归档失败重试次数"),retries);
  async function render(){
   const data=await jobRequest("/api/automation");if(!active())return;
   notice.textContent=data.configured?"连接已配置（实际权限以执行核验为准）":"需要现有 Actions、镜像管理与只读令牌";
-  status.textContent="滚动24小时自动提交 "+data.dispatches+"/"+data.limit+" · 定时调度关闭";
+  status.textContent="滚动24小时自动提交 "+data.dispatches+"/"+data.limit+" · 后台调度"+(data.scheduled?"已启用":"未启用");
   list.replaceChildren(el("h3","持久任务队列"));
   for(const q of data.items){
    const card=el("article",undefined,"repo"),phase={validate:"克隆验证",target:"准备私有仓库",mirror:"正式镜像",catalog:"确认发行范围",archive:"发行归档",done:"本次流程结束"}[q.phase]||q.phase;
@@ -29,9 +29,29 @@ async function openAutomation(){
    if(["ready","waiting","retry"].includes(q.state)&&!q.lock_id)card.append(btn("继续自动流程",()=>{selected=q.id;running=true;pump();},"primary"),btn("暂停",()=>safe(async()=>{running=false;await jobRequest("/api/automation",{action:"pause",id:q.id});await render();})));
    if(q.state==="paused")card.append(btn("恢复队列",()=>safe(async()=>{await jobRequest("/api/automation",{action:"resume",id:q.id});await render();})));
    if(q.state==="blocked"||q.lock_id)card.append(btn("仅核对未确认操作",()=>safe(async()=>{if(await askAction("核对任务","只核对原目标或工作流，不重复派发。")&&active()){await jobRequest("/api/automation",{action:"reconcile",id:q.id,confirm:q.target});await render();}})));
+   const policy=(data.policies||[]).find(p=>p.queue_id===q.id);
+   const details=el("details"),summary=el("summary","自动化设置"),panel=el("div",undefined,"panel library-controls");
+   const check=(label,checked)=>{const l=el("label"),v=el("input");v.type="checkbox";v.checked=checked;l.append(v,el("span",label));panel.append(l);return v;};
+   const bg=check("允许后台推进",Boolean(policy?.background));
+   const every=el("select");every.setAttribute("aria-label","增量检查频率");
+   for(const [v,n] of [[0,"仅首次备份"],[21600,"每6小时"],[43200,"每12小时"],[86400,"每天"],[604800,"每周"]]){const o=el("option",n);o.value=String(v);every.append(o);}
+   every.value=String(policy?.interval_sec||0);if(q.strategy==="once")every.disabled=true;
+   panel.append(el("label","增量检查频率"),every);
+   const ix=check("成功后自动保存私有 Index 快照",Boolean(policy?.index_sync)),bark=check("Bark 通知（仅通用状态）",Boolean(policy?.bark));
+   if(!data.indexConfigured)panel.append(el("p","Index 令牌尚未配置","muted"));
+   if(!data.barkConfigured)panel.append(el("p","Bark Secret 尚未配置","muted"));
+   if(policy?.check_note)panel.append(el("p",policy.check_note,"muted"));
+   panel.append(btn("保存自动化设置",()=>safe(async()=>{
+    if(!await askAction("确认自动化授权","按已选策略允许后台执行、周期检查和通知。全局调度关闭时不会后台推进。")||!active())return;
+    await jobRequest("/api/automation",{action:"policy",id:q.id,confirm:q.target,background:bg.checked,interval:Number(every.value),indexSync:ix.checked,bark:bark.checked});await render();
+   }),"primary"));
+   details.append(summary,panel);card.append(details);
    list.append(card);
   }
   if(!data.items.length)list.append(el("p","尚无自动化任务。","muted"));
+  list.append(el("h3","站内通知"),btn("推进已授权的通知与 Index 同步",()=>safe(async()=>{await jobRequest("/api/automation",{action:"processEvent"});await render();})));
+  for(const e of data.events||[]){const c=el("article",undefined,"repo");c.append(el("strong",e.state==="completed"?"备份流程结束":"任务需要核对"),el("p",e.detail),el("p","Index："+e.index_state+" · Bark："+e.bark_state,"muted"));if(!e.read_at)c.append(btn("标记已读",()=>safe(async()=>{await jobRequest("/api/automation",{action:"readEvent",eventId:e.id});await render();})));list.append(c);}
+  if(!(data.events||[]).length)list.append(el("p","暂无通知","muted"));
  }
  let pumping=false;
  async function pump(){

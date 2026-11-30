@@ -6,7 +6,7 @@ import {inspectTarget} from "./targets";
 import {refs,compareRefs} from "./monitor";
 export type AutoEnv={DB?:Database;GITHUB_ACTIONS_TOKEN?:string;GITHUB_MIRROR_ADMIN_TOKEN?:string;GITHUB_READ_TOKEN?:string;GITHUB_INDEX_TOKEN?:string;AUTOMATION_SCHEDULER_ENABLED?:string;BARK_DEVICE_KEY?:string};
 export type Policy={queue_id:string;resource_id:number;background:number;interval_sec:number;index_sync:number;bark:number;next_check:number;release_digest:string;pending_digest:string;check_note:string;updated_at:number};
-export type Event={id:string;queue_id:string;state:string;detail:string;created_at:number;read_at:number;index_state:string;bark_state:string};
+export type Event={id:string;queue_id:string;state:string;detail:string;created_at:number;read_at:number;index_state:string;bark_state:string;attempt_at:number};
 type QueueRef={id:string;resource_id:number;source:string;target:string;strategy:string;phase:string;state:string;updated_at:number;job_id:string;detail:string};
 export const now=()=>Math.floor(Date.now()/1000);
 export async function all<T>(db:Database,sql:string,...args:(string|number)[]){const r=await db.prepare(sql).bind(...args).all<T>();if(!r.success)throw Error("Automation read failed");return r.results;}
@@ -90,11 +90,13 @@ export async function markRead(db:Database,key:unknown){
 }
 export async function processEvent(env:AutoEnv,background=false){
  const db=env.DB!;
+ // An interrupted notification claim is not retried. Unblock unrelated events after 10 minutes.
+ await write(db,"UPDATE automation_events SET index_state=CASE WHEN index_state='sending' THEN 'review' ELSE index_state END,bark_state=CASE WHEN bark_state='sending' THEN 'review' ELSE bark_state END WHERE (index_state='sending' OR bark_state='sending') AND attempt_at<=?",now()-600);
  const event=(await all<Event>(db,"SELECT e.* FROM automation_events e JOIN automation_policies p ON p.queue_id=e.queue_id WHERE ((e.index_state='pending' AND p.index_sync=1) OR (e.bark_state='pending' AND p.bark=1))"+(background?" AND p.background=1":"")+" ORDER BY e.created_at,e.id LIMIT 1"))[0];
  if(!event)return {state:"idle"};
  const p=await policy(db,event.queue_id);if(!p)return {state:"idle"};
  const kind=event.index_state==="pending"&&p.index_sync?"index":"bark",col=kind+"_state";
- if(!await write(db,"UPDATE automation_events SET "+col+"='sending' WHERE id=? AND "+col+"='pending' AND NOT EXISTS(SELECT 1 FROM automation_events WHERE index_state='sending' OR bark_state='sending')",event.id))return {state:"busy"};
+ if(!await write(db,"UPDATE automation_events SET "+col+"='sending',attempt_at=? WHERE id=? AND "+col+"='pending' AND EXISTS(SELECT 1 FROM automation_policies p WHERE p.queue_id=automation_events.queue_id AND p."+ (kind==="index"?"index_sync":"bark")+"=1"+(background?" AND p.background=1":"")+") AND NOT EXISTS(SELECT 1 FROM automation_events WHERE index_state='sending' OR bark_state='sending')",now(),event.id))return {state:"idle"};
  let state="review";
  try{
   if(kind==="index"){
