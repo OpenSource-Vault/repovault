@@ -23,8 +23,12 @@ export async function checksum(value:unknown){
 }
 export async function exportBackup(db:Database){
  const entries=Object.entries(TABLES) as [Table,readonly string[]][];
- // One SQL statement gives one consistent snapshot; only named business columns are exported.
- const sql=entries.map(([table,cols])=>"SELECT '"+table+"' AS name,json_object("+cols.map(c=>"'"+c+"',"+c).join(",")+") AS row_json FROM "+table).join(" UNION ALL ")+" LIMIT "+(LIMIT+1);
+ // D1 restricts compound SELECT terms. Keep each group and the outer compound below that limit.
+ // A single SQL statement still gives a consistent snapshot.
+ const parts=entries.map(([table,cols])=>"SELECT '"+table+"' AS name,json_object("+cols.map(c=>"'"+c+"',"+c).join(",")+") AS row_json FROM "+table);
+ const groups:string[]=[];
+ for(let i=0;i<parts.length;i+=3)groups.push("SELECT name,row_json FROM ("+parts.slice(i,i+3).join(" UNION ALL ")+")");
+ const sql=groups.join(" UNION ALL ")+" LIMIT "+(LIMIT+1);
  const rows=await all<{name:Table;row_json:string}>(db,sql);
  if(rows.length>LIMIT)throw new InputError("备份超过2000行上限；没有生成不完整文件，请使用离线迁移方案");
  const tables=Object.fromEntries(entries.map(([name])=>[name,[]])) as unknown as Tables;
