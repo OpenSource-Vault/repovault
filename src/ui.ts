@@ -5,7 +5,7 @@ export const HTML = `<!doctype html>
 <section id="login" class="panel"><h2>访问私有资源库</h2><label for="key">管理访问密钥</label><input id="key" type="password" autocomplete="off" placeholder="输入独立访问密钥"><button id="connect" class="primary">连接资源库</button><p class="muted">密钥仅用于本次页面会话，不是 GitHub Token。</p></section>
 <p id="notice" role="status" aria-live="polite"></p>
 <section id="dashboard" hidden><section id="page-home" class="page"><div class="stats"><div class="panel"><span>全部仓库</span><strong id="total">0</strong></div><div class="panel"><span>Fork</span><strong id="forks">0</strong></div><div class="panel"><span>镜像命名</span><strong id="mirrors">0</strong></div><div class="panel"><span>已归档</span><strong id="archived">0</strong></div></div>
-<div class="toolbar"><h2>仓库列表</h2><button id="refresh">刷新</button></div><div class="filters"><input id="search" type="search" placeholder="搜索名称、描述、语言或标签" aria-label="搜索仓库"><select id="filter" aria-label="筛选类型"><option value="all">全部类型</option><option value="fork">Fork</option><option value="mirror">镜像命名</option><option value="other">其他仓库</option><option value="archived">已归档</option></select></div><p class="muted" id="count"></p><div id="list"></div></section><section id="page-resources" class="registry page" hidden><div class="toolbar"><h2>我的资源登记</h2><button id="registry-refresh">刷新</button></div><div class="panel registration"><label for="source">GitHub 仓库链接</label><input id="source" type="url" placeholder="https://github.com/OWNER/REPO"><label for="mode">管理方式</label><select id="mode"><option value="star">收藏记录</option><option value="fork">Fork 计划</option><option value="mirror">独立镜像计划</option><option value="snapshot">历史快照计划</option></select><label for="category">分类</label><input id="category" maxlength="60" placeholder="例如 iOS、AI、工具"><label for="tags">标签（逗号分隔）</label><input id="tags" maxlength="300"><label for="notes">备注</label><textarea id="notes" maxlength="2000" rows="3"></textarea><label for="resource-status">管理状态</label><select id="resource-status"><option value="registered">正常登记</option><option value="paused">暂停管理</option></select><button class="primary" id="register">保存登记</button><button id="cancel-edit" hidden>取消编辑</button><p class="muted">仅登记计划，不创建 GitHub 仓库、不触发备份，也不执行 GitHub Star。</p></div><p id="registry-notice" role="status"></p><div class="filters"><button id="export-json">JSON 导出</button><button id="export-csv">CSV 导出</button><button id="export-md">Markdown 导出</button></div><div id="registry-list"></div><button id="registry-more" hidden>加载更多</button></section><section id="page-mirrors" class="registry page" hidden><div class="toolbar"><h2>独立镜像</h2><button id="mirrors-refresh">刷新</button></div><p class="muted">这里展示已加载资源中的镜像登记；可以验证克隆，但登记不代表备份成功。</p><div id="mirrors-list"></div><button id="mirrors-more" hidden>加载更多资源</button></section><section id="page-jobs" class="registry page" hidden><div class="toolbar"><h2>镜像任务中心</h2><button id="jobs-refresh">读取任务</button></div><p class="muted">先验证克隆；正式发布需已创建并绑定的私有目标。任务接受不代表成功备份。</p><p id="jobs-notice" role="status"></p><div id="jobs-list"></div></section><section id="page-settings" class="registry page" hidden><h2>设置与连接</h2><div class="panel"><p>服务连接诊断（不显示密钥）</p><div id="configuration"></div><button id="config-refresh">检查连接</button></div><div class="panel install"><h2>添加到主屏幕</h2><p>iPhone：Safari 分享菜单 → 添加到主屏幕。安装后仍需访问密钥，资源及密钥不离线缓存。</p><p class="muted">Android 或桌面浏览器可使用浏览器提供的安装入口（如支持）。</p></div><div class="panel install"><h2>相关项目</h2><p><a href="https://github.com/OpenSource-Vault/repovault" target="_blank" rel="noopener noreferrer">RepoVault</a></p><p><a href="https://github.com/OpenSource-Vault/vault-sync" target="_blank" rel="noopener noreferrer">Vault Sync</a></p><p><a href="https://github.com/OpenSource-Vault/opensource-index" target="_blank" rel="noopener noreferrer">OpenSource Index</a></p></div></section><nav id="bottom-nav" aria-label="主导航"><button data-page="home" aria-current="page"><span aria-hidden="true">⌂</span>首页</button><button data-page="resources"><span aria-hidden="true">▤</span>资源库</button><button data-page="mirrors"><span aria-hidden="true">◇</span>镜像</button><button data-page="jobs"><span aria-hidden="true">◷</span>任务</button><button data-page="settings"><span aria-hidden="true">⚙</span>设置</button></nav></section>
+<div class="toolbar"><h2>仓库列表</h2><button id="refresh">刷新</button></div><div class="filters"><input id="search" type="search" placeholder="搜索名称、描述、语言或标签" aria-label="搜索仓库"><select id="filter" aria-label="筛选类型"><option value="all">全部类型</option><option value="fork">Fork</option><option value="mirror">镜像命名</option><option value="other">其他仓库</option><option value="archived">已归档</option></select></div><p class="muted" id="count"></p><div id="list"></div></section><section id="page-resources" class="registry page" hidden><div class="toolbar"><h2>我的资源登记</h2><button id="registry-refresh">刷新</button></div><div class="panel registration"><label for="source">GitHub 仓库链接</label><input id="source" type="url" placeholder="https://github.com/OWNER/REPO"><label for="mode">管理方式</label><select id="mode"><option value="star">收藏记录</option><option value="fork">Fork 计划</option><option value="mirror">独立镜像计划</option><option value="snapshot">历史快照计划</option></select><label for="category">分类</label><input id="category" maxlength="60" placeholder="例如 iOS、AI、工具"><label for="tags">标签（逗号分隔）</label><input id="tags" maxlength="300"><label for="notes">备注</label><textarea id="notes" maxlength="2000" rows="3"></textarea><label for="resource-status">管理状态</label><select id="resource-status"><option value="registered">正常登记</option><option value="paused">暂停管理</option></select><button class="primary" id="register">保存登记</button><button id="cancel-edit" hidden>取消编辑</button><p class="muted">仅登记计划，不创建 GitHub 仓库、不触发备份，也不执行 GitHub Star。</p></div><p id="registry-notice" role="status"></p><div class="filters"><button id="export-json">JSON 导出</button><button id="export-csv">CSV 导出</button><button id="export-md">Markdown 导出</button></div><div id="registry-list"></div><button id="registry-more" hidden>加载更多</button></section><section id="page-mirrors" class="registry page" hidden><div class="toolbar"><h2>独立镜像</h2><button id="mirrors-refresh">刷新</button></div><p class="muted">这里展示已加载资源中的镜像登记；可以验证克隆，但登记不代表备份成功。</p><div id="mirrors-list"></div><button id="mirrors-more" hidden>加载更多资源</button></section><section id="page-jobs" class="registry page" hidden><div class="toolbar"><h2>镜像任务中心</h2><button id="jobs-refresh">读取任务</button></div><p class="muted">先验证克隆；正式发布需已创建并绑定的私有目标。任务接受不代表成功备份。</p><p id="jobs-notice" role="status"></p><div id="jobs-list"></div><div class="toolbar"><h2>发行附件归档</h2><button id="archive-refresh">读取归档</button></div><p class="muted">每次最多512 MiB、99个附件；验证不等于持久备份。独立历史快照不覆盖旧文件。</p><p id="archive-notice" role="status"></p><div id="archive-list"></div></section><section id="page-settings" class="registry page" hidden><h2>设置与连接</h2><div class="panel"><p>服务连接诊断（不显示密钥）</p><div id="configuration"></div><button id="config-refresh">检查连接</button></div><div class="panel install"><h2>添加到主屏幕</h2><p>iPhone：Safari 分享菜单 → 添加到主屏幕。安装后仍需访问密钥，资源及密钥不离线缓存。</p><p class="muted">Android 或桌面浏览器可使用浏览器提供的安装入口（如支持）。</p></div><div class="panel install"><h2>相关项目</h2><p><a href="https://github.com/OpenSource-Vault/repovault" target="_blank" rel="noopener noreferrer">RepoVault</a></p><p><a href="https://github.com/OpenSource-Vault/vault-sync" target="_blank" rel="noopener noreferrer">Vault Sync</a></p><p><a href="https://github.com/OpenSource-Vault/opensource-index" target="_blank" rel="noopener noreferrer">OpenSource Index</a></p></div></section><nav id="bottom-nav" aria-label="主导航"><button data-page="home" aria-current="page"><span aria-hidden="true">⌂</span>首页</button><button data-page="resources"><span aria-hidden="true">▤</span>资源库</button><button data-page="mirrors"><span aria-hidden="true">◇</span>镜像</button><button data-page="jobs"><span aria-hidden="true">◷</span>任务</button><button data-page="settings"><span aria-hidden="true">⚙</span>设置</button></nav></section>
 </main><footer>RepoVault · 资源登记开发预览 · 镜像命名不代表已验证备份</footer></body></html>`;
 
 export const CSS = `
@@ -126,7 +126,8 @@ async function exportRegistry(format){
 }
 for(const format of ["json","csv","md"])$("export-"+format).onclick=()=>exportRegistry(format);
 let jobsEpoch=0, jobBusy=false;
-function resetJobs(){jobsEpoch++;jobBusy=false;$("jobs-list").replaceChildren();$("jobs-notice").textContent="";}
+let archiveEpoch=0,archiveBusy=false;
+function resetJobs(){jobsEpoch++;archiveEpoch++;archiveBusy=false;$("archive-list").replaceChildren();$("archive-notice").textContent="";jobBusy=false;$("jobs-list").replaceChildren();$("jobs-notice").textContent="";}
 async function jobRequest(path,body){
   const opts={headers:{Authorization:"Bearer "+key},cache:"no-store"};
   if(body!==undefined){opts.method="POST";opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body);}
@@ -140,17 +141,54 @@ async function loadJobs(){
     const data=await jobRequest("/api/jobs");
     if(session!==sessionEpoch||seq!==jobsEpoch||!key)return;
     $("jobs-list").replaceChildren();
+    const seenBackups=new Set();
     for(const j of data.jobs){
       const card=el("article",undefined,"repo");
       card.append(el("strong",j.source),el("p","目标："+j.target,"muted"),el("p",(j.publish?"正式推送":"仅验证")+" · "+({dispatching:"提交中",submitted:"已受理",unknown:"待核实",rejected:"请求被拒绝",completed:"已结束"}[j.state]||j.state)+(j.conclusion?" / "+j.conclusion:""),"muted"),el("p","任务 ID："+j.id,"muted"));
       if(!j.run_id){const a=el("a","查看 GitHub 工作流记录");a.href="https://github.com/OpenSource-Vault/vault-sync/actions/workflows/manual-mirror.yml";a.target="_blank";a.rel="noopener noreferrer";card.append(a);}if(j.run_id){const a=el("a","查看 GitHub Actions");a.href="https://github.com/OpenSource-Vault/vault-sync/actions/runs/"+j.run_id;a.target="_blank";a.rel="noopener noreferrer";card.append(a);}
       if(["submitted","unknown","dispatching"].includes(j.state)){const b=el("button","核对运行状态");b.onclick=()=>refreshMirror(j.id);card.append(b);}
       if(!j.publish&&j.state==="completed"&&j.conclusion==="success"){const prepare=el("button","检查 / 准备目标");prepare.onclick=()=>prepareMirrorTarget(j);card.append(prepare);const b=el("button","正式推送");b.onclick=()=>submitMirror(j.resource_id,true,j.target);card.append(b);}
+      if(j.publish&&j.state==="completed"&&j.conclusion==="success"&&!seenBackups.has(j.resource_id)){seenBackups.add(j.resource_id);const a=el("button","备份 Release 附件");a.onclick=()=>submitRelease(j);card.append(a);const link=el("a","历史发行归档");link.href="https://github.com/OpenSource-Vault/"+j.target+"/releases";link.target="_blank";link.rel="noopener noreferrer";card.append(link);}
       $("jobs-list").append(card);
     }
-    $("jobs-notice").textContent=data.jobs.length?"":"暂无镜像任务";
+    $("jobs-notice").textContent=data.jobs.length?"":"暂无镜像任务";loadArchives();
   }catch(e){if(session===sessionEpoch&&seq===jobsEpoch)$("jobs-notice").textContent=e.message;}
 }
+async function loadArchives(){
+ const session=sessionEpoch,seq=++archiveEpoch;
+ try{
+  const data=await jobRequest("/api/archives");
+  if(session!==sessionEpoch||seq!==archiveEpoch||!key)return;
+  $("archive-list").replaceChildren();
+  for(const j of data.jobs){
+   const card=el("article",undefined,"repo");
+   card.append(el("strong",j.source),el("p",(j.publish?"持久归档":"仅下载验证")+" · "+j.state+(j.conclusion?" / "+j.conclusion:""),"muted"),el("p",j.archive_url?"已确认发布及清单存在":j.state==="completed"?"尚未确认持久归档（可能没有 Release 或查询失败）":"需核对运行结果","muted"));
+   const log=el("a","查看 GitHub Actions");log.href=j.run_id?"https://github.com/OpenSource-Vault/vault-sync/actions/runs/"+j.run_id:"https://github.com/OpenSource-Vault/vault-sync/actions/workflows/release-archive.yml";log.target="_blank";log.rel="noopener noreferrer";card.append(log);
+   if(j.archive_url){const a=el("a","打开备份文件");a.href=j.archive_url;a.target="_blank";a.rel="noopener noreferrer";card.append(a);}
+   if(["submitted","unknown","dispatching"].includes(j.state)||(j.publish&&j.state==="completed"&&j.conclusion==="success"&&!j.archive_url)){const b=el("button","核对归档");b.onclick=()=>refreshRelease(j.id);card.append(b);}
+   $("archive-list").append(card);
+  }
+  $("archive-notice").textContent=data.jobs.length?"":"暂无发行归档任务";
+ }catch(e){if(session===sessionEpoch&&seq===archiveEpoch)$("archive-notice").textContent=e.message;}
+}
+async function submitRelease(j){
+ if(!key||archiveBusy)return;
+ const session=sessionEpoch;
+ const confirmation=prompt("确认有权备份公开发行附件；最多512 MiB，消耗 Actions 额度，保留独立 Release 历史。输入完整目标："+j.target)||"";
+ if(confirmation!==j.target)return;
+ archiveBusy=true;
+ try{const result=await jobRequest("/api/archives",{resourceId:j.resource_id,publish:true,confirm:confirmation});if(session!==sessionEpoch)return;await loadArchives();if(session===sessionEpoch)$("archive-notice").textContent="归档任务："+result.state+"；核对后才确认发布。";}
+ catch(e){if(session===sessionEpoch)$("archive-notice").textContent=e.message;}
+ finally{if(session===sessionEpoch)archiveBusy=false;}
+}
+async function refreshRelease(id){
+ if(!key||archiveBusy)return;
+ const session=sessionEpoch;archiveBusy=true;
+ try{await jobRequest("/api/archives/"+id+"/refresh",{});if(session===sessionEpoch)await loadArchives();}
+ catch(e){if(session===sessionEpoch)$("archive-notice").textContent=e.message;}
+ finally{if(session===sessionEpoch)archiveBusy=false;}
+}
+$("archive-refresh").onclick=loadArchives;
 async function prepareMirrorTarget(job){
   if(!key||jobBusy)return;
   const session=sessionEpoch;jobBusy=true;

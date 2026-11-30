@@ -7,6 +7,7 @@ import { listJobs, submitJob, refreshJob, JobLookupError } from "./jobs";
 import { diagnose } from "./diagnostics";
 import { inspectTarget, prepareTarget, TargetError } from "./targets";
 import { monitorStatus, configureMonitor, checkNow, scheduledMonitor } from "./monitor";
+import { listArchives, submitArchive, refreshArchive } from "./archives";
 
 interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string; MONITOR_SCHEDULER_ENABLED?: string }
 
@@ -48,6 +49,18 @@ export default {
       if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);
       if (!(await authorized(request, env.REPOVAULT_ACCESS_KEY))) return json({error:"Unauthorized"},401);
       return json({database:Boolean(env.DB),githubRead:Boolean(env.GITHUB_READ_TOKEN),githubActions:Boolean(env.GITHUB_ACTIONS_TOKEN)});
+    }
+    const archiveId=/^\/api\/archives\/([0-9a-f-]{36})\/refresh$/.exec(path);
+    if(path==="/api/archives"||archiveId){
+      if(archiveId?request.method!=="POST":!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY)))return json({error:"Unauthorized"},401);
+      if(!env.DB)return json({error:"Database not configured"},503);
+      try{
+        if(request.method==="GET")return json({jobs:await listArchives(env.DB)});
+        if(request.headers.get("Origin")&&request.headers.get("Origin")!==new URL(request.url).origin)return json({error:"Forbidden origin"},403);
+        if(archiveId)return json(await refreshArchive(env,archiveId[1]));
+        return json(await submitArchive(env,await readInput(request)),202);
+      }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"归档请求异常，核对实际工作流记录后再操作"},502);}
     }
     const monitorId=/^\/api\/monitor\/([1-9][0-9]*)(\/check)?$/.exec(path);
     if(monitorId){
@@ -132,7 +145,7 @@ export default {
       }
     }
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-    if (path === "/health") return json({ service: "repovault", version: "0.8.0-dev" });
+    if (path === "/health") return json({ service: "repovault", version: "0.9.0-dev" });
     if (path === "/icon-192.png") return new Response(Uint8Array.from(atob(ICON_PNG), c=>c.charCodeAt(0)), {headers:{...headers,"Content-Type":"image/png"}});
     const assets: Record<string, [string, string]> = { "/": [HTML, "text/html"], "/style.css": [CSS, "text/css"], "/app.js": [JS, "text/javascript"], "/manifest.webmanifest": [MANIFEST, "application/manifest+json"], "/icon.svg": [ICON, "image/svg+xml"], "/sw.js": [SW, "text/javascript"] };
     if (Object.hasOwn(assets, path)) {

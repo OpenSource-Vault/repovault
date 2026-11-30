@@ -12,7 +12,7 @@
 
 </div>
 
-> **当前版本：0.8.0-dev** — 已部署的受 Access 保护开发预览；资源登记不等于实际备份完成。
+> **当前版本：0.9.0-dev** — 已部署的受 Access 保护开发预览；资源登记不等于实际备份完成。
 
 ## 项目简介
 
@@ -134,3 +134,7 @@ repovault/
 首次正式镜像 xanerix/guoapp 已成功推送（run 46352731014）。新增引用对比、手动检查、逐项目可选自动检查与同步；默认全部关闭。需要现有读取令牌增加 Contents read。详见 [监控配置](docs/MONITOR.md)。
 
 账户级免费 Cron Trigger 已满，自动调度未启用；监控页保留手动检查和立即同步。未升级套餐或修改其他 Worker。
+
+## 发行附件归档
+
+已成功正式 Git 备份的项目可在任务中心提交独立 Release 归档任务，查阅实际运行及确认发布后的链接；使用现有令牌，无需 R2。每次上限 512 MiB、99附件。Git LFS 本地清点与校验已编写，远端 LFS 传输未启用。真实附件上传和恢复尚待验收。详见 [Vault Sync 归档说明](https://github.com/OpenSource-Vault/vault-sync/blob/main/docs/REMOTE-ARCHIVE.md)。
