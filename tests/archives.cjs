@@ -1,0 +1,65 @@
+const assert=require("node:assert/strict");
+const {test}=require("node:test");
+const {DatabaseSync}=require("node:sqlite");
+const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
+const {execFileSync}=require("node:child_process");
+const out=fs.mkdtempSync(path.join(os.tmpdir(),"repovault-archive-"));
+execFileSync(process.execPath,[require.resolve("typescript/bin/tsc"),"--project","tsconfig.json","--noEmit","false","--module","commonjs","--moduleResolution","node","--outDir",out],{cwd:path.resolve(__dirname,"..")});
+const {submitArchive,refreshArchive,listArchives}=require(path.join(out,"archives.js"));
+const {targetFor}=require(path.join(out,"jobs.js"));
+const {register}=require(path.join(out,"resources.js"));
+process.on("exit",()=>fs.rmSync(out,{recursive:true,force:true}));
+async function fixture(t,backed=true){
+ const raw=new DatabaseSync(":memory:");t.after(()=>raw.close());
+ for(const name of ["0002_resources.sql","0003_mirror_jobs.sql","0005_archive_jobs.sql"])raw.exec(fs.readFileSync(path.join(__dirname,"../migrations",name),"utf8"));
+ const db={prepare(q){return {bind(...v){return {async run(){return {success:true,meta:{changes:Number(raw.prepare(q).run(...v).changes)}}},async all(){return {success:true,results:raw.prepare(q).all(...v)}}}}}}};
+ await register(db,{url:"https://github.com/example/project",mode:"mirror"});
+ const target=await targetFor("example/project");
+ if(backed)raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,conclusion) VALUES ('backup',1,'example/project',?,1,'completed','success')").run(target);
+ const original=global.fetch;t.after(()=>{global.fetch=original});
+ const env={DB:db,GITHUB_READ_TOKEN:"github_pat_mock_read_123456789",GITHUB_ACTIONS_TOKEN:"github_pat_mock_actions_123456789",GITHUB_MIRROR_ADMIN_TOKEN:"github_pat_mock_admin_123456789"};
+ return {db,raw,env,target};
+}
+function mock(target,opts={}){
+ let calls=0,id="";
+ global.fetch=async(url,request)=>{
+   if(request.method==="POST"){
+     calls++;const data=JSON.parse(request.body);assert.equal(data.inputs.target,target);assert.equal(data.inputs.source,"example/project");id=data.inputs.request_id;
+     if(opts.unknown)throw Error("uncertain");
+     return Response.json({workflow_run_id:321});
+   }
+   if(url.includes("/workflows/"))return Response.json({workflow_runs:[{id:321,display_title:"RepoVault archive "+id}]});
+   if(url.endsWith("/runs/321"))return Response.json({id:321,display_title:opts.mismatch?"wrong":"RepoVault archive "+id,status:"completed",conclusion:"success",run_attempt:1});
+   if(url.endsWith("/actions/permissions"))return Response.json({enabled:!!opts.enabled});
+   if(url.includes("/releases/tags/"))return opts.release?Response.json({tag_name:"repovault-archive-321-1",draft:false,assets:[{name:"manifest.json",digest:"sha256:"+"a".repeat(64),state:"uploaded"}]}):new Response(null,{status:404});
+   return Response.json({id:123,full_name:"OpenSource-Vault/"+target,private:true,fork:false,archived:false,disabled:false,description:"RepoVault source: example/project"});
+ };
+ return ()=>calls;
+}
+test("archive needs successful Git backup",async t=>{
+ const {env,target}=await fixture(t,false);const count=mock(target);
+ await assert.rejects(submitArchive(env,{resourceId:1,publish:true,confirm:target}),/正式 Git 镜像/);assert.equal(count(),0);
+});
+test("archive requires target confirmation and disabled Actions",async t=>{
+ const {env,target}=await fixture(t);let count=mock(target);
+ await assert.rejects(submitArchive(env,{resourceId:1,publish:true,confirm:"wrong"}),/确认/);assert.equal(count(),0);
+ count=mock(target,{enabled:true});
+ await assert.rejects(submitArchive(env,{resourceId:1,publish:true,confirm:target}),/未就绪/);assert.equal(count(),0);
+});
+test("archive success must be independently confirmed in private release",async t=>{
+ const {db,env,target}=await fixture(t);const count=mock(target,{release:true});
+ const j=await submitArchive(env,{resourceId:1,publish:true,confirm:target});
+ assert.equal(j.state,"submitted");await assert.rejects(submitArchive(env,{resourceId:1,publish:true,confirm:target}),/活动归档/);assert.equal(count(),1);
+ const done=await refreshArchive(env,j.id);assert.equal(done.state,"completed");assert.match(done.archive_url,/releases\/tag\/repovault-archive-321-1$/);assert.equal((await listArchives(db))[0].archive_url,done.archive_url);
+});
+test("successful run without release does not claim saved files",async t=>{
+ const {env,target}=await fixture(t);mock(target);
+ const j=await submitArchive(env,{resourceId:1,publish:true,confirm:target});const done=await refreshArchive(env,j.id);
+ assert.equal(done.conclusion,"success");assert.equal(done.archive_url,null);
+});
+test("unknown archive dispatch remains protected; exact correlation reconciles",async t=>{
+ const {env,target}=await fixture(t);const count=mock(target,{unknown:true});
+ const j=await submitArchive(env,{resourceId:1,publish:false});assert.equal(j.state,"unknown");
+ await assert.rejects(submitArchive(env,{resourceId:1,publish:false}),/活动归档/);assert.equal(count(),1);
+ assert.equal((await refreshArchive(env,j.id)).state,"completed");
+});
