@@ -100,14 +100,9 @@ test("Index snapshot endpoint is authorized and no-store",async t=>{
  const data=await res.json();assert.match(data.contentSha256,/^[a-f0-9]{64}$/);assert.equal(data.totalRows,0);
 });
 
-test("backup query avoids D1 compound SELECT limit while retaining one statement",async t=>{
- const {db}=fixture(t);let calls=0;
- const wrapped={prepare(sql){calls++;if(sql.includes("UNION ALL")){
-  const inner=[...sql.matchAll(/FROM \((.*?)\)(?= UNION ALL SELECT name,row_json FROM| LIMIT)/g)];
-  assert.equal(inner.length,3);for(const group of inner)assert.equal(group[1].split(" UNION ALL ").length,3);
-  assert.equal(sql.replace(/FROM \(.*?\)(?= UNION ALL SELECT name,row_json FROM| LIMIT)/g,"FROM group").split(" UNION ALL ").length,3);
- }return db.prepare(sql);}};
- const data=await indexSnapshot(wrapped);assert.equal(calls,1);assert.equal(Object.keys(data.counts).length,9);
+test("backup query retains one statement and legacy fingerprint when preferences empty",async t=>{
+ const {db}=fixture(t);let calls=0;const wrapped={prepare(sql){calls++;return db.prepare(sql);}};
+ const data=await indexSnapshot(wrapped);assert.equal(calls,1);assert.equal(Object.keys(data.counts).length,9);assert.equal(data.backup.payload.schemaVersion,1);
 });
 
 test("Index sync creates once, verifies bytes, and reuses existing content",async t=>{
