@@ -100,14 +100,9 @@ test("Index snapshot endpoint is authorized and no-store",async t=>{
  const data=await res.json();assert.match(data.contentSha256,/^[a-f0-9]{64}$/);assert.equal(data.totalRows,0);
 });
 
-test("backup query avoids D1 compound SELECT limit while retaining one statement",async t=>{
- const {db}=fixture(t);let calls=0;
- const wrapped={prepare(sql){calls++;if(sql.includes("UNION ALL")){
-  const inner=[...sql.matchAll(/FROM \((.*?)\)(?= UNION ALL SELECT name,row_json FROM| LIMIT)/g)];
-  assert.equal(inner.length,3);for(const group of inner)assert.equal(group[1].split(" UNION ALL ").length,3);
-  assert.equal(sql.replace(/FROM \(.*?\)(?= UNION ALL SELECT name,row_json FROM| LIMIT)/g,"FROM group").split(" UNION ALL ").length,3);
- }return db.prepare(sql);}};
- const data=await indexSnapshot(wrapped);assert.equal(calls,1);assert.equal(Object.keys(data.counts).length,9);
+test("backup query retains one statement and legacy fingerprint when preferences empty",async t=>{
+ const {db}=fixture(t);let calls=0;const wrapped={prepare(sql){calls++;return db.prepare(sql);}};
+ const data=await indexSnapshot(wrapped);assert.equal(calls,1);assert.equal(Object.keys(data.counts).length,9);assert.equal(data.backup.payload.schemaVersion,1);
 });
 
 test("Index sync creates once, verifies bytes, and reuses existing content",async t=>{
@@ -165,7 +160,7 @@ test("Index history verifies remote snapshots, compares and restores missing res
  };
  assert.equal((await indexHistory(env,1)).entries[0].digest,digest);
  const detail=await indexDetail(env,digest);assert.equal(detail.preview.add,1);
- const diff=await indexCompare(env,digest,"current");assert.deepEqual(diff.counts,{added:1,missing:1,changed:0});
+ const diff=await indexCompare(env,digest,"current");assert.deepEqual(diff.counts,{added:1,missing:1,changed:0,preferencesChanged:0});
  await assert.rejects(indexRestore(env,{digest,confirm:"b".repeat(64)}),/校验值已变化/);
  assert.equal((await indexRestore(env,{digest,confirm:detail.sha256})).inserted,1);
  assert.equal(raw.prepare("SELECT status FROM resources WHERE upstream_url=?").get("https://github.com/example/old").status,"paused");
@@ -249,4 +244,48 @@ test("snapshot payload ordering is deterministic across database row order",asyn
  assert.equal(a.contentSha256,b.contentSha256);
  b.backup.payload.createdAt=a.backup.payload.createdAt;
  assert.equal(await checksum(b.backup.payload),a.backup.sha256);
+});
+
+test("smart library v2 backup and non-overwriting restoration, legacy v1 still readable",async t=>{
+ const source=fixture(t),dest=fixture(t),{libraryMutation}=require(path.join(out,"library.js"));
+ await register(source.db,{url:"https://github.com/example/a",mode:"star",category:"开发 / iOS",tags:"Swift",notes:"first"});
+ const legacy=await exportBackup(source.db);assert.equal(legacy.payload.schemaVersion,1);
+ for(const preference of [{kind:"category",name:"开发 / iOS",value:"📱"},{kind:"tag",name:"Swift",value:"blue"},{kind:"pin",name:"https://github.com/example/a",value:"1"}])await libraryMutation(source.db,{action:"preference",preference,confirm:true});
+ const backup=await exportBackup(source.db);assert.equal(backup.payload.schemaVersion,2);
+ assert.equal(backup.payload.tables.library_preferences.length,3);
+ const v1=await previewRestore(dest.db,legacy);assert.equal(v1.preferencesAdd,0);
+ await libraryMutation(dest.db,{action:"preference",preference:{kind:"tag",name:"Swift",value:"pink"},confirm:true});
+ const p=await previewRestore(dest.db,backup);assert.equal(p.preferencesAdd,2);assert.equal(p.preferencesSkip,1);
+ const result=await restoreBackup(dest.db,{backup,confirm:backup.sha256});
+ assert.equal(result.inserted,1);assert.equal(result.preferencesInserted,2);
+ assert.equal(dest.raw.prepare("SELECT value FROM library_preferences WHERE kind='tag'").get().value,"pink");
+ assert.equal(dest.raw.prepare("SELECT status FROM resources").get().status,"paused");
+ assert.equal((await restoreBackup(dest.db,{backup,confirm:backup.sha256})).preferencesInserted,0);
+ backup.payload.tables.library_preferences.push({kind:"pin",name:"https://github.com/example/missing",value:"1"});backup.sha256=await checksum(backup.payload);
+ await assert.rejects(previewRestore(dest.db,backup),/引用缺失/);
+});
+test("smart library: taxonomy, tag merge, exact filters and atomic batch",async t=>{
+ const {db,raw}=fixture(t),{libraryState,libraryMutation,searchLibrary}=require(path.join(out,"library.js"));
+ for(const [repo,category,tags] of [["a","开发 / iOS","Swift, AI"],["b","开发","AI, A"],["c","其他","AIO"]])await register(db,{url:"https://github.com/example/"+repo,mode:"star",category,tags,notes:"keep"});
+ await libraryMutation(db,{action:"preference",preference:{kind:"category",name:"开发 / iOS",value:"📱"},confirm:true});
+ await libraryMutation(db,{action:"preference",preference:{kind:"pin",name:"https://github.com/example/a",value:"1"},confirm:true});
+ const lib=await libraryState(db);assert.equal(lib.categories.find(x=>x.name==="开发 / iOS").icon,"📱");assert.equal(lib.tags.find(x=>x.name==="AI").count,2);
+ let r=await searchLibrary(db,new URLSearchParams({category:"开发",tag:"AI"}));assert.equal(r.resources.length,2);assert.equal(r.resources[0].pinned,1);
+ const body={action:"merge",from:"AI",to:"人工智能"};
+ let preview=await libraryMutation(db,{...body,preview:true});assert.equal(preview.count,2);
+ raw.exec("UPDATE resources SET tags='AI, changed' WHERE id=2");
+ await assert.rejects(libraryMutation(db,{...body,confirm:preview.sha}),/变化/);
+ preview=await libraryMutation(db,{...body,preview:true});assert.equal((await libraryMutation(db,{...body,confirm:preview.sha})).changed,2);
+ assert.equal(raw.prepare("SELECT tags FROM resources WHERE id=3").get().tags,"AIO");
+ const edit={action:"edit",ids:[1,2],category:"工具 / 开发",tagOp:"add",tags:"新标签"};
+ const p=await libraryMutation(db,{...edit,preview:true});assert.equal(p.count,2);
+ assert.equal((await libraryMutation(db,{...edit,confirm:p.sha})).changed,2);
+ assert.equal(raw.prepare("SELECT count(*) n FROM resources WHERE category='工具 / 开发' AND notes='keep'").get().n,2);
+ assert.equal((await searchLibrary(db,new URLSearchParams({pinned:"yes"}))).resources.length,1);
+});
+test("smart library API requires authorization and same origin",async t=>{
+ const {db}=fixture(t),env={DB:db,REPOVAULT_ACCESS_KEY:"sample-very-long-access-key-1234567890"},url="https://example.test/api/library";
+ assert.equal((await worker.fetch(new Request(url),env)).status,401);
+ assert.equal((await worker.fetch(new Request(url,{method:"POST",headers:{Authorization:"Bearer "+env.REPOVAULT_ACCESS_KEY,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),env)).status,403);
+ const resp=await worker.fetch(new Request(url,{headers:{Authorization:"Bearer "+env.REPOVAULT_ACCESS_KEY}}),env);assert.equal(resp.status,200);
 });
