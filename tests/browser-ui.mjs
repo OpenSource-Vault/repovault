@@ -44,10 +44,12 @@ try{
   await page.getByRole("button",{name:"管理分类",exact:true}).click();await page.getByRole("heading",{name:"管理分类",exact:true}).waitFor();
   await page.getByRole("button",{name:"编辑",exact:true}).click();await page.getByRole("heading",{name:"编辑分类",exact:true}).waitFor();
   assert.equal(await page.locator(".icon-picker button").count(),3);
+  await page.getByRole("button",{name:"删除分类并迁移资源",exact:true}).click();await page.getByRole("heading",{name:"删除分类",exact:true}).waitFor();
   await page.getByRole("button",{name:"‹ 返回资源库",exact:true}).click();
   await page.getByRole("button",{name:"管理标签",exact:true}).click();await page.getByRole("heading",{name:"管理标签",exact:true}).waitFor();
   await page.getByRole("button",{name:"‹ 返回资源库",exact:true}).click();
   await page.getByRole("button",{name:"选择",exact:true}).click();await page.locator(".library-row input[type=checkbox]").check();
+  await page.getByRole("button",{name:"更多操作",exact:true}).click();await page.getByRole("button",{name:"全部置顶",exact:true}).waitFor();await page.getByRole("button",{name:"导出 CSV",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回资源库",exact:true}).click();
   await page.getByRole("button",{name:"批量编辑",exact:true}).click();await page.getByRole("heading",{name:"批量编辑",exact:true}).waitFor();
   await page.getByRole("button",{name:"‹ 返回资源库",exact:true}).click();
   await page.getByRole("button",{name:"取消选择",exact:true}).click();await page.locator(".library-item").waitFor();
