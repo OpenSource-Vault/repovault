@@ -222,8 +222,7 @@ test("release watcher retains changed reminder until explicit acknowledgement",a
 });
 
 test("project coverage requires exact digest and size; incomplete scan cannot claim absence",()=>{
- const ui=fs.readFileSync(path.join(__dirname,"../src/ui.ts"),"utf8");
- const js=new Function(ui.replaceAll("export const ","const ")+"\nreturn JS;")();
+ const {JS:js}=require("./ui-fixture.cjs");
  const code=js.slice(js.indexOf("function summarizeCoverage("),js.indexOf("function coverageActive("));
  const summarize=new Function(code+"\nreturn summarizeCoverage;")();
  const sha="a".repeat(64),v=[{id:1,assetsComplete:true,assets:[{id:2,size:10,digest:sha},{id:3,size:10,digest:"b".repeat(64)},{id:4,size:10,digest:null}]},{id:2,assetsComplete:true,assets:[]}];

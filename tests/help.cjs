@@ -1,8 +1,7 @@
 const assert=require("node:assert/strict");
 const {test}=require("node:test");
 const fs=require("node:fs"),path=require("node:path");
-const src=fs.readFileSync(path.join(__dirname,"../src/ui.ts"),"utf8");
-const {HTML,JS}=new Function(src.replaceAll("export const ","const ")+"\nreturn {HTML,JS};")();
+const {HTML,JS}=require("./ui-fixture.cjs");
 test("help navigation has unique mounted elements",()=>{
  for(const id of ["help-open","help-panel","help-title","help-search","help-content","help-notice","bulk-help"]){assert.equal(HTML.split('id="'+id+'"').length,2);}
  assert.ok(JS.includes('view!=="help"'));

@@ -8,7 +8,7 @@ function load(file, names) {
   return new Function(text.replaceAll("export const ","const ")+"\nreturn {"+names.join(",")+"};")();
 }
 test("four navigation destinations, unique HTML IDs and valid frontend JavaScript",()=>{
-  const {HTML,JS}=load("ui.ts",["HTML","JS"]);
+  const {HTML,JS}=require("./ui-fixture.cjs");
   const ids=[...HTML.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
   const refs=[...JS.matchAll(/\$\("([^"]+)"\)/g)].map(m=>m[1]);
   const pages=[...HTML.matchAll(/data-page="([^"]+)"/g)].map(m=>m[1]);

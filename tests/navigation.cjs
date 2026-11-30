@@ -1,8 +1,7 @@
 const assert=require("node:assert/strict");
 const {test}=require("node:test");
 const fs=require("node:fs"),path=require("node:path");
-const src=fs.readFileSync(path.join(__dirname,"../src/ui.ts"),"utf8");
-const {HTML,JS,CSS}=new Function(src.replaceAll("export const ","const ")+"\nreturn {HTML,JS,CSS};")();
+const {HTML,JS,CSS}=require("./ui-fixture.cjs");
 test("header search replaces logout; settings groups and overlay are unique",()=>{
  const header=HTML.split("</header>")[0];assert.ok(header.includes('id="global-search"'));assert.ok(!header.includes('id="logout"'));
  const account=HTML.split('id="account-panel"')[1].split("</section>")[0];for(const id of ["logout","configuration","session-info","backup-open","audit-open"])assert.ok(account.includes('id="'+id+'"'));

@@ -26,10 +26,11 @@ export async function libraryState(db:Database){
  const rows=await resources(db),prefs=await all<Preference>(db,"SELECT kind,name,value FROM library_preferences ORDER BY kind,name LIMIT "+(MAX+1));
  if(prefs.length>MAX)throw new InputError("配置超过2000条");
  const cats=new Map<string,number>(),ts=new Map<string,number>();
+ const prefMap=new Map(prefs.map(p=>[JSON.stringify([p.kind,p.name]),p.value]));
  for(const r of rows){cats.set(r.category,(cats.get(r.category)||0)+1);for(const t of tags(r.tags))ts.set(t,(ts.get(t)||0)+1);}
  for(const p of prefs){if(p.kind==="category"&&!cats.has(p.name))cats.set(p.name,0);if(p.kind==="tag"&&!ts.has(p.name))ts.set(p.name,0);}
  for(const key of [...cats.keys()]){const parts=key.split(" / ");if(parts.length===2){if(!cats.has(parts[0]))cats.set(parts[0],0);}}
- return {total:rows.length,categories:[...cats].map(([name,count])=>({name,count,icon:prefs.find(p=>p.kind==="category"&&p.name===name)?.value||"📁"})).sort((a,b)=>a.name.localeCompare(b.name)),tags:[...ts].map(([name,count])=>({name,count,color:prefs.find(p=>p.kind==="tag"&&p.name===name)?.value||"gray"})).sort((a,b)=>a.name.localeCompare(b.name)),icons:ICONS,colors:COLORS};
+ return {total:rows.length,categories:[...cats].map(([name,count])=>({name,count,icon:prefMap.get(JSON.stringify(["category",name]))||"📁"})).sort((a,b)=>a.name.localeCompare(b.name)),tags:[...ts].map(([name,count])=>({name,count,color:prefMap.get(JSON.stringify(["tag",name]))||"gray"})).sort((a,b)=>a.name.localeCompare(b.name)),icons:ICONS,colors:COLORS};
 }
 async function digest(x:unknown){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(x)))),b=>b.toString(16).padStart(2,"0")).join("");}
 export async function libraryMutation(db:Database,input:unknown){
@@ -88,7 +89,8 @@ async function lifecycle(db:Database,x:Record<string,unknown>){
  const rows=await resources(db),prefs=await all<Preference>(db,"SELECT kind,name,value FROM library_preferences ORDER BY kind,name LIMIT "+(MAX+1));
  if(prefs.length>MAX)throw new InputError("配置超过2000条");
  const key=(p:Preference)=>JSON.stringify([p.kind,p.name]);
- const next=new Map(prefs.map(p=>[key(p),p]));
+ const previous=new Map(prefs.map(p=>[key(p),p]));
+ const next=new Map(previous);
  const remove=(p:Preference)=>next.delete(key(p));
  const put=(p:Preference)=>next.set(key(p),validatePreference(p));
  const changes:{id:number;url:string;oldCategory:string;oldTags:string;category:string;tags:string}[]=[];
@@ -115,7 +117,7 @@ async function lifecycle(db:Database,x:Record<string,unknown>){
  }
  if(next.size>MAX)throw new InputError("配置超过2000条");
  const removed=prefs.filter(p=>!next.has(key(p)));
- const added=[...next.values()].filter(p=>!prefs.some(old=>key(old)===key(p)&&old.value===p.value));
+ const added=[...next.values()].filter(p=>previous.get(key(p))?.value!==p.value);
  const snapshot={rows,prefs,action,changes,removed,added};
  const sha=await digest(snapshot);
  const total=changes.length+removed.length+added.length;

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import ui from "./ui-fixture.cjs";
 import {createServer} from "node:http";
-import {chromium} from "playwright";
-const {HTML,JS,CSS}=new Function(readFileSync(new URL("../src/ui.ts",import.meta.url),"utf8").replaceAll("export const ","const ")+"\nreturn {HTML,JS,CSS};")();
+import {chromium,webkit} from "playwright";
+const {HTML,JS,CSS}=ui;
 const row={id:1,upstream_url:"https://github.com/example/project",mode:"star",category:"开发 / iOS",tags:"Swift, AI",notes:"测试备注",status:"registered",created_at:"2026-11-30 00:00:00",language:"Swift",stars:5,checked_at:"2026-11-30",description:"Example project",license:"MIT",topics:"ios",suggested_category:"iOS",pinned:0,backed_up:0};
 const state={total:1,categories:[{name:"开发 / iOS",count:1,icon:"📱"}],tags:[{name:"Swift",count:1,color:"blue"},{name:"AI",count:1,color:"teal"}],icons:["📁","📱","🛠️"],colors:["gray","teal","blue"]};
 let writes=0;
@@ -27,7 +27,8 @@ const server=createServer((req,res)=>{
  res.writeHead(404);res.end();
 });
 await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
-const browser=await chromium.launch({headless:true});
+const engine=process.env.UI_ENGINE==="webkit"?webkit:chromium;
+const browser=await engine.launch({headless:true});
 const base="http://127.0.0.1:"+server.address().port;
 try{
  for(const [width,height,scheme] of [[390,844,"light"],[375,667,"dark"],[1024,768,"light"]]){
