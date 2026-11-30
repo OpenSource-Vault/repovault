@@ -256,7 +256,7 @@ npm run dev
 | **OpenSource Index** | 独立资源索引、JSON Schema、管理规范 | [仓库](https://github.com/OpenSource-Vault/opensource-index) · [管理规范](https://github.com/OpenSource-Vault/opensource-index/blob/main/docs/POLICY.md) |
 | **OpenSource-Vault** | 组织及授权的独立镜像仓库 | [组织主页](https://github.com/OpenSource-Vault) |
 
-关联仓库为私有资源时需使用已授权 GitHub 账号访问。OpenSource Index 不等于当前 D1 资源库，二者尚未自动同步。
+关联仓库为私有资源时需使用已授权 GitHub 账号访问。OpenSource Index 不等于当前 D1 资源库，二者尚未自动同步。v1.0.0 将 Index 升级为独立业务档案与恢复索引，具体见 [接入方案](docs/INDEX-INTEGRATION.md)。
 
 ## 当前状态与开发路线
 
@@ -273,7 +273,7 @@ npm run dev
 
 | 版本 | 主要目标 |
 | --- | --- |
-| **v1.0.0** | 归档清单、断点续备、去重、失败分类、真实恢复和稳定发布 |
+| **v1.0.0** | 归档清单、断点续备、去重、失败分类、真实恢复、OpenSource Index 独立档案接入和稳定发布 |
 | v1.1.0 | 分类 / 标签管理、批量编辑、置顶和浏览记录 |
 | v1.2.0 | 增量监控、发行更新、受控自动化备份 |
 | v1.3.0 | GitHub 在线搜索、项目发现和同类项目 |
@@ -293,6 +293,7 @@ npm run dev
 | [TARGETS.md](docs/TARGETS.md) | 独立镜像目标安全 |
 | [MONITOR.md](docs/MONITOR.md) | 更新检查与调度限制 |
 | [BACKUP.md](docs/BACKUP.md) | 业务数据导出、恢复与迁移 |
+| [INDEX-INTEGRATION.md](docs/INDEX-INTEGRATION.md) | OpenSource Index 接入设计与验收合同 |
 | [ROADMAP.md](docs/ROADMAP.md) | 后续版本与验收目标 |
 | [RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md) | 实际验证证据及正式版门槛 |
 | [DEVELOPMENT.md](docs/DEVELOPMENT.md) | 独立开发日记与历史决策 |
