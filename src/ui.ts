@@ -43,10 +43,16 @@ function render(){
 async function load(){
   const g=++generation;$("notice").textContent="正在获取仓库…";$("connect").disabled=true;$("refresh").disabled=true;
   try{
-    const response=await fetch("/api/repositories",{headers:{Authorization:"Bearer "+key},cache:"no-store"});
+    const options={headers:{Authorization:"Bearer "+key},cache:"no-store"};
+    const auth=await fetch("/api/configuration",options);
+    if(g!==generation)return;
+    if(!auth.ok)throw Error(auth.status===401?"访问密钥错误":auth.status===503?"服务端尚未配置":"无法验证访问权限");
+    $("login").hidden=true;$("dashboard").hidden=false;$("logout").hidden=false;$("notice").textContent="已连接";
+    loadRegistry();loadJobs();
+    const response=await fetch("/api/repositories",options);
     const data=await response.json();if(g!==generation)return;
-    if(!response.ok)throw Error(response.status===401?"访问密钥错误":response.status===503?"服务端尚未配置":"无法读取 GitHub 仓库");
-    repos=data.repositories;$("login").hidden=true;$("dashboard").hidden=false;$("logout").hidden=false;$("notice").textContent="已连接";render();loadRegistry();loadJobs();
+    if(!response.ok)throw Error(response.status===503?"GitHub 读取令牌尚未配置；仍可管理本地资源":"无法读取 GitHub 仓库；仍可使用本地资源库");
+    repos=data.repositories;render();
   }catch(e){if(g===generation)$("notice").textContent=e.message;}
   finally{if(g===generation){$("connect").disabled=false;$("refresh").disabled=false;}}
 }
