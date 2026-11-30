@@ -45,7 +45,7 @@ async function refs(repo:string,token?:string):Promise<Map<string,string>>{
   const headers:Record<string,string>={Accept:"application/vnd.github+json","User-Agent":"RepoVault","X-GitHub-Api-Version":"2022-11-28"};
   if(token){token=token.trim();if(!/^[A-Za-z0-9_-]{20,1024}$/.test(token))throw new CheckError("读取令牌格式异常");headers.Authorization="Bearer "+token;}
   for(const kind of ["heads","tags"]){
-    const r=await fetch("https://api.github.com/repos/"+repo+"/git/matching-refs/"+kind+",{headers,redirect:"manual",signal:AbortSignal.timeout(10000)});
+    const r=await fetch("https://api.github.com/repos/"+repo+"/git/matching-refs/"+kind,{headers,redirect:"manual",signal:AbortSignal.timeout(10000)});
     if(!r.ok)throw new CheckError((token?"目标":"上游")+"引用查询失败 (HTTP "+r.status+")；不存在、私有、权限不足或限流均不推断为已删除");
     if(r.headers.get("Link")?.includes('rel="next"'))throw new CheckError("引用超过单页范围，停止自动同步");
     const reader=r.body?.getReader();
