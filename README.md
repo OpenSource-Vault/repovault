@@ -12,7 +12,7 @@
 
 </div>
 
-> **当前版本：0.5.0-dev** — 已部署的私有开发预览（公网入口关闭）；资源登记不等于实际备份完成。
+> **当前版本：0.5.0-dev** — 已部署的受 Access 保护开发预览；资源登记不等于实际备份完成。
 
 ## 项目简介
 
@@ -61,8 +61,8 @@ npm run build:check
 部署前阅读 [开发预览](docs/PREVIEW.md) 与 [D1 资源配置](docs/RESOURCES.md)。
 
 - 专用 D1 repovault-db 已创建，前三个迁移已应用；Wrangler 已配置 DB，部署后验证运行时绑定。
-- 配置高熵 REPOVAULT_ACCESS_KEY 与最小权限 GITHUB_READ_TOKEN（分别通过 Secrets 保存）。
-- 部署前配置边界鉴权及限流；当前 workers_dev 与 preview_urls 均为 false，不直接公开管理页面。
+- 运行时密钥已绑定，真实权限仍待登录验收。
+- 正式 workers.dev 入口已开启并配置单一邮箱 Access 策略，预览 URL 关闭；真实登录与限流仍待验收。
 
 ## 数据导出
 
@@ -115,4 +115,6 @@ repovault/
 
 ## 部署与移动端
 
-参见 [部署指南](docs/DEPLOYMENT.md) 与 [手动验证工作流](https://github.com/OpenSource-Vault/repovault/actions/workflows/verify-deploy.yml)。Cloudflare Git 集成已连接 main 并完成首次部署；公网入口关闭，运行时密钥待配置。自动构建须先通过类型检查和测试。手动工作流默认只验证，不部署。未生成依赖锁文件。
+参见 [部署指南](docs/DEPLOYMENT.md) 与 [手动验证工作流](https://github.com/OpenSource-Vault/repovault/actions/workflows/verify-deploy.yml)。Cloudflare Git 集成已连接 main 并完成首次部署；正式入口已配置 Access，运行时密钥已绑定。自动构建须先通过类型检查和测试。手动工作流默认只验证，不部署。未生成依赖锁文件。
+
+访问入口：https://repovault.abyssinian-pulsar.workers.dev/ （仅授权用户；邮箱验证后输入独立管理密钥）。

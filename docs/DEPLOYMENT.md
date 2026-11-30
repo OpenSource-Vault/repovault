@@ -38,3 +38,7 @@ Worker 创建后，在 Cloudflare 的 Variables and Secrets 中添加 REPOVAULT_
 ## 6. 本轮验收范围
 
 通过实际 GitHub 提交的 UI JavaScript 解析、44 个元素 ID 唯一性及引用核对、五个导航目标校验、PWA manifest 解析、Service Worker JavaScript 解析和模拟请求的私有 API 绕过检查。新增可重现的 Node 测试。完整 TypeScript/Worker 构建、CI 实际运行、Safari 真机和真实远程联调尚未验收。Worker 已创建并首次部署，未开放路由、未开通付费套餐。完整验证构建首次因第三方类型解析失败，已提交修正，需核对后续构建结果。
+
+## 7. 正式访问入口（最新状态）
+
+Zero Trust 已初始化。已建立 RepoVault 专用可复用 Allow 策略，仅允许当前 Cloudflare 登录账户邮箱；应用仅覆盖 repovault.abyssinian-pulsar.workers.dev。正式 workers.dev 已启用，preview_urls 保持 false，源码同步。三个运行时 Secret 已确认绑定；构建环境无多余密钥。访问时先邮箱验证码，再输入 REPOVAULT_ACCESS_KEY。Cloudflare API 已核对策略及入口配置；浏览器实际登录、Token 权限、D1 读写及镜像仍待验收。外部抓取未能访问受保护地址，无法据此确认实际重定向。当前只使用 Workers Builds 自动部署；备用 GitHub Actions 的部署保护检查仍禁止启用公网路由，因此仅用于验证，不作为部署渠道。若需撤回入口，先禁用 workers.dev，再同步源码为 false；不要先删除 Access 策略。

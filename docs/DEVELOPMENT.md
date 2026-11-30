@@ -23,3 +23,6 @@
 
 ### 2026-11-30 云端部署
 用户完成 GitHub 组织授权；Cloudflare 确认 main 仓库连接、首次构建成功、100% 部署版本及 DB 绑定。workers.dev 与预览 URL 关闭。自动构建命令已设为 npm run check && npm test，部署命令 npm run deploy。首轮全量验证因 Node 第三方类型解析失败而阻止部署；修正 tsconfig 的 Bundler 模块解析与显式空 ambient types，测试统一使用项目配置并覆盖 CommonJS 模块解析。待确认复验结果。未设置运行时密钥或开放访问。
+
+### 2026-11-30 受保护入口
+Zero Trust 已启用；创建 RepoVault 专用可复用邮箱 Allow 策略及精确域名应用，核验绑定后开启 workers.dev，预览仍关闭。三项运行时密钥已绑定，构建环境无多余密钥。Wrangler 同步开启正式入口；未更改其他 Worker。实际交互登录、匿名 HTTP 重定向、GitHub Token 和 D1 读写未验证。备用 GitHub Actions 仅验证，生产使用 Workers Builds。
