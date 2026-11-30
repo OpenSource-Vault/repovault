@@ -51,7 +51,7 @@ export function verifyManifest(source:string,target:string,row:any,assets:any[],
   const rid=Number(m[1]),aid=Number(m[2]),name="asset-"+rid+"-"+aid+".bin",remote=names.get(name);
   if(!positive(rid)||!positive(aid)||!releases.has(rid)||!Number.isSafeInteger(item.size)||item.size<0||item.size>536870912||!SHA.test(item.sha256||"")||item.asset?.id!==aid||item.asset?.size!==item.size||!positive(remote?.id)||remote.state!=="uploaded"||remote.size!==item.size||remote.digest!=="sha256:"+item.sha256)throw new EvidenceError("附件身份、大小或摘要不一致");
   names.delete(name);
-  verified.push({release_id:rid,release_tag:releases.get(rid),asset_id:aid,name:typeof item.name==="string"?item.name.slice(0,255):name,size:item.size,sha256:item.sha256,archive_release_id:row.id,archive_tag:row.tag_name,archive_asset_id:remote.id,url:"https://github.com/OpenSource-Vault/"+target+"/releases/tag/"+row.tag_name});
+  verified.push({release_id:rid,release_tag:releases.get(rid),asset_id:aid,name:typeof item.asset?.name==="string"?item.asset.name.slice(0,255):typeof item.name==="string"?item.name.slice(0,255):name,size:item.size,sha256:item.sha256,archive_release_id:row.id,archive_tag:row.tag_name,archive_asset_id:remote.id,url:"https://github.com/OpenSource-Vault/"+target+"/releases/tag/"+row.tag_name});
  }
  if(names.size!==1||!names.has("manifest.json"))throw new EvidenceError("存在额外或缺失附件");
  const batch=data.scope?.kind==="release_batch_index";

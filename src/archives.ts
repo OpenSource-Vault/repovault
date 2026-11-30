@@ -73,7 +73,7 @@ export async function refreshArchive(env:Env,id:string){
  return {...j,state:done?"completed":"submitted",run_id:runId,conclusion:conclusion||null,archive_url:archive||j.archive_url};
 }
 
-type Asset={id:number;name:string;size:number};
+type Asset={id:number;name:string;size:number;digest?:unknown};
 function safeAsset(x:any):x is Asset{return Number.isSafeInteger(x?.id)&&x.id>0&&typeof x.name==="string"&&Number.isSafeInteger(x.size)&&x.size>=0;}
 export async function releaseCatalog(env:Env,id:number,release:number,page:number,latest=false){
  if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(release)||release<0||!Number.isSafeInteger(page)||page<1||page>100)throw new InputError("Invalid catalog request");
