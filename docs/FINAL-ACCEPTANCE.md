@@ -1,41 +1,26 @@
-# v1.0.0 发布候选 · 收尾验收报告
+# v1.0.0 · 实际验收报告
 
-日期：2026-11-30。当前仍为 1.0.0-rc.1，不发布正式标签。此前开发历史保存在 DEVELOPMENT.md 和 RELEASE-CHECKLIST.md。
+日期：2026-11-30。稳定软件版本范围：资源管理、手动 Git 镜像与发行归档、独立 Index 快照与非覆盖恢复、备份清单和手动更新检查。稳定软件不等于用户的每个项目或每个附件均已保存。自动调度、远端 LFS、可选 Star/Fork 等不纳入本次稳定版承诺。
 
-## 已实际核验
-
-| 项目 | 证据 |
+| 验收项目 | 实际证据 |
 | --- | --- |
-| 网站构建与部署 | [268777a](https://github.com/OpenSource-Vault/repovault/commit/268777a2c8ae7d6c5fdc2242e6ea1b12b253d57f)，Workers Builds 3f05bcf9-92df-4897-a88e-0c63676d017b，91/91 测试通过 |
-| 首次 Git 正式备份 | [run 46352731014](https://github.com/OpenSource-Vault/vault-sync/actions/runs/46352731014)，mirror 的 Verify destination and publish 成功 |
-| 当前 Git 差异 | xanerix/guoapp main 83fd7c7d09f9ed478e3296d7fc99b544b467bc25，镜像 main 8f68b982d5eecab0c0722921c97989531ab495ca；compare 为 ahead 10 / behind 0（检查时刻） |
-| 发行批次 | [run 46369035805](https://github.com/OpenSource-Vault/vault-sync/actions/runs/46369035805) 仍为 failure，批次索引已保存；历史结果7完整、1部分、12未完成 |
-| 独立业务快照 | [首次提交 c33db47](https://github.com/OpenSource-Vault/opensource-index/commit/c33db47d5cd9cf5729756ae4b9c22a42540b7e41)，读取真实文件独立核验原始SHA-256和内容指纹、15行、1资源、0警告；Markdown 可生成 |
-| 发行更新提醒 | 生产 release_watch 已记录 baseline |
-| 代码更新检查 | 生产 mirror_monitor 仍记录历史 check_failed，需新检查 |
-| 自动调度 | 保持关闭；不增加付费或权限 |
+| 网站上一轮构建 | fad9cc9：92/92；本版以 Workers Builds 最终状态为准 |
+| Git 真实增量同步 | [run 46410895692](https://github.com/OpenSource-Vault/vault-sync/actions/runs/46410895692)，正式推送步骤成功，检查时两端 main 为 83fd7c7d09f9ed478e3296d7fc99b544b467bc25 |
+| Vault Sync 最新 Python | [run 46412281319](https://github.com/OpenSource-Vault/vault-sync/actions/runs/46412281319)，89be506 实际37/37 |
+| Git 独立恢复 | 同一运行从真实私有镜像重新克隆、fsck、离线再克隆及引用比对全部成功 |
+| 发行真实恢复 | 同一运行实际恢复一个附件，30,894,993 字节、SHA-256 校验通过，不联系上游或写入镜像 |
+| 已有附件真实复用 | [run 46412917489](https://github.com/OpenSource-Vault/vault-sync/actions/runs/46412917489)，选择真实已保存附件，使用实际远端目录与上游元数据，判定 reused；只读检查，附件下载/上传均0，批次索引写入模拟 |
+| Index 真实业务快照 | [c33db47](https://github.com/OpenSource-Vault/opensource-index/commit/c33db47d5cd9cf5729756ae4b9c22a42540b7e41)，15条记录、1资源、0警告 |
+| Index 离线工具及隔离恢复 | [run 46412600155](https://github.com/OpenSource-Vault/opensource-index/actions/runs/46412600155)，真实快照在内存 SQLite 恢复1条资源且默认暂停，重复插入0，保留原备注；不写生产 D1 |
+| 历史发行批次 | [run 46369035805](https://github.com/OpenSource-Vault/vault-sync/actions/runs/46369035805)，7完整、1部分、12未成功；未宣称已补齐 |
+| 发行更新提醒 | 生产 release_watch 已建立基准 |
 
-## 上线操作验收（由授权用户明确确认）
+## 仍需用户侧验收
 
-1. 管理 → 独立镜像 → guoapp → 检查更新，确认新的引用比较结果；需要同步时明确确认目标，再核对实际运行步骤和新的引用。
-2. 资源库 → 独立索引备份 → 项目备份完整性，选择 guoapp。检查已匹配、未匹配、待核验与容量；勾选少量待处理发行版续备，检查日志中的 reused 与新归档结果。原始附件超过512 MiB另行处理；未知或限流不盲目重复。
-3. [代码恢复](https://github.com/OpenSource-Vault/vault-sync/actions/workflows/recovery-check.yml)：Run workflow，source=xanerix/guoapp，target=mirror-xanerix-guoapp-bf363d38248d322c。通过实际离线再克隆和 fsck 才验收。
-4. [附件恢复](https://github.com/OpenSource-Vault/vault-sync/actions/workflows/release-recovery.yml)：相同 source/target，tag 选择实际有附件的已发布归档（不是批次索引）；成功日志必须显示 restored_and_verified 且核对文件数量、字节和摘要。只读取、不执行附件、不推送，可能消耗 Actions 免费额度。
-5. 独立索引备份 → 同步与更新提醒 → 检查当前数据；预览并按需同步。历史快照打开、校验、下载与比较；在独立测试环境恢复缺失资源，验证暂停状态、已有备注不覆盖及历史任务不重放。不要为了测试删除生产资源。
-6. 手机 Safari/PWA 测试四导航、全库搜索、批量导入、确认取消、外观、会话、退出与下载。
+- iPhone Safari/PWA 完整操作，登录会话、取消确认、下载、配色和搜索。
+- 真实归档核验证据写入 Index、历史快照与当前 D1 同步状态页面。
+- 为 guoapp 未完成或新发行附件提交实际续备；已有真实复用只读验收不等于一次新的远程批次索引或缺失附件上传。单文件超过512 MiB仍不支持。
+- 上游引用检查页面重新执行，既有数据库状态可能为 unchecked。
+- 自动调度关闭，扫描有分页上限且不是原子快照，远端 LFS 未启用；业务恢复仅补缺失资源，历史任务不重放。
 
-## 发布门槛
-
-- [x] 核心网站已部署并有真实 Git 备份。
-- [x] 真实 Index 快照结构、哈希及离线索引校验。
-- [ ] 续备实际执行与去重证据、代码增量同步。
-- [ ] Git 独立恢复、实际发行附件恢复、隔离业务库恢复。
-- [ ] 完整手机验收、真实归档证据保存、当前同步状态确认。
-- [ ] Vault Sync Python 与 Index Node 最新完整测试实际执行。
-- [ ] 正式版标签仅在核心验收完成后发布。
-
-## 保留限制
-
-发行附件的单文件直接入口尚未接入去重；批次续备已实现但未实测。项目级扫描有上限且不是原子快照；上游缺少摘要时无法证明字节一致。业务快照只恢复缺失资源，历史状态为参考，不等同于全数据库迁移。远端 LFS、自动定时调度、可选 Star/Fork 未启用或未完整验收，后续另行处理。既有 D1 迁移记录需先核对，禁止盲目重放非幂等 ALTER TABLE。
-
-本报告不包含密钥或私人备注。没有触发新的备份、恢复或生产写入。
+本次核心软件版本按真实恢复和单附件复用抽样交付，设备和项目级长期运行验收不伪造为已通过。未触发新的生产归档上传、未覆盖数据、未新增用户令牌或付费服务。临时验收工作流不合并主分支。

@@ -42,7 +42,7 @@ export async function refreshArchive(env:Env,id:string){
  if(!token)throw new InputError("Actions token missing");
  const j=(await all<Job>(db,"SELECT * FROM archive_jobs WHERE id=?",id))[0];
  if(!j)throw new InputError("Archive job not found");
- if(j.state==="rejected"||(j.state==="completed"&&(!j.publish||j.archive_url||(j.release_id!==null&&j.conclusion!=="success"))))return j;
+ if(j.state==="rejected"||(j.state==="completed"&&(!j.publish||j.archive_url)))return j;
  let runId=j.run_id;
  if(!runId){
   const response=await get(BASE+"/workflows/release-archive.yml/runs?event=workflow_dispatch&per_page=100",token);
@@ -57,7 +57,7 @@ export async function refreshArchive(env:Env,id:string){
  if(run.id!==runId||run.display_title!=="RepoVault archive "+id)throw Error("Archive run identity mismatch");
  const done=run.status==="completed";
  let archive="";
- if(done&&(run.conclusion==="success"||j.release_id===null)&&j.publish&&env.GITHUB_READ_TOKEN&&Number.isSafeInteger(run.run_attempt)&&run.run_attempt>0){
+ if(done&&j.publish&&env.GITHUB_READ_TOKEN&&Number.isSafeInteger(run.run_attempt)&&run.run_attempt>0){
   try{
    const t=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,j.resource_id);
    if(t.state==="ready"&&t.target===j.target&&t.source===j.source){

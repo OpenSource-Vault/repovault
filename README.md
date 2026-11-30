@@ -6,7 +6,7 @@
 
 **把分散的 GitHub 收藏整理成自己的长期资源库，把重要项目保存为可独立恢复的备份。**
 
-![Version](https://img.shields.io/badge/version-1.0.0--rc.1-536f62?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.0.0-536f62?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-F38020?style=flat-square)
 ![GitHub Actions](https://img.shields.io/badge/GitHub-Actions-24292f?style=flat-square)
@@ -16,11 +16,20 @@
 
 </div>
 
-> **发布状态：1.0.0-rc.1（发布候选）**
+> **v1.0.0 · 第一版稳定软件**
 >
-> 已部署私有管理平台；首次独立 Git 镜像已有真实成功记录，发行附件已真实完成部分归档。断点续备、远端附件去重和独立恢复实测仍是正式版前的重点。本项目并非公开访问的第三方服务，需要授权登录。
+> 真实 Git 增量推送、独立代码恢复、实际发行附件恢复、Index 隔离业务恢复及单附件复用抽样均已通过。稳定版本指核心软件与抽样验收，不代表所有历史附件已保存或每台手机都完成测试。网站为授权访问的私有管理平台。详见 [验收报告](docs/FINAL-ACCEPTANCE.md)。
 
 ---
+
+## 三个仓库，一套体系
+
+| [RepoVault](https://github.com/OpenSource-Vault/repovault) | [Vault Sync](https://github.com/OpenSource-Vault/vault-sync) | [OpenSource Index](https://github.com/OpenSource-Vault/opensource-index) |
+| --- | --- | --- |
+| 管理端 · Workers + D1 | 执行端 · Git + Python + Actions | 档案端 · JSON + Node.js |
+| 收藏、搜索、任务与状态 | 镜像、发行归档与独立恢复 | 业务快照、比较与恢复 |
+
+[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.0.0.md) · [实际验收](docs/FINAL-ACCEPTANCE.md)
 
 ## 目录
 
@@ -30,6 +39,7 @@
 - [快速开始](#快速开始)
 - [AI 智能批量导入](#ai-智能批量导入)
 - [独立镜像与发行归档](#独立镜像与发行归档)
+- [独立索引备份与完整性](#独立索引备份与完整性)
 - [数据与安全](#数据与安全)
 - [技术架构](#技术架构)
 - [本地开发与部署](#本地开发与部署)
@@ -159,11 +169,11 @@ https://github.com/vinzent03/obsidian-git;分类=笔记管理;标签=Obsidian|Gi
 
 每个快照上限 512 MiB；超限版本按附件拆分，单个文件超过 512 MiB 仍不支持。每次任务尝试下载总预算 4 GiB、运行时间 60 分钟。额度不足时分批处理。
 
-发行快照发布到私有镜像的 Releases，使用清单记录原始附件名、大小和 SHA-256。失败不会删除此前保存的快照；批次索引存在不代表全部成功。归档历史可继续备份（核验已有附件），批次执行器现已加入按附件核验和复用机制（真实续备尚待验收）；可重新选择全部或指定版本，已匹配附件不重复上传。单附件直接入口仍未接入去重。
+发行快照发布到私有镜像的 Releases，使用清单记录原始附件名、大小和 SHA-256。失败不会删除此前保存的快照；批次索引存在不代表全部成功。归档历史可继续备份（核验已有附件），批次执行器现已加入按附件核验和复用机制（已有真实附件复用只读验收）；可重新选择全部或指定版本，已匹配附件不重复上传。单附件入口与批次统一核验复用；根归档清单链接指向实际子快照或已保存副本。
 
 ### 独立恢复
 
-成功代码备份任务提供 [独立恢复验证工作流](https://github.com/OpenSource-Vault/vault-sync/actions/workflows/recovery-check.yml)。从私有镜像重新克隆、离线再克隆、检查 Git 对象和引用；真实执行仍待验收。
+成功代码备份任务提供 [独立恢复验证工作流](https://github.com/OpenSource-Vault/vault-sync/actions/workflows/recovery-check.yml)。从私有镜像重新克隆、离线再克隆、检查 Git 对象和引用；实际独立 Git 恢复及一份真实附件恢复已通过。
 
 Git 镜像不等于 GitHub 全站数据备份。LFS 实际对象、Release 附件、Issues、Pull Requests、Wiki 等需独立处理。当前远端 LFS 未启用。请仅备份有权复制的内容并遵守原项目许可。
 
@@ -225,7 +235,10 @@ repovault/
 │   ├── targets.ts        # 私有目标身份
 │   ├── monitor.ts        # 上游检查
 │   ├── archives.ts       # 发行归档任务
-│   └── backup.ts         # 业务备份与恢复
+│   ├── backup.ts         # 业务备份与恢复
+│   ├── index-sync.ts     # 独立索引提交与历史
+│   ├── inventory.ts      # 远端归档核验
+│   └── sync-status.ts    # 手动增量状态与发行提醒
 ├── migrations/           # D1 数据结构
 ├── tests/                # 自动化回归测试
 ├── docs/                 # 使用、部署、开发和验收文档
@@ -255,11 +268,12 @@ npm run dev
 | GITHUB_ACTIONS_TOKEN | Worker；vault-sync 工作流提交与核对 |
 | GITHUB_MIRROR_ADMIN_TOKEN | Worker；目标身份与可选自动建仓 |
 | VAULT_MIRROR_TOKEN | vault-sync Actions；向授权镜像推送与归档 |
+| GITHUB_INDEX_TOKEN | Worker；仅 Index 仓库 Contents 读写、Metadata 读取 |
 | GITHUB_STAR_TOKEN | Worker；可选个人星标授权 |
 
 不要发送或提交凭据值。权限应遵循最小授权原则，自动建仓需要特别审慎评估组织管理权限。详见 [部署说明](docs/DEPLOYMENT.md) 与 [目标管理](docs/TARGETS.md)。
 
-生产 D1 已包含 0001–0009 的业务结构，部分迁移通过管理 API 执行；不可盲目重放非幂等 ALTER TABLE。定时触发器当前关闭，保持免费配置，不擅自开通付费服务。
+生产 D1 已包含 0001–0010 的业务结构，部分迁移通过管理 API 执行；不可盲目重放非幂等 ALTER TABLE。定时触发器当前关闭，保持免费配置，不擅自开通付费服务。
 
 ## 关联项目
 
@@ -267,19 +281,19 @@ npm run dev
 | --- | --- | --- |
 | **RepoVault** | 网站、API、资源与任务管理 | [当前仓库](https://github.com/OpenSource-Vault/repovault) · [网站](https://repovault.abyssinian-pulsar.workers.dev/) |
 | **Vault Sync** | Git 镜像、发行归档、恢复工具及 Actions | [仓库](https://github.com/OpenSource-Vault/vault-sync) · [归档说明](https://github.com/OpenSource-Vault/vault-sync/blob/main/docs/REMOTE-ARCHIVE.md) |
-| **OpenSource Index** | 独立资源索引、JSON Schema、管理规范 | [仓库](https://github.com/OpenSource-Vault/opensource-index) · [管理规范](https://github.com/OpenSource-Vault/opensource-index/blob/main/docs/POLICY.md) |
+| **OpenSource Index** | 独立业务快照、历史恢复、备份核验证据 | [仓库](https://github.com/OpenSource-Vault/opensource-index) · [管理规范](https://github.com/OpenSource-Vault/opensource-index/blob/main/docs/POLICY.md) |
 | **OpenSource-Vault** | 组织及授权的独立镜像仓库 | [组织主页](https://github.com/OpenSource-Vault) |
 
-关联仓库为私有资源时需使用已授权 GitHub 账号访问。OpenSource Index 不等于当前 D1 资源库，二者尚未自动同步。资源库 → 独立索引备份支持手动远程同步、快照历史、差异比较、非覆盖式恢复、逐页备份证据与项目覆盖率；首份真实快照已独立校验。，具体见 [接入方案](docs/INDEX-INTEGRATION.md)。
+关联仓库为私有资源时需使用已授权 GitHub 账号访问。OpenSource Index 不等于当前 D1 资源库，二者尚未自动同步。资源库 → 独立索引备份支持手动远程同步、快照历史、差异比较、非覆盖式恢复、逐页备份证据与项目覆盖率；首份真实快照已独立校验，具体见 [接入方案](docs/INDEX-INTEGRATION.md)。
 
 ## 当前状态与开发路线
 
 | 验收项目 | 状态 |
 | --- | --- |
-| 最新功能部署（2026-11-30） | 91/91 自动化测试通过、Workers Builds 成功（上一轮已确认） |
+| 最新功能部署（2026-11-30） | 上一轮 92/92 自动化测试通过；本版构建以 Cloudflare 最新记录为准 |
 | 独立 Git 镜像首次推送 | 真实成功 |
-| 逐版本发行归档 | 历史批次7完整、1部分、12未成功；续备机制待实测 |
-| 真实增量同步与独立恢复 | 待验收 |
+| 逐版本发行归档 | 历史批次7完整、1部分、12未成功；真实已有附件复用只读通过；未完成归档仍需续备 |
+| 真实增量同步与独立恢复 | 已通过（Git、一个真实附件、Index 隔离资源恢复） |
 | 数据导出、导入与移动端完整联调 | 已实现，仍需完整实测 |
 | 公开 Fork、个人 Star | 可选授权功能，未完整验收 |
 | 定时调度 | 账户免费 Cron 名额已满，关闭 |
@@ -295,7 +309,7 @@ npm run dev
 | v1.5.0 | 个人项目笔记、知识关联、Obsidian 工作流 |
 | v2.0.0 | 统一开源资源发现、管理、备份及知识库 |
 
-以上为规划而非已实现功能。详见 [开发路线图](docs/ROADMAP.md) 与 [发布验收清单](docs/RELEASE-CHECKLIST.md)。
+v1.0.0 的核心功能已交付；v1.1.0 起为后续规划。详见 [开发路线图](docs/ROADMAP.md) 与 [发布验收清单](docs/RELEASE-CHECKLIST.md)。
 
 ## 文档索引
 
