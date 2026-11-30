@@ -1,5 +1,5 @@
 import { listOrganizationRepositories, GitHubReadError } from "./github";
-import { bulkRegister, fetchMetadata, searchResources, operationStatus, operate } from "./management";
+import { bulkRegister, cachedMetadata, fetchMetadata, searchResources, operationStatus, operate } from "./management";
 import { authorized, createSession, readSession, revokeSession, clearCookie, sameOrigin } from "./auth";
 import { HTML, CSS, JS } from "./ui";
 import { MANIFEST, ICON, ICON_PNG, SW } from "./pwa";
@@ -139,6 +139,7 @@ export default {
         if(path==="/api/resources/search"&&request.method==="GET")return json(await searchResources(env.DB,new URL(request.url).searchParams));
         if(path==="/api/resources/bulk"&&request.method==="POST")return json(await bulkRegister(env.DB,await readInput(request)));
         if(managementId){const id=Number(managementId[1]);
+          if(managementId[2]==="metadata"&&request.method==="GET")return json({metadata:await cachedMetadata(env.DB,id)});
           if(managementId[2]==="metadata"&&request.method==="POST")return json(await fetchMetadata(env.DB,id));
           if(managementId[2]==="operations"&&request.method==="GET")return json({operations:await operationStatus(env.DB,id)});
           if(managementId[2]==="operations"&&request.method==="POST")return json(await operate(env,id,await readInput(request)));

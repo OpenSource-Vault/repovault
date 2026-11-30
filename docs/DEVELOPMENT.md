@@ -64,3 +64,5 @@ Zero Trust 已启用；创建 RepoVault 专用可复用邮箱 Allow 策略及精
 ## 0.10.0-dev 资源管理
 
 新增最多15条的原子批量登记、公开项目元数据缓存、基于关键词的分类建议（不覆盖用户分类）、数据库全库分页搜索、Star 排序及显式 GitHub 操作。公开 Fork 需确认公开可见，使用组织管理令牌，GitHub 要求 Administration write 与 Contents read；异步提交需核对真实目标，若 Actions 未关闭须人工检查，拒绝覆盖冲突仓库。个人 GitHub Star 需要可选 GITHUB_STAR_TOKEN（个人资源所有者、Starring write）；不配置仍可本地收藏。不自动创建任何真实 Fork 或 Star，不修改已有令牌。真实外部操作尚待验收。
+
+详情打开时优先读取已保存元数据；无缓存时自动读取公开 GitHub 信息。明确的400/401/403 Fork 拒绝允许人工重试，其余未知状态不重试。修复编译后浏览器脚本正则转义问题，并新增实际编译输出语法测试。

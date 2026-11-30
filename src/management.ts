@@ -45,6 +45,10 @@ async function resource(db:Database,id:number){
  return {...row,source};
 }
 function str(x:unknown,n:number){return typeof x==="string"?x.slice(0,n):"";}
+export async function cachedMetadata(db:Database,id:number){
+ await resource(db,id);
+ return (await all<Record<string,unknown>>(db,"SELECT description,language,stars,license,topics,suggested_category,checked_at FROM resource_metadata WHERE resource_id=?",id))[0]||null;
+}
 export async function fetchMetadata(db:Database,id:number){
  const r=await resource(db,id),res=await request("/repos/"+r.source);
  if(!res.ok)throw new InputError("公开项目查询失败 (HTTP "+res.status+")；不代表项目已删除");
@@ -106,11 +110,12 @@ export async function operate(env:Env,id:number,input:unknown){
  if(!source.ok)throw new InputError("公开源项目不可访问");
  const upstream=await boundedJson(source);
  if(upstream.private!==false||upstream.full_name?.toLowerCase()!==r.source)throw new InputError("只允许公开源项目");
- const claimed=await write(db,"INSERT INTO resource_operations(resource_id,kind,state,target,detail) VALUES(?,'fork','dispatching',?,'提交前保护') ON CONFLICT(resource_id,kind) DO NOTHING",id,target);
+ const claimed=await write(db,"INSERT INTO resource_operations(resource_id,kind,state,target,detail) VALUES(?,'fork','dispatching',?,'提交前保护') ON CONFLICT(resource_id,kind) DO UPDATE SET state='dispatching',target=excluded.target,detail=excluded.detail,updated_at=CURRENT_TIMESTAMP WHERE resource_operations.state='rejected'",id,target);
  if(!claimed)throw new InputError("已有 Fork 操作记录；请核对目标，不要重复提交");
  try{
   const res=await request("/repos/"+r.source+"/forks",token,"POST",{organization:"OpenSource-Vault",name,default_branch_only:false});
   if(res.status===202)return record(db,id,kind,"submitted",target,"GitHub 已受理公开 Fork；请稍后核对");
+  if([400,401,403].includes(res.status))return record(db,id,kind,"rejected",target,"GitHub 拒绝请求 (HTTP "+res.status+")；检查权限后可手动重试");
   return record(db,id,kind,"unknown",target,"Fork 请求未确认 (HTTP "+res.status+")；请检查 GitHub，未自动重试");
  }catch{return record(db,id,kind,"unknown",target,"请求异常，可能已受理；请检查 GitHub");}
 }

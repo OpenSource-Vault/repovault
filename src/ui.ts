@@ -319,7 +319,7 @@ function resourceCard(r,mirror){
  const edit=el("button","编辑 / 暂停");edit.onclick=()=>{showPage("resources");editResource(r);};card.append(edit);
  const metadata=el("div",undefined,"archive-picker");metadata.append(el("p","项目资料 · 从公开 GitHub 读取","muted"));
  const read=el("button","获取 / 更新项目资料");read.onclick=()=>readMetadata(r,metadata);card.append(metadata,read);
- if(r.checked_at)showMetadata(r,metadata);
+ if(r.checked_at)showMetadata(r,metadata);else loadCachedMetadata(r,metadata);
  if(r.status==="registered"&&["star","fork"].includes(r.mode)){const box=el("div",undefined,"archive-picker");const action=el("button",r.mode==="star"?"同步个人 GitHub 星标":"创建公开 Fork"),check=el("button","核对 GitHub 状态");action.onclick=()=>runResourceOperation(r,box,true);check.onclick=()=>runResourceOperation(r,box,false);card.append(action,check,box);loadResourceOperation(r,box);}
  if(r.mode==="mirror"&&r.status==="registered"){
   const mon=el("div",undefined,"muted"),inspect=el("button","监控 / 同步"),check=el("button","检查更新"),verify=el("button","验证镜像");
@@ -332,6 +332,14 @@ function resourceCard(r,mirror){
 let managementBusy=false,discoverEpoch=0;
 function showMetadata(m,box){
  box.replaceChildren(el("strong","项目资料"),el("p",m.description||"暂无公开描述"),el("p",(m.language||"未知语言")+" · ★ "+m.stars+" · "+(m.license||"许可证未识别"),"muted"),el("p",m.topics||"无公开主题","muted"),el("p","建议分类："+m.suggested_category+"（不会覆盖原分类）","muted"));
+}
+async function loadCachedMetadata(r,box){
+ const session=sessionEpoch;
+ try{
+  const data=await jobRequest("/api/resources/"+r.id+"/metadata");
+  if(session!==sessionEpoch||!box.isConnected||!authenticated)return;
+  if(data.metadata)showMetadata(data.metadata,box);else await readMetadata(r,box);
+ }catch(e){if(session===sessionEpoch&&box.isConnected)box.textContent=e.message;}
 }
 async function readMetadata(r,box){
  if(!authenticated||managementBusy)return;
