@@ -69,3 +69,17 @@ test("unavailable or partial upstream never dispatches",async t=>{
  let count=mock(target,{missing:true});assert.equal((await checkNow(env,1)).state,"check_failed");assert.equal(count(),0);
  count=mock(target,{partial:true});assert.equal((await checkNow(env,1)).state,"check_failed");assert.equal(count(),0);
 });
+
+test("anonymous 403 falls back to existing read token only for verified public repo",async t=>{
+ const {db,env,target}=await fixture(t);
+ let fallback=0;
+ const base="https://api.github.com/repos/example/project";
+ global.fetch=async(url,opts)=>{
+  if(url===base)return Response.json({private:false,full_name:"example/project"});
+  if(url.startsWith(base+"/")){if(!opts.headers.Authorization)return new Response(null,{status:403,headers:{"X-RateLimit-Remaining":"0"}});fallback++;assert.equal(opts.headers.Authorization,"Bearer "+env.GITHUB_READ_TOKEN);return Response.json(url.endsWith("/tags")?[]:[{ref:"refs/heads/main",object:{sha:a}}]);}
+  if(url.endsWith("/actions/permissions"))return Response.json({enabled:false});
+  if(url.includes("/matching-refs/"))return Response.json(url.endsWith("/tags")?[]:[{ref:"refs/heads/main",object:{sha:b}}]);
+  return Response.json({id:123,full_name:"OpenSource-Vault/"+target,private:true,fork:false,archived:false,disabled:false,description:"RepoVault source: example/project"});
+ };
+ const result=await checkNow(env,1);assert.equal(result.state,"changes");assert.equal(fallback,2);
+});

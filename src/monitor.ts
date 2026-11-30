@@ -1,3 +1,4 @@
+import {publicGithub,githubFailure} from "./public-github";
 import {Database,InputError} from "./resources";
 import {targetFor,submitJob,refreshJob} from "./jobs";
 import {inspectTarget} from "./targets";
@@ -40,13 +41,13 @@ export async function configureMonitor(db:Database,id:number,input:unknown){
   return monitorStatus(db,id);
 }
 class CheckError extends Error {}
-async function refs(repo:string,token?:string):Promise<Map<string,string>>{
+async function refs(repo:string,token?:string,publicToken?:string):Promise<Map<string,string>>{
   const result=new Map<string,string>();
   const headers:Record<string,string>={Accept:"application/vnd.github+json","User-Agent":"RepoVault","X-GitHub-Api-Version":"2022-11-28"};
   if(token){token=token.trim();if(!/^[A-Za-z0-9_-]{20,1024}$/.test(token))throw new CheckError("读取令牌格式异常");headers.Authorization="Bearer "+token;}
   for(const kind of ["heads","tags"]){
-    const r=await fetch("https://api.github.com/repos/"+repo+"/git/matching-refs/"+kind,{headers,redirect:"manual",signal:AbortSignal.timeout(10000)});
-    if(!r.ok)throw new CheckError((token?"目标":"上游")+"引用查询失败 (HTTP "+r.status+")；不存在、私有、权限不足或限流均不推断为已删除");
+    const r=token?await fetch("https://api.github.com/repos/"+repo+"/git/matching-refs/"+kind,{headers,redirect:"manual",signal:AbortSignal.timeout(10000)}):await publicGithub(repo,"/git/matching-refs/"+kind,publicToken);
+    if(!r.ok)throw new CheckError((token?"目标":"上游")+"引用查询失败 ("+githubFailure(r)+")");
     if(r.headers.get("Link")?.includes('rel="next"'))throw new CheckError("引用超过单页范围，停止自动同步");
     const reader=r.body?.getReader();
     if(!reader)throw new CheckError("GitHub 引用响应为空");
@@ -83,7 +84,7 @@ async function check(env:Env,m:Monitor,automatic:boolean){
       const active=(await all<Job>(db,"SELECT id,state,conclusion,publish FROM mirror_jobs WHERE resource_id=? AND state IN ('dispatching','submitted','unknown') LIMIT 1",c.id))[0];
       if(active){const run=await refreshJob(db,env.GITHUB_ACTIONS_TOKEN,active.id);await finish(db,m,"busy","已有任务："+run.state+(run.conclusion?" / "+run.conclusion:"")+"；本次不重复提交");return;}
     }
-    const source=await refs(c.source),target=await refs("OpenSource-Vault/"+c.target,env.GITHUB_READ_TOKEN);
+    const source=await refs(c.source,undefined,env.GITHUB_READ_TOKEN),target=await refs("OpenSource-Vault/"+c.target,env.GITHUB_READ_TOKEN);
     if(!source.size||!target.size)throw new CheckError("上游或目标引用为空，禁止自动同步");
     const d=compareRefs(source,target);
     const detail="新增 "+d.added+" · 不同 "+d.changed+" · 仅镜像保留 "+d.preserved;

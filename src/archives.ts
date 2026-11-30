@@ -1,3 +1,4 @@
+import {publicGithub,githubFailure} from "./public-github";
 import {Database,InputError} from "./resources";
 import {inspectTarget} from "./targets";
 const BASE="https://api.github.com/repos/OpenSource-Vault/vault-sync/actions";
@@ -80,10 +81,10 @@ export async function releaseCatalog(env:Env,id:number,release:number,page:numbe
  const row=(await all<{upstream_url:string}>(db,"SELECT upstream_url FROM resources WHERE id=? AND mode='mirror' AND status='registered'",id))[0];
  const source=row?.upstream_url.replace(/^https:\/\/github\.com\//,"");
  if(!source||! /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/.test(source)||[".",".."].includes(source.split("/")[1]))throw new InputError("Invalid source");
- const base="https://api.github.com/repos/"+source+"/releases";
- const url=latest?base+"/latest":base+(release?"/"+release+"/assets":"")+"?per_page=20&page="+page;
- const response=await fetch(url,{headers:{Accept:"application/vnd.github+json","User-Agent":"RepoVault","X-GitHub-Api-Version":"2022-11-28"},redirect:"manual",signal:AbortSignal.timeout(15000)});
- if(!response.ok)throw new InputError("上游发行列表读取失败 (HTTP "+response.status+")");
+ const base="/releases";
+ const path=latest?base+"/latest":base+(release?"/"+release+"/assets":"")+"?per_page=20&page="+page;
+ const response=await publicGithub(source,path,env.GITHUB_READ_TOKEN);
+ if(!response.ok)throw new InputError("上游发行列表读取失败 ("+githubFailure(response)+")");
  const reader=response.body?.getReader();if(!reader)throw new InputError("空响应");
  const decoder=new TextDecoder();let bytes=0,body="";
  try{while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>2000000){await reader.cancel();throw new InputError("发行列表超过读取上限");}body+=decoder.decode(value,{stream:true});}body+=decoder.decode();}
