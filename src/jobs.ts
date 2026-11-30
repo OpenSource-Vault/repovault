@@ -24,7 +24,7 @@ function headers(token: string) {
 export async function listJobs(db: Database) {
   return all<Job>(db, "SELECT * FROM mirror_jobs ORDER BY created_at DESC,id DESC LIMIT 100");
 }
-export async function submitJob(db: Database, token: string, input: unknown, autoGuard?: {revision:number;checkedAt:number}) {
+export async function submitJob(db: Database, token: string, input: unknown, autoGuard?: {revision:number;checkedAt:number}, requestId?:string) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new InputError("Invalid job");
   const x = input as Record<string,unknown>;
   const id = x.resourceId;
@@ -38,7 +38,8 @@ export async function submitJob(db: Database, token: string, input: unknown, aut
   if (x.publish && x.confirm !== target) throw new InputError("Confirm exact target repository name");
   if (x.publish && !(await all<Job>(db,"SELECT * FROM mirror_jobs WHERE resource_id=? AND source=? AND target=? AND publish=0 AND state='completed' AND conclusion='success' LIMIT 1",id,source,target)).length) throw new InputError("Successful validation required before publishing");
   const requestHeaders = headers(token);
-  const jobId = crypto.randomUUID();
+  const jobId = requestId??crypto.randomUUID();
+  if(!/^[0-9a-f-]{36}$/.test(jobId))throw new InputError("Invalid request ID");
   const guard = autoGuard ? " AND EXISTS (SELECT 1 FROM mirror_monitor WHERE resource_id=resources.id AND mode='sync' AND revision=? AND checked_at=?)" : "";
   const inserted = await write(db,"INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state) SELECT ?,id,?,?,?,'dispatching' FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=?"+guard+" ON CONFLICT DO NOTHING",jobId,source,target,x.publish?1:0,id,row.upstream_url,...(autoGuard?[autoGuard.revision,autoGuard.checkedAt]:[]));
   if (!inserted) throw new InputError("Active job exists or resource changed");

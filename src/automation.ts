@@ -1,0 +1,137 @@
+import {Database,InputError,normalize,register} from "./resources";
+import {targetFor,submitJob,refreshJob} from "./jobs";
+import {inspectTarget,prepareTarget} from "./targets";
+import {submitArchive,refreshArchive,releaseCatalog} from "./archives";
+type Env={DB?:Database;GITHUB_ACTIONS_TOKEN?:string;GITHUB_MIRROR_ADMIN_TOKEN?:string;GITHUB_READ_TOKEN?:string};
+type Queue={id:string;resource_id:number;source:string;target:string;strategy:string;retry_limit:number;phase:string;state:string;job_id:string;release_id:number;retries:number;next_at:number;lock_id:string;locked_at:number;detail:string;created_at:number;updated_at:number};
+const now=()=>Math.floor(Date.now()/1000);
+const DAY_LIMIT=10;
+async function all<T>(db:Database,sql:string,...args:(string|number)[]){const r=await db.prepare(sql).bind(...args).all<T>();if(!r.success)throw Error("Automation read failed");return r.results;}
+async function write(db:Database,sql:string,...args:(string|number)[]){const r=await db.prepare(sql).bind(...args).run();if(!r.success)throw Error("Automation write failed");return r.meta.changes;}
+function obj(x:unknown){if(!x||typeof x!=="object"||Array.isArray(x))throw new InputError("无效自动化操作");return x as Record<string,unknown>;}
+function id(x:unknown){if(typeof x!=="string"||! /^[0-9a-f-]{36}$/.test(x))throw new InputError("无效队列编号");return x;}
+async function row(db:Database,key:string){const q=(await all<Queue>(db,"SELECT * FROM automation_queue WHERE id=?",key))[0];if(!q)throw new InputError("任务不存在");return q;}
+export async function automationList(env:Env){
+ const db=env.DB!;
+ return {items:await all<Queue>(db,"SELECT * FROM automation_queue ORDER BY created_at DESC,id DESC LIMIT 100"),dispatches:(await all<{n:number}>(db,"SELECT count(*) n FROM automation_attempts WHERE created_at>?",now()-86400))[0].n,limit:DAY_LIMIT,configured:Boolean(env.GITHUB_ACTIONS_TOKEN&&env.GITHUB_MIRROR_ADMIN_TOKEN&&env.GITHUB_READ_TOKEN),scheduled:false};
+}
+async function plan(db:Database,x:Record<string,unknown>){
+ const resource=normalize({url:x.url,mode:"mirror",category:x.category??"other",tags:x.tags??"",notes:x.notes??""});
+ const source=resource.url.slice("https://github.com/".length),target=await targetFor(source);
+ if(source==="opensource-vault/"+target)throw new InputError("来源与目标相同");
+ const strategy=x.strategy,retry=x.retryLimit??2;
+ if(typeof strategy!=="string"||!["code","latest","full","once"].includes(strategy)||typeof retry!=="number"||!Number.isSafeInteger(retry)||retry<0||retry>2)throw new InputError("备份策略或重试上限无效");
+ const existing=(await all<{id:number;mode:string;status:string}>(db,"SELECT id,mode,status FROM resources WHERE upstream_url=?",resource.url))[0];
+ if(existing&&(existing.mode!=="mirror"||existing.status!=="registered"))throw new InputError("已有资源不是启用的镜像登记，请先明确修改保存方式或解除暂停");
+ return {resource,source,target,strategy,retryLimit:retry,existing:existing?.id??null};
+}
+export async function automationAction(env:Env,input:unknown){
+ const db=env.DB!,x=obj(input);
+ if(x.action==="preview")return plan(db,x);
+ if(x.action==="enqueue"){
+  if(!env.GITHUB_ACTIONS_TOKEN||!env.GITHUB_MIRROR_ADMIN_TOKEN||!env.GITHUB_READ_TOKEN)throw new InputError("现有 Actions、镜像管理和只读令牌须已配置");
+  const p=await plan(db,x);
+  if(x.confirm!==p.target||x.accept!==true)throw new InputError("必须确认完整私有目标名称及备份策略");
+  await register(db,p.resource);
+  const r=(await all<{id:number}>(db,"SELECT id FROM resources WHERE upstream_url=? AND mode='mirror' AND status='registered'",p.resource.url))[0];
+  if(!r)throw new InputError("资源状态已变化");
+  const key=crypto.randomUUID(),t=now();
+  const inserted=await write(db,"INSERT INTO automation_queue(id,resource_id,source,target,strategy,retry_limit,phase,state,created_at,updated_at) SELECT ?,id,?,?,?,?,'validate','ready',?,? FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=? ON CONFLICT DO NOTHING",key,p.source,p.target,p.strategy,p.retryLimit,t,t,r.id,p.resource.url);
+  if(!inserted)throw new InputError("已有未结束自动化任务，请继续原任务");
+  return row(db,key);
+ }
+ const key=id(x.id),q=await row(db,key);
+ if(x.action==="pause"){
+  if(!await write(db,"UPDATE automation_queue SET state='paused',updated_at=? WHERE id=? AND lock_id='' AND state IN ('ready','retry','waiting','blocked')",now(),key))throw new InputError("正在处理或任务已结束；请稍后暂停");
+  return row(db,key);
+ }
+ if(x.action==="resume"){
+  if(q.state!=="paused")throw new InputError("仅可恢复暂停任务；未知结果需要人工核对");
+  // A paused known job is reconciled rather than dispatched again.
+  await write(db,"UPDATE automation_queue SET state=CASE WHEN job_id<>'' THEN 'waiting' ELSE 'ready' END,next_at=0,updated_at=? WHERE id=? AND state='paused' AND lock_id=''",now(),key);
+  return row(db,key);
+ }
+ if(x.action==="reconcile"){
+  if(x.confirm!==q.target)throw new InputError("确认目标名称后仅重新核对，不盲目提交");
+  if(q.lock_id&&now()-q.locked_at<600)throw new InputError("原请求可能仍在执行，暂不解除锁");
+  if(!q.lock_id&&q.state!=="blocked")throw new InputError("仅可核对受阻或超时任务");
+  // Unknown create/dispatch is never automatically repeated. Only inspect or refresh its durable ID.
+  if(q.phase==="target"){
+   const t=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,q.resource_id);
+   if(t.state!=="ready")throw new InputError("目标尚未核实就绪，请在手动目标管理中处理后再核对");
+   await write(db,"UPDATE automation_queue SET phase='mirror',state='ready',lock_id='',locked_at=0,job_id='',retries=0,next_at=0,updated_at=? WHERE id=? AND lock_id=? AND state=?",now(),key,q.lock_id,q.state);
+  }else if(q.job_id){
+   const table=q.phase==="archive"?"archive_jobs":"mirror_jobs";
+   if(!(await all(db,"SELECT id FROM "+table+" WHERE id=?",q.job_id)).length)throw new InputError("未找到已记录工作流，不能证明未提交；请人工核查，禁止自动重发");
+   await write(db,"UPDATE automation_queue SET state='waiting',lock_id='',locked_at=0,next_at=0,updated_at=? WHERE id=? AND lock_id=? AND state=?",now(),key,q.lock_id,q.state);
+  }else throw new InputError("无可安全对账的远端请求，请人工检查");
+  return row(db,key);
+ }
+ if(x.action!=="tick")throw new InputError("未知自动化操作");
+ return advance(env,q);
+}
+async function advance(env:Env,q:Queue){
+ const db=env.DB!,t=now();
+ if(!["ready","waiting","retry"].includes(q.state)||q.next_at>t||q.lock_id)return q;
+ if(!env.GITHUB_ACTIONS_TOKEN||!env.GITHUB_MIRROR_ADMIN_TOKEN||!env.GITHUB_READ_TOKEN)throw new InputError("令牌未配置");
+ const lock=crypto.randomUUID();
+ // Serialize all automatic side effects; interrupted claims are not stolen automatically.
+ if(!await write(db,"UPDATE automation_queue SET lock_id=?,locked_at=?,updated_at=? WHERE id=? AND lock_id='' AND state=? AND phase=? AND updated_at=? AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'')",lock,t,t,q.id,q.state,q.phase,q.updated_at))return row(db,q.id);
+ const finish=async(phase:string,state:string,detail:string,job="",retries=0,next=0,release=q.release_id)=>{
+  await write(db,"UPDATE automation_queue SET phase=?,state=?,detail=?,job_id=?,retries=?,next_at=?,release_id=?,lock_id='',locked_at=0,updated_at=? WHERE id=? AND lock_id=?",phase,state,detail,job,retries,next,release,now(),q.id,lock);
+  return row(db,q.id);
+ };
+ try{
+  const active=(await all(db,"SELECT id FROM resources WHERE id=? AND upstream_url=? AND mode='mirror' AND status='registered'",q.resource_id,"https://github.com/"+q.source)).length;
+  if(!active)return finish(q.phase,"blocked","资源已暂停或改变保存方式",q.job_id,q.retries);
+  if(q.phase==="target"){
+   const target=await prepareTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,q.resource_id,{confirm:q.target});
+   if(target.state!=="ready")return finish(q.phase,"blocked","目标未核验就绪");
+   return finish("mirror","ready","私有目标已核验，Actions 已关闭");
+  }
+  if(q.phase==="catalog"){
+   const catalog=await releaseCatalog(env,q.resource_id,0,1,false);
+   if(!("releases" in catalog)||!catalog.releases)throw new InputError("发行列表异常");
+   if(!catalog.releases.length&&!catalog.next)return finish("done","completed","代码镜像已核验；上游当前无可归档发行版");
+   if(q.strategy==="latest"){
+    const latest=await releaseCatalog(env,q.resource_id,0,1,true);
+    if(!("latest" in latest)||!latest.latest)throw new InputError("未确认最新正式发行版");
+    return finish("archive","ready","已固定最新正式发行版 ID", "",0,0,latest.latest.id);
+   }
+   return finish("archive","ready","归档全部发行版（现有引擎最多100版、4 GiB/批）");
+  }
+  if(!["validate","mirror","archive"].includes(q.phase))return finish(q.phase,"blocked","未知阶段",q.job_id,q.retries);
+  if(q.job_id){
+   const job=q.phase==="archive"?await refreshArchive(env,q.job_id):await refreshJob(db,env.GITHUB_ACTIONS_TOKEN,q.job_id);
+   if(job.state==="completed"&&job.conclusion==="success"){
+    if(q.phase==="archive"){
+     if(!("archive_url" in job)||!job.archive_url)return finish(q.phase,"waiting","运行成功，仍需核验远端归档清单",q.job_id,q.retries,now()+60);
+     return finish("done","completed","本批归档运行及远端清单已确认；完整覆盖与独立恢复另行核验",q.job_id,q.retries);
+    }
+    if(q.phase==="validate")return finish("target","ready","源代码克隆验证通过");
+    return q.strategy==="code"?finish("done","completed","正式代码镜像步骤已核验"):finish("catalog","ready","正式代码镜像步骤已核验");
+   }
+   if(job.state==="completed"&&["failure","timed_out"].includes(job.conclusion||"")&&q.phase==="archive"&&q.retries<q.retry_limit){
+    return finish(q.phase,"retry","上次归档已结束且失败；下次由现有哈希复用引擎续备","",q.retries+1,now()+60*2**q.retries);
+   }
+   if(job.state==="rejected"||job.state==="completed")return finish(q.phase,"blocked","工作流未通过核验；保留原任务，不自动重复推送",q.job_id,q.retries);
+   return finish(q.phase,"waiting","等待工作流实际状态；未确认时禁止重新提交",q.job_id,q.retries,now()+15);
+  }
+  // Reserve a unique durable correlation ID before any network dispatch, and bound total daily automatic dispatches.
+  const used=(await all<{n:number}>(db,"SELECT count(*) n FROM automation_attempts WHERE created_at>?",t-86400))[0].n;
+  if(used>=DAY_LIMIT)return finish(q.phase,"retry","已达到每日自动提交上限（10次/滚动24小时）","",q.retries,t+3600);
+  const job=crypto.randomUUID();
+  if(!await write(db,"UPDATE automation_queue SET job_id=?,updated_at=? WHERE id=? AND lock_id=? AND job_id=''",job,now(),q.id,lock))throw Error("Lost queue claim");
+  q.job_id=job;
+  await write(db,"INSERT INTO automation_attempts(job_id,queue_id,created_at) VALUES(?,?,?)",job,q.id,t);
+  if(q.phase==="mirror"){
+   const target=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,q.resource_id);
+   if(target.state!=="ready")return finish(q.phase,"blocked","私有目标身份或 Actions 状态不再就绪",job,q.retries);
+  }
+  const request={resourceId:q.resource_id,publish:q.phase!=="validate",confirm:q.target,...(q.phase==="archive"&&q.release_id?{releaseId:q.release_id}:{})};
+  const submitted=q.phase==="archive"?await submitArchive(env,request,job):await submitJob(db,env.GITHUB_ACTIONS_TOKEN,request,undefined,job);
+  return finish(q.phase,submitted.state==="rejected"?"blocked":"waiting","已记录工作流请求；核对实际状态后才进入下一阶段",job,q.retries,now()+15);
+ }catch{
+  return finish(q.phase,"blocked","操作未确认；保留请求编号，先核对实际状态，不盲目重试",q.job_id,q.retries);
+ }
+}

@@ -1,3 +1,4 @@
+import {automationList,automationAction} from "./automation";
 import {libraryState,libraryMutation,searchLibrary} from "./library";
 import { syncStatus, checkSync, trackedSync, releaseWatchProjects, checkRelease, acknowledgeRelease } from "./sync-status";
 import { inventoryPage, inventoryProjects } from "./inventory";
@@ -36,6 +37,13 @@ const worker = {
     if(path.startsWith("/api/")&&request.method!=="GET"){
       const origin=request.headers.get("Origin");
       if((origin!==null&&!sameOrigin(request))||(!request.headers.has("Authorization")&&!sameOrigin(request)))return json({error:"Forbidden origin"},403);
+    }
+    if(path==="/api/automation"){
+      if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
+      if(!env.DB)return json({error:"Database not configured"},503);
+      try{return json(request.method==="GET"?await automationList(env):await automationAction(env,await readInput(request,16384)));}
+      catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"自动化请求未确认，请检查队列与实际任务，不要重复提交"},502);}
     }
     if(["/api/sync-status","/api/sync-check","/api/release-watch","/api/release-check","/api/release-ack"].includes(path)){
       const read=path==="/api/sync-status"||path==="/api/release-watch";
