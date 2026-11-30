@@ -1,3 +1,4 @@
+import {libraryState,libraryMutation,searchLibrary} from "./library";
 import { syncStatus, checkSync, trackedSync, releaseWatchProjects, checkRelease, acknowledgeRelease } from "./sync-status";
 import { inventoryPage, inventoryProjects } from "./inventory";
 import { indexConnection, indexHistory, indexDetail, indexCompare, indexRestore, saveInventory } from "./index-sync";
@@ -206,6 +207,16 @@ const worker = {
         }
         return json(await submitJob(env.DB,env.GITHUB_ACTIONS_TOKEN,input),202);
       } catch(e) { return e instanceof InputError ? json({error:e.message},400) : e instanceof JobLookupError ? json({error:e.message},502) : json({error:"任务请求异常，请先核对 GitHub 运行记录，不要重复提交"},502); }
+    }
+    if(path==="/api/library"||path==="/api/library/search"){
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
+      if(!env.DB)return json({error:"Database not configured"},503);
+      try{
+        if(path==="/api/library/search"&&request.method==="GET")return json(await searchLibrary(env.DB,new URL(request.url).searchParams));
+        if(path==="/api/library"&&request.method==="GET")return json(await libraryState(env.DB));
+        if(path==="/api/library"&&request.method==="POST")return json(await libraryMutation(env.DB,await readInput(request,65536)));
+        return json({error:"Method not allowed"},405);
+      }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"资源库操作失败，请核对配置与实际状态"},502);}
     }
     const managementId=/^\/api\/resources\/([1-9][0-9]*)\/(metadata|operations)$/.exec(path);
     if(path==="/api/resources/bulk"||path==="/api/resources/search"||managementId){
