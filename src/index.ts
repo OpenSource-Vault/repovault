@@ -1,7 +1,8 @@
 import { listOrganizationRepositories } from "./github";
 import { HTML, CSS, JS } from "./ui";
+import { Database, InputError, listResources, register, readInput } from "./resources";
 
-interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string }
+interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database }
 
 async function authorized(request: Request, key?: string): Promise<boolean> {
   if (!key || key.length < 32) return false;
@@ -29,8 +30,25 @@ function json(body: unknown, status = 200) {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
+    if (path === "/api/resources") {
+      if (!["GET", "POST"].includes(request.method)) return json({ error: "Method not allowed" }, 405);
+      if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({ error: "Service not configured" }, 503);
+      if (!(await authorized(request, env.REPOVAULT_ACCESS_KEY))) return json({ error: "Unauthorized" }, 401);
+      if (!env.DB) return json({ error: "Database not configured" }, 503);
+      try {
+        if (request.method === "POST") {
+          if (request.headers.get("Origin") && request.headers.get("Origin") !== new URL(request.url).origin) return json({ error: "Forbidden origin" }, 403);
+          return await register(env.DB, await readInput(request)) ? json({ status: "registered" }, 201) : json({ error: "Already registered" }, 409);
+        }
+        const offset = Number(new URL(request.url).searchParams.get("offset") ?? "0");
+        if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return json({ error: "Invalid offset" }, 400);
+        return json(await listResources(env.DB, offset));
+      } catch (e) {
+        return e instanceof InputError ? json({ error: e.message }, 400) : json({ error: "Database request failed" }, 502);
+      }
+    }
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-    if (path === "/health") return json({ service: "repovault", version: "0.1.0-dev" });
+    if (path === "/health") return json({ service: "repovault", version: "0.2.0-dev" });
     const assets: Record<string, [string, string]> = { "/": [HTML, "text/html"], "/style.css": [CSS, "text/css"], "/app.js": [JS, "text/javascript"] };
     if (Object.hasOwn(assets, path)) {
       const [body, type] = assets[path];
