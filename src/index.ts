@@ -1,4 +1,5 @@
-import { indexConnection, syncIndex, indexHistory, indexDetail, indexCompare, indexRestore } from "./index-sync";
+import { inventoryPage, inventoryProjects } from "./inventory";
+import { indexConnection, syncIndex, indexHistory, indexDetail, indexCompare, indexRestore, saveInventory } from "./index-sync";
 import { exportBackup, indexSnapshot, previewRestore, restoreBackup, auditEvent, auditRoute, listAudit } from "./backup";
 import { listOrganizationRepositories, GitHubReadError } from "./github";
 import { bulkRegister, cachedMetadata, fetchMetadata, searchResources, operationStatus, operate } from "./management";
@@ -33,6 +34,18 @@ const worker = {
     if(path.startsWith("/api/")&&request.method!=="GET"){
       const origin=request.headers.get("Origin");
       if((origin!==null&&!sameOrigin(request))||(!request.headers.has("Authorization")&&!sameOrigin(request)))return json({error:"Forbidden origin"},403);
+    }
+    if(["/api/inventory-projects","/api/inventory","/api/inventory-save"].includes(path)){
+      const write=path==="/api/inventory-save";
+      if(request.method!==(write?"POST":"GET"))return json({error:"Method not allowed"},405);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
+      if(!env.DB)return json({error:"Database not configured"},503);
+      const q=new URL(request.url).searchParams;
+      try{
+        if(path==="/api/inventory-projects")return json(await inventoryProjects(env.DB,Number(q.get("offset")||0)));
+        if(path==="/api/inventory")return json(await inventoryPage(env,Number(q.get("id")),Number(q.get("page")||1)));
+        return json(await saveInventory(env,await readInput(request,4096)));
+      }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"备份清单核验失败，不能认定文件缺失"},502);}
     }
     if(["/api/index-history","/api/index-detail","/api/index-compare","/api/index-restore"].includes(path)){
       const write=path==="/api/index-restore";

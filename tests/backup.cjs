@@ -179,3 +179,22 @@ test("Index history rejects unsafe digest and cross-origin restore",async t=>{
  assert.equal((await worker.fetch(new Request(base+"/api/index-detail?digest=../../README.md",{headers:{Authorization:"Bearer "+secret}}),env)).status,400);
  assert.equal((await worker.fetch(new Request(base+"/api/index-restore",{method:"POST",headers:{Authorization:"Bearer "+secret,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),env)).status,403);
 });
+
+test("inventory evidence rejects changed bytes, draft and unexpected assets",()=>{
+ const {verifyManifest}=require(path.join(out,"inventory.js"));
+ const sha="a".repeat(64),source="example/project",target="mirror-example-project",row={id:7,tag_name:"repovault-archive-1-1-r2",draft:false};
+ const meta={id:1,name:"manifest.json"},asset={id:8,name:"asset-2-3.bin",size:42,digest:"sha256:"+sha,state:"uploaded"};
+ const data={version:1,source,releases:[{id:2,tag_name:"v1"}],files:[{path:"assets/2/3",size:42,sha256:sha,asset:{id:3,size:42},name:"file.zip"}]};
+ assert.equal(verifyManifest(source,target,row,[meta,asset],data).assets[0].archive_asset_id,8);
+ assert.throws(()=>verifyManifest(source,target,row,[meta,{...asset,digest:"sha256:"+"b".repeat(64)}],data),/摘要/);
+ assert.throws(()=>verifyManifest(source,target,{...row,draft:true},[meta,asset],data),/格式/);
+ assert.throws(()=>verifyManifest(source,target,row,[meta,asset,{id:9,name:"extra"}],data),/额外/);
+ assert.throws(()=>verifyManifest(source,target,row,[meta,asset],{...data,source:"another/project"}),/来源/);
+ const batch=verifyManifest(source,target,row,[meta],{...data,files:[],scope:{kind:"release_batch_index"}});
+ assert.equal(batch.kind,"batch_index");assert.equal(batch.assets.length,0);
+});
+test("inventory API requires authorization and safe origin",async t=>{
+ const {db}=fixture(t),secret="sample-very-long-access-key-1234567890",env={DB:db,REPOVAULT_ACCESS_KEY:secret};
+ assert.equal((await worker.fetch(new Request("https://example.test/api/inventory?id=1"),env)).status,401);
+ assert.equal((await worker.fetch(new Request("https://example.test/api/inventory-save",{method:"POST",headers:{Authorization:"Bearer "+secret,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),env)).status,403);
+});

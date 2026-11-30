@@ -1,4 +1,5 @@
 import {Database,InputError} from "./resources";
+import {inventoryPage} from "./inventory";
 import {checksum,indexSnapshot,verifyIndexBackup,previewRestore,restoreBackup} from "./backup";
 const REPO="OpenSource-Vault/opensource-index", ID=1476913773, BRANCH="main";
 const BASE="https://api.github.com/repos/"+REPO, WEB="https://github.com/"+REPO;
@@ -145,4 +146,37 @@ export async function indexRestore(env:Env,input:unknown){
  const item=await getSnapshot(t,digestValue(x.digest));
  if(item.sha256!==x.confirm)throw new InputError("快照校验值已变化，请重新预检");
  return restoreBackup(env.DB!,{backup:item.backup,confirm:x.confirm});
+}
+
+export async function saveInventory(env:Env&{GITHUB_READ_TOKEN?:string;GITHUB_MIRROR_ADMIN_TOKEN?:string},input:unknown){
+ if(!input||typeof input!=="object"||Array.isArray(input))throw new InputError("请先生成归档清单");
+ const x=input as Record<string,unknown>;
+ if(Object.keys(x).length!==4||x.confirm!==REPO||typeof x.resourceId!=="number"||typeof x.page!=="number"||typeof x.contentSha256!=="string"||!SHA.test(x.contentSha256))throw new InputError("无效清单确认");
+ const t=token(env),record=await inventoryPage(env,x.resourceId,x.page);
+ if(record.contentSha256!==x.contentSha256)throw new InputError("远端清单已变化，请重新核验");
+ if(!record.counts.verified&&record.body.code.state!=="default_ref_verified")throw new InputError("没有通过核验的备份证据");
+ const path="catalogs/"+record.contentSha256+".json",raw=JSON.stringify(record);
+ if(new TextEncoder().encode(raw).length>1048576)throw new InputError("清单超过1 MiB");
+ async function existing(){
+  const res=await request(t,"/contents/"+path+"?ref="+BRANCH);
+  if(res.status===404)return false;
+  if(!res.ok)throw new InputError("读取索引清单失败 (HTTP "+res.status+")");
+  const v=await bounded(res);
+  if(v.type!=="file"||v.path!==path||v.encoding!=="base64"||typeof v.content!=="string")throw new InputError("已有清单格式异常");
+  const saved=JSON.parse(decode(v.content));
+  if(saved.contentSha256!==record.contentSha256||await checksum(saved.body)!==record.contentSha256)throw new InputError("已有清单摘要异常，拒绝覆盖");
+  return true;
+ }
+ await identity(t);
+ const url=WEB+"/blob/"+BRANCH+"/"+path;
+ if(await existing())return {state:"unchanged",url};
+ await identity(t);
+ let created=false;
+ try{const res=await request(t,"/contents/"+path,"PUT",{message:"Archive verified inventory "+record.contentSha256.slice(0,12),content:encode(raw),branch:BRANCH});
+ if(res.status===201)created=true;
+ else if(![409,422,500,502,503,504].includes(res.status))throw new InputError("GitHub 拒绝清单写入 (HTTP "+res.status+")");
+ }catch(e){if(e instanceof InputError)throw e;}
+ await identity(t);
+ if(await existing())return {state:created?"saved":"reconciled",url};
+ throw new InputError("清单写入结果未知，请核对后重新确认");
 }
