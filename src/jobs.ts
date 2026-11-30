@@ -1,0 +1,72 @@
+import { Database, InputError } from "./resources";
+const BASE = "https://api.github.com/repos/OpenSource-Vault/vault-sync/actions";
+type Job = { id: string; resource_id: number; source: string; target: string; publish: number; state: string; run_id: number | null; conclusion: string | null };
+async function all<T>(db: Database, sql: string, ...args: (string|number)[]): Promise<T[]> {
+  const result = await db.prepare(sql).bind(...args).all<T>();
+  if (!result.success) throw Error("Database read failed");
+  return result.results;
+}
+async function write(db: Database, sql: string, ...args: (string|number)[]) {
+  const result = await db.prepare(sql).bind(...args).run();
+  if (!result.success) throw Error("Database write failed");
+  return result.meta.changes;
+}
+export async function targetFor(source: string) {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source)));
+  const suffix = Array.from(hash.slice(0,8), x => x.toString(16).padStart(2,"0")).join("");
+  return "mirror-" + source.replace("/", "-").slice(0,70) + "-" + suffix;
+}
+function headers(token: string) {
+  return {Authorization:"Bearer "+token, Accept:"application/vnd.github+json", "User-Agent":"RepoVault", "X-GitHub-Api-Version":"2026-03-10", "Content-Type":"application/json"};
+}
+export async function listJobs(db: Database) {
+  return all<Job>(db, "SELECT * FROM mirror_jobs ORDER BY created_at DESC,id DESC LIMIT 100");
+}
+export async function submitJob(db: Database, token: string, input: unknown) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new InputError("Invalid job");
+  const x = input as Record<string,unknown>;
+  const id = x.resourceId;
+  if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1 || typeof x.publish !== "boolean") throw new InputError("Invalid job fields");
+  const row = (await all<{upstream_url:string}>(db,"SELECT upstream_url FROM resources WHERE id=? AND mode='mirror' AND status='registered'",id))[0];
+  if (!row) throw new InputError("Active mirror registration required");
+  const source = row.upstream_url.replace(/^https:\/\/github\.com\//,"");
+  if (!/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/.test(source) || source.split("/")[1] === "." || source.split("/")[1] === "..") throw new InputError("Invalid source");
+  const target = await targetFor(source);
+  if (source === "opensource-vault/"+target) throw new InputError("Source equals target");
+  if (x.publish && x.confirm !== target) throw new InputError("Confirm exact target repository name");
+  const jobId = crypto.randomUUID();
+  const inserted = await write(db,"INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state) SELECT ?,id,?,?,?,'dispatching' FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=? ON CONFLICT DO NOTHING",jobId,source,target,x.publish?1:0,id,row.upstream_url);
+  if (!inserted) throw new InputError("Active job exists or resource changed");
+  let state = "unknown", runId = 0;
+  try {
+    const response = await fetch(BASE+"/workflows/manual-mirror.yml/dispatches",{method:"POST",headers:headers(token),redirect:"error",body:JSON.stringify({ref:"main",inputs:{source,target,publish:x.publish,request_id:jobId}})});
+    if (response.status === 200) {
+      const body = await response.json() as {workflow_run_id?:number};
+      if (Number.isSafeInteger(body.workflow_run_id) && body.workflow_run_id! > 0) {runId=body.workflow_run_id!;state="submitted";}
+    } else if ([400,401,403,404,422].includes(response.status)) state="rejected";
+  } catch { /* uncertain delivery: never automatically retry */ }
+  await write(db,"UPDATE mirror_jobs SET state=?,run_id=NULLIF(?,0),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='dispatching'",state,runId,jobId);
+  return {id:jobId,target,state,run_id:runId||null};
+}
+export async function refreshJob(db: Database, token: string, id: string) {
+  const job = (await all<Job>(db,"SELECT * FROM mirror_jobs WHERE id=?",id))[0];
+  if (!job) throw new InputError("Job not found");
+  if (!["submitted","unknown","dispatching"].includes(job.state)) return job;
+  let runId=job.run_id;
+  if (!runId) {
+    const response=await fetch(BASE+"/workflows/manual-mirror.yml/runs?event=workflow_dispatch&per_page=100",{headers:headers(token),redirect:"error"});
+    if (!response.ok) throw Error("GitHub lookup failed");
+    const data=await response.json() as {workflow_runs:{id:number;display_title:string}[]};
+    const match=data.workflow_runs.filter(r=>r.display_title==="RepoVault "+id);
+    if (match.length!==1 || !Number.isSafeInteger(match[0].id) || match[0].id<1) return job;
+    runId=match[0].id;
+  }
+  const response=await fetch(BASE+"/runs/"+runId,{headers:headers(token),redirect:"error"});
+  if (!response.ok) throw Error("GitHub lookup failed");
+  const run=await response.json() as {id:number;display_title:string;status:string;conclusion:string|null};
+  if (run.id!==runId || run.display_title!=="RepoVault "+id) throw Error("Run identity mismatch");
+  const done=run.status==="completed";
+  const conclusion=done?(run.conclusion||"unknown"):"";
+  await write(db,"UPDATE mirror_jobs SET state=?,run_id=?,conclusion=NULLIF(?,''),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state IN ('submitted','unknown','dispatching')",done?"completed":"submitted",runId,conclusion,id);
+  return {...job,state:done?"completed":"submitted",run_id:runId,conclusion:conclusion||null};
+}
