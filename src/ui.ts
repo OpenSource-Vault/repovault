@@ -5,7 +5,7 @@ export const HTML = `<!doctype html>
 <section id="login" class="panel"><h2>访问私有资源库</h2><label for="key">管理访问密钥</label><input id="key" type="password" autocomplete="off" placeholder="输入独立访问密钥"><button id="connect" class="primary">连接资源库</button><p class="muted">密钥仅用于本次页面会话，不是 GitHub Token。</p></section>
 <p id="notice" role="status" aria-live="polite"></p>
 <section id="dashboard" hidden><div class="stats"><div class="panel"><span>全部仓库</span><strong id="total">0</strong></div><div class="panel"><span>Fork</span><strong id="forks">0</strong></div><div class="panel"><span>镜像命名</span><strong id="mirrors">0</strong></div><div class="panel"><span>已归档</span><strong id="archived">0</strong></div></div>
-<div class="toolbar"><h2>仓库列表</h2><button id="refresh">刷新</button></div><div class="filters"><input id="search" type="search" placeholder="搜索名称、描述、语言或标签" aria-label="搜索仓库"><select id="filter" aria-label="筛选类型"><option value="all">全部类型</option><option value="fork">Fork</option><option value="mirror">镜像命名</option><option value="other">其他仓库</option><option value="archived">已归档</option></select></div><p class="muted" id="count"></p><div id="list"></div><section class="registry"><div class="toolbar"><h2>我的资源登记</h2><button id="registry-refresh">刷新</button></div><div class="panel registration"><label for="source">GitHub 仓库链接</label><input id="source" type="url" placeholder="https://github.com/OWNER/REPO"><label for="mode">管理方式</label><select id="mode"><option value="star">收藏记录</option><option value="fork">Fork 计划</option><option value="mirror">独立镜像计划</option><option value="snapshot">历史快照计划</option></select><label for="category">分类</label><input id="category" maxlength="60" placeholder="例如 iOS、AI、工具"><label for="tags">标签（逗号分隔）</label><input id="tags" maxlength="300"><label for="notes">备注</label><textarea id="notes" maxlength="2000" rows="3"></textarea><label for="resource-status">管理状态</label><select id="resource-status"><option value="registered">正常登记</option><option value="paused">暂停管理</option></select><button class="primary" id="register">保存登记</button><button id="cancel-edit" hidden>取消编辑</button><p class="muted">仅登记计划，不创建 GitHub 仓库、不触发备份，也不执行 GitHub Star。</p></div><p id="registry-notice" role="status"></p><div class="filters"><button id="export-json">JSON 导出</button><button id="export-csv">CSV 导出</button><button id="export-md">Markdown 导出</button></div><div id="registry-list"></div><button id="registry-more" hidden>加载更多</button></section></section>
+<div class="toolbar"><h2>仓库列表</h2><button id="refresh">刷新</button></div><div class="filters"><input id="search" type="search" placeholder="搜索名称、描述、语言或标签" aria-label="搜索仓库"><select id="filter" aria-label="筛选类型"><option value="all">全部类型</option><option value="fork">Fork</option><option value="mirror">镜像命名</option><option value="other">其他仓库</option><option value="archived">已归档</option></select></div><p class="muted" id="count"></p><div id="list"></div><section class="registry"><div class="toolbar"><h2>我的资源登记</h2><button id="registry-refresh">刷新</button></div><div class="panel registration"><label for="source">GitHub 仓库链接</label><input id="source" type="url" placeholder="https://github.com/OWNER/REPO"><label for="mode">管理方式</label><select id="mode"><option value="star">收藏记录</option><option value="fork">Fork 计划</option><option value="mirror">独立镜像计划</option><option value="snapshot">历史快照计划</option></select><label for="category">分类</label><input id="category" maxlength="60" placeholder="例如 iOS、AI、工具"><label for="tags">标签（逗号分隔）</label><input id="tags" maxlength="300"><label for="notes">备注</label><textarea id="notes" maxlength="2000" rows="3"></textarea><label for="resource-status">管理状态</label><select id="resource-status"><option value="registered">正常登记</option><option value="paused">暂停管理</option></select><button class="primary" id="register">保存登记</button><button id="cancel-edit" hidden>取消编辑</button><p class="muted">仅登记计划，不创建 GitHub 仓库、不触发备份，也不执行 GitHub Star。</p></div><p id="registry-notice" role="status"></p><div class="filters"><button id="export-json">JSON 导出</button><button id="export-csv">CSV 导出</button><button id="export-md">Markdown 导出</button></div><div id="registry-list"></div><button id="registry-more" hidden>加载更多</button></section><section class="registry"><div class="toolbar"><h2>镜像任务中心</h2><button id="jobs-refresh">读取任务</button></div><p class="muted">先验证克隆；正式发布需已创建并绑定的私有目标。任务接受不代表成功备份。</p><p id="jobs-notice" role="status"></p><div id="jobs-list"></div></section></section>
 </main><footer>RepoVault · 资源登记开发预览 · 镜像命名不代表已验证备份</footer></body></html>`;
 
 export const CSS = `
@@ -46,14 +46,14 @@ async function load(){
     const response=await fetch("/api/repositories",{headers:{Authorization:"Bearer "+key},cache:"no-store"});
     const data=await response.json();if(g!==generation)return;
     if(!response.ok)throw Error(response.status===401?"访问密钥错误":response.status===503?"服务端尚未配置":"无法读取 GitHub 仓库");
-    repos=data.repositories;$("login").hidden=true;$("dashboard").hidden=false;$("logout").hidden=false;$("notice").textContent="已连接";render();loadRegistry();
+    repos=data.repositories;$("login").hidden=true;$("dashboard").hidden=false;$("logout").hidden=false;$("notice").textContent="已连接";render();loadRegistry();loadJobs();
   }catch(e){if(g===generation)$("notice").textContent=e.message;}
   finally{if(g===generation){$("connect").disabled=false;$("refresh").disabled=false;}}
 }
 $("connect").onclick=()=>{sessionEpoch++;key=$("key").value;$("key").value="";load();};
 $("refresh").onclick=load;
 $("search").oninput=render;$("filter").onchange=render;
-$("logout").onclick=()=>{generation++;sessionEpoch++;key="";repos=[];$("list").replaceChildren();resetRegistry();$("dashboard").hidden=true;$("logout").hidden=true;$("login").hidden=false;$("notice").textContent="已退出";$("connect").disabled=false;$("refresh").disabled=false;};
+$("logout").onclick=()=>{generation++;sessionEpoch++;key="";repos=[];$("list").replaceChildren();resetRegistry();resetJobs();$("dashboard").hidden=true;$("logout").hidden=true;$("login").hidden=false;$("notice").textContent="已退出";$("connect").disabled=false;$("refresh").disabled=false;};
 
 let registryGeneration=0, nextOffset=null, saving=false, editingId=null;
 function clearEdit(){editingId=null;$("source").disabled=false;$("register").textContent="保存登记";$("cancel-edit").hidden=true;$("resource-status").value="registered";$("resource-status").disabled=true;for(const id of ["source","category","tags","notes"])$(id).value="";$("mode").value="star";}
@@ -81,7 +81,7 @@ async function loadRegistry(append=false){
       link.href=r.upstream_url;link.target="_blank";link.rel="noopener noreferrer";
       const labels={star:"收藏记录",fork:"Fork 计划",mirror:"独立镜像计划",snapshot:"快照计划"};
       card.append(link,el("p",(labels[r.mode]||r.mode)+" · "+r.category+" · "+(r.status==="paused"?"已暂停":"已登记"),"muted"),el("p",r.tags||"无标签","muted"),el("p",r.notes||"无备注"));
-      const edit=el("button","编辑 / 暂停");edit.onclick=()=>editResource(r);card.append(edit);$("registry-list").append(card);
+      const edit=el("button","编辑 / 暂停");edit.onclick=()=>editResource(r);card.append(edit);if(r.mode==="mirror"&&r.status==="registered"){const start=el("button","验证镜像");start.onclick=()=>submitMirror(r.id,false);card.append(start);}$("registry-list").append(card);
     }
     nextOffset=data.nextOffset;$("registry-more").hidden=nextOffset===null;
     $("registry-notice").textContent=$("registry-list").children.length?"":"尚未登记资源";
@@ -114,4 +114,48 @@ async function exportRegistry(format){
   }catch(e){if(session===sessionEpoch)$("registry-notice").textContent=e.message;}
 }
 for(const format of ["json","csv","md"])$("export-"+format).onclick=()=>exportRegistry(format);
+let jobsEpoch=0, jobBusy=false;
+function resetJobs(){jobsEpoch++;jobBusy=false;$("jobs-list").replaceChildren();$("jobs-notice").textContent="";}
+async function jobRequest(path,body){
+  const opts={headers:{Authorization:"Bearer "+key},cache:"no-store"};
+  if(body!==undefined){opts.method="POST";opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body);}
+  const res=await fetch(path,opts),data=await res.json();
+  if(!res.ok)throw Error(data.error||"任务请求失败");
+  return data;
+}
+async function loadJobs(){
+  const session=sessionEpoch,seq=++jobsEpoch;
+  try{
+    const data=await jobRequest("/api/jobs");
+    if(session!==sessionEpoch||seq!==jobsEpoch||!key)return;
+    $("jobs-list").replaceChildren();
+    for(const j of data.jobs){
+      const card=el("article",undefined,"repo");
+      card.append(el("strong",j.source),el("p","目标："+j.target,"muted"),el("p",(j.publish?"正式推送":"仅验证")+" · "+j.state+(j.conclusion?" / "+j.conclusion:""),"muted"),el("p","任务 ID："+j.id,"muted"));
+      if(j.run_id){const a=el("a","查看 GitHub Actions");a.href="https://github.com/OpenSource-Vault/vault-sync/actions/runs/"+j.run_id;a.target="_blank";a.rel="noopener noreferrer";card.append(a);}
+      if(["submitted","unknown","dispatching"].includes(j.state)){const b=el("button","核对运行状态");b.onclick=()=>refreshMirror(j.id);card.append(b);}
+      if(!j.publish&&j.state==="completed"&&j.conclusion==="success"){const b=el("button","正式推送");b.onclick=()=>submitMirror(j.resource_id,true,j.target);card.append(b);}
+      $("jobs-list").append(card);
+    }
+    $("jobs-notice").textContent=data.jobs.length?"":"暂无镜像任务";
+  }catch(e){if(session===sessionEpoch&&seq===jobsEpoch)$("jobs-notice").textContent=e.message;}
+}
+async function submitMirror(id,publish,target){
+  if(!key||jobBusy)return;
+  const session=sessionEpoch;let confirmation="";
+  if(publish){confirmation=prompt("确认有权备份且目标私有仓库已配置。输入完整目标名称："+target)||"";if(confirmation!==target)return;}
+  else if(!confirm("启动一次 GitHub Actions 验证？可能消耗组织额度，不会推送代码。"))return;
+  jobBusy=true;
+  try{const j=await jobRequest("/api/jobs",{resourceId:id,publish,confirm:confirmation});if(session!==sessionEpoch)return;await loadJobs();if(session===sessionEpoch)$("jobs-notice").textContent="任务状态："+j.state+"；请核对实际运行结果。";}
+  catch(e){if(session===sessionEpoch)$("jobs-notice").textContent=e.message;}
+  finally{if(session===sessionEpoch)jobBusy=false;}
+}
+async function refreshMirror(id){
+  if(!key||jobBusy)return;
+  const session=sessionEpoch;jobBusy=true;
+  try{await jobRequest("/api/jobs/"+id+"/refresh",{});if(session===sessionEpoch)await loadJobs();}
+  catch(e){if(session===sessionEpoch)$("jobs-notice").textContent=e.message;}
+  finally{if(session===sessionEpoch)jobBusy=false;}
+}
+$("jobs-refresh").onclick=loadJobs;
 `;
