@@ -17,7 +17,7 @@ export const CSS = `
 export const JS = `
 "use strict";
 const $ = id => document.getElementById(id);
-let key = "", repos = [], generation = 0;
+let key = "", repos = [], generation = 0, sessionEpoch = 0;
 const mode = r => r.fork ? "fork" : r.full_name.split("/")[1].startsWith("mirror-") ? "mirror" : "other";
 function el(tag,text,cls){const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x;}
 function render(){
@@ -50,27 +50,27 @@ async function load(){
   }catch(e){if(g===generation)$("notice").textContent=e.message;}
   finally{if(g===generation){$("connect").disabled=false;$("refresh").disabled=false;}}
 }
-$("connect").onclick=()=>{key=$("key").value;$("key").value="";load();};
+$("connect").onclick=()=>{sessionEpoch++;key=$("key").value;$("key").value="";load();};
 $("refresh").onclick=load;
 $("search").oninput=render;$("filter").onchange=render;
-$("logout").onclick=()=>{generation++;key="";repos=[];$("list").replaceChildren();resetRegistry();$("dashboard").hidden=true;$("logout").hidden=true;$("login").hidden=false;$("notice").textContent="已退出";$("connect").disabled=false;$("refresh").disabled=false;};
+$("logout").onclick=()=>{generation++;sessionEpoch++;key="";repos=[];$("list").replaceChildren();resetRegistry();$("dashboard").hidden=true;$("logout").hidden=true;$("login").hidden=false;$("notice").textContent="已退出";$("connect").disabled=false;$("refresh").disabled=false;};
 
 let registryGeneration=0, nextOffset=null, saving=false;
 function resetRegistry(){
   registryGeneration++;nextOffset=null;saving=false;
   $("registry-list").replaceChildren();$("registry-notice").textContent="";
   $("registry-more").hidden=true;$("register").disabled=false;
-  for(const id of ["source","category","tags","notes"])$(""+id).value="";
+  for(const id of ["source","category","tags","notes"])$(id).value="";
   $("mode").value="star";
 }
 async function loadRegistry(append=false){
-  const g=++registryGeneration, session=generation, offset=append?nextOffset:0;
+  const g=++registryGeneration, session=sessionEpoch, offset=append?nextOffset:0;
   if(offset===null)return;
   $("registry-more").hidden=true;
   $("registry-notice").textContent="读取登记记录…";
   try{
     const res=await fetch("/api/resources?offset="+offset,{headers:{Authorization:"Bearer "+key},cache:"no-store"});
-    const data=await res.json();if(g!==registryGeneration||session!==generation||!key)return;
+    const data=await res.json();if(g!==registryGeneration||session!==sessionEpoch||!key)return;
     if(!res.ok)throw Error(res.status===503?"数据库尚未配置":"无法读取登记记录");
     if(!append)$("registry-list").replaceChildren();
     for(const r of data.resources){
@@ -82,7 +82,7 @@ async function loadRegistry(append=false){
     }
     nextOffset=data.nextOffset;$("registry-more").hidden=nextOffset===null;
     $("registry-notice").textContent=$("registry-list").children.length?"":"尚未登记资源";
-  }catch(e){if(g===registryGeneration&&session===generation)$("registry-notice").textContent=e.message;}
+  }catch(e){if(g===registryGeneration&&session===sessionEpoch)$("registry-notice").textContent=e.message;}
 }
 async function saveResource(){
   if(saving||!key)return;
@@ -90,13 +90,13 @@ async function saveResource(){
   try{
     const data={url:$("source").value,mode:$("mode").value,category:$("category").value.trim()||"other",tags:$("tags").value,notes:$("notes").value};
     const res=await fetch("/api/resources",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify(data)});
-    if(session!==generation||!key)return;
+    if(session!==sessionEpoch||!key)return;
     if(!res.ok)throw Error(res.status===409?"这个仓库已登记":res.status===503?"数据库尚未配置":res.status===400?"请检查仓库链接和字段长度":"保存失败");
     for(const id of ["source","category","tags","notes"])$(id).value="";
     await loadRegistry();
-    if(session===generation)$("registry-notice").textContent="登记成功（未触发备份）";
-  }catch(e){if(session===generation)$("registry-notice").textContent=e.message;}
-  finally{if(session===generation){saving=false;$("register").disabled=false;}}
+    if(session===sessionEpoch)$("registry-notice").textContent="登记成功（未触发备份）";
+  }catch(e){if(session===sessionEpoch)$("registry-notice").textContent=e.message;}
+  finally{if(session===sessionEpoch){saving=false;$("register").disabled=false;}}
 }
 $("register").onclick=saveResource;$("registry-refresh").onclick=()=>loadRegistry();$("registry-more").onclick=()=>loadRegistry(true);
 `;
