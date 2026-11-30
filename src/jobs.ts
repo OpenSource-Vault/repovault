@@ -34,6 +34,7 @@ export async function submitJob(db: Database, token: string, input: unknown) {
   const target = await targetFor(source);
   if (source === "opensource-vault/"+target) throw new InputError("Source equals target");
   if (x.publish && x.confirm !== target) throw new InputError("Confirm exact target repository name");
+  if (x.publish && !(await all<Job>(db,"SELECT * FROM mirror_jobs WHERE resource_id=? AND source=? AND target=? AND publish=0 AND state='completed' AND conclusion='success' LIMIT 1",id,source,target)).length) throw new InputError("Successful validation required before publishing");
   const jobId = crypto.randomUUID();
   const inserted = await write(db,"INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state) SELECT ?,id,?,?,?,'dispatching' FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=? ON CONFLICT DO NOTHING",jobId,source,target,x.publish?1:0,id,row.upstream_url);
   if (!inserted) throw new InputError("Active job exists or resource changed");
