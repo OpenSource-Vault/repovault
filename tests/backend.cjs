@@ -69,6 +69,32 @@ test('read-only backend authorization and response filtering', async () => {
     const followed=await worker.fetch(req('/api/repositories',key),{...env,GITHUB_READ_TOKEN:" "+env.GITHUB_READ_TOKEN+"\n"});
     assert.equal(followed.status,200);
     assert.equal(redirects,2);
+    let probes=0;
+    global.fetch=async(url,opts)=>{
+      probes++;
+      if(url.includes("/actions/workflows/")){
+        assert.equal(opts.headers.Authorization,"Bearer "+env.GITHUB_READ_TOKEN);
+        return Response.json({id:123,path:".github/workflows/manual-mirror.yml",state:"active"});
+      }
+      return Response.json([{id:1,full_name:"OpenSource-Vault/repovault"}]);
+    };
+    const diagEnv={...env,GITHUB_ACTIONS_TOKEN:env.GITHUB_READ_TOKEN,DB:{prepare(sql){assert.match(sql,/^SELECT/);return {bind(){return {async all(){return {success:true,results:[{resources:0,jobs:0}]}}}}}}}};
+    assert.equal((await worker.fetch(req('/api/diagnostics'),diagEnv)).status,401);
+    assert.equal(probes,0);
+    const diag=await worker.fetch(req('/api/diagnostics',key),diagEnv);
+    const checks=await diag.json();
+    assert.equal(checks.database.state,"ok");
+    assert.equal(checks.githubRead.count,1);
+    assert.equal(checks.githubActions.state,"ok");
+    assert.equal(probes,2);
+    assert(!JSON.stringify(checks).includes(env.GITHUB_READ_TOKEN));
+    global.fetch=async()=>new Response("private detail",{status:403});
+    const failure=await worker.fetch(req('/api/diagnostics',key),{...diagEnv,DB:undefined});
+    const bad=await failure.json();
+    assert.equal(bad.database.state,"missing");
+    assert.equal(bad.githubRead.httpStatus,403);
+    assert.equal(bad.githubActions.httpStatus,403);
+    assert(!JSON.stringify(bad).includes("private detail"));
     const page = await worker.fetch(req('/'), {});
     assert.equal(page.status, 200);
     assert.match(await page.text(), /RepoVault/);

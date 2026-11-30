@@ -4,6 +4,7 @@ import { MANIFEST, ICON, ICON_PNG, SW } from "./pwa";
 import { Database, InputError, listResources, register, readInput, updateResource, exportResources } from "./resources";
 
 import { listJobs, submitJob, refreshJob } from "./jobs";
+import { diagnose } from "./diagnostics";
 
 interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string }
 
@@ -33,6 +34,12 @@ function json(body: unknown, status = 200) {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
+    if (path === "/api/diagnostics") {
+      if (request.method !== "GET") return json({error:"Method not allowed"},405);
+      if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);
+      if (!(await authorized(request,env.REPOVAULT_ACCESS_KEY))) return json({error:"Unauthorized"},401);
+      return json(await diagnose(env));
+    }
     if (path === "/api/configuration") {
       if (request.method !== "GET") return json({error:"Method not allowed"},405);
       if (!env.REPOVAULT_ACCESS_KEY || env.REPOVAULT_ACCESS_KEY.length < 32) return json({error:"Service not configured"},503);

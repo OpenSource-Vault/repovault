@@ -118,3 +118,5 @@ repovault/
 参见 [部署指南](docs/DEPLOYMENT.md) 与 [手动验证工作流](https://github.com/OpenSource-Vault/repovault/actions/workflows/verify-deploy.yml)。Cloudflare Git 集成已连接 main 并完成首次部署；正式入口已配置 Access，运行时密钥已绑定。自动构建须先通过类型检查和测试。手动工作流默认只验证，不部署。未生成依赖锁文件。
 
 访问入口：https://repovault.abyssinian-pulsar.workers.dev/ （仅授权用户；邮箱验证后输入独立管理密钥）。
+
+设置页支持实际只读连接诊断：D1 查询、组织仓库读取及 Actions 工作流读取。读取成功不证明写入或触发权限，镜像验收仍需实际执行。
