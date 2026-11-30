@@ -1,11 +1,102 @@
+<div align="center">
+
 # RepoVault
 
-OpenSource-Vault 私有仓库管理平台。当前为未部署的资源登记开发预览。
+**开源资源管理中心 · Repository Management & Preservation**
 
-支持组织仓库读取、搜索、类型筛选、元数据、移动端适配和自动深浅色。服务端验证独立访问密钥，GitHub 只读凭据保留在服务端。镜像前缀不是备份验收证明。
+让收藏、Fork、独立镜像和历史备份拥有统一的管理入口。
 
-Node.js 22+，运行 `npm install`、`npm run check`、`npm test`。部署与安全限制见 [开发预览](docs/PREVIEW.md)。D1 实际绑定、镜像任务、GitHub 写操作及正式部署尚未完成。开发日记见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
+`TypeScript` · `Cloudflare Workers` · `D1` · `Mobile First`
 
-## 个人资源登记
+[功能介绍](#功能介绍) · [快速开始](#快速开始) · [开发状态](#开发状态) · [开发日记](docs/DEVELOPMENT.md)
 
-支持收藏记录、Fork / 独立镜像 / 快照计划、分类、标签、备注、重复链接保护及分页。不会实际执行 GitHub 写入。配置详见 [资源登记](docs/RESOURCES.md)。
+</div>
+
+> **当前版本：0.3.0-dev** — 未部署的开发预览；资源登记不等于实际备份完成。
+
+## 项目简介
+
+RepoVault 面向长期收藏和保存开源项目的个人用户。将 GitHub 组织中的仓库、外部项目链接及备份计划统一管理，并通过独立的 Vault Sync 工具保护已保存的源代码和发行资源。
+
+## 功能介绍
+
+| 模块 | 功能 | 状态 |
+| :-- | :-- | :-- |
+| 组织仓库 | 浏览、搜索、类型筛选、语言、许可证、更新时间 | 已编码 |
+| 个人资源库 | 收藏记录、Fork 计划、镜像计划、快照计划 | 已编码 |
+| 资源维护 | 编辑分类、标签、备注、管理模式；暂停及恢复 | 已编码 |
+| 数据导出 | JSON、CSV、Markdown（适合 Obsidian） | 已编码，本地模块测试通过 |
+| 私有访问 | 服务端访问密钥校验、GitHub 只读凭据隔离 | 开发预览 |
+| 镜像执行 | 创建仓库、启动备份、同步历史 | 尚未联动 |
+| 自动化 | 定时任务、失败重试与通知 | 待开发 |
+
+移动端适配及跟随系统深浅色模式已编写，尚未完成真实浏览器验收。
+
+## 系统架构
+
+```mermaid
+flowchart LR
+  U["个人用户"] --> W["RepoVault · Workers"]
+  W --> D["D1 · 资源记录"]
+  W --> G["GitHub API · 只读"]
+  S["Vault Sync · 独立执行"] --> M["独立镜像仓库"]
+  S --> A["本地发行附件归档"]
+```
+
+图中 D1 是待绑定资源；Vault Sync 尚未与网页任务中心联动。
+
+## 快速开始
+
+环境：Node.js 22.13+、npm。
+
+```bash
+npm install
+npm run check
+npm test
+```
+
+部署前阅读 [开发预览](docs/PREVIEW.md) 与 [D1 资源配置](docs/RESOURCES.md)。
+
+- 在专用 D1 数据库中应用迁移并绑定 DB。
+- 配置高熵 REPOVAULT_ACCESS_KEY 与最小权限 GITHUB_READ_TOKEN（分别通过 Secrets 保存）。
+- 部署前配置边界鉴权及限流；当前 workers_dev = false，不直接公开管理页面。
+
+## 数据导出
+
+| 格式 | 用途 |
+| :-- | :-- |
+| JSON | 结构化数据迁移与备份 |
+| CSV | Excel 等表格软件 |
+| Markdown | Obsidian 与普通笔记 |
+
+当前导出最多 1000 条登记记录，超出上限明确拒绝，不静默截断。导出不包含 Git 对象和安装包。
+
+## 目录结构
+
+```text
+repovault/
+├── src/              # Worker API、网页、GitHub 与资源管理
+├── migrations/       # D1 数据库迁移
+├── tests/            # 本地自动化测试
+├── docs/             # 使用文档与开发日记
+├── wrangler.toml     # Workers 基础配置
+└── package.json
+```
+
+## 开发状态
+
+- [x] 基础工程与仓库浏览
+- [x] 资源登记、编辑、暂停、导出候选代码
+- [ ] 完整 Worker 与浏览器验收
+- [ ] 真实 D1 绑定及部署
+- [ ] 与备份任务引擎联动
+- [ ] 定时同步与正式发布
+
+## 相关仓库
+
+| 项目 | 职责 |
+| :-- | :-- |
+| [Vault Sync](https://github.com/OpenSource-Vault/vault-sync) | 独立镜像、快照与附件归档 |
+| [OpenSource Index](https://github.com/OpenSource-Vault/opensource-index) | 项目索引、分类与管理规范 |
+
+安全：不提交密钥，不执行未知上游代码，不默认启用付费服务。详细开发过程统一记录于 [开发日记](docs/DEVELOPMENT.md)。
