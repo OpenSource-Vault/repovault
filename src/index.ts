@@ -1,4 +1,5 @@
 import { listOrganizationRepositories, GitHubReadError } from "./github";
+import { bulkRegister, fetchMetadata, searchResources, operationStatus, operate } from "./management";
 import { authorized, createSession, readSession, revokeSession, clearCookie, sameOrigin } from "./auth";
 import { HTML, CSS, JS } from "./ui";
 import { MANIFEST, ICON, ICON_PNG, SW } from "./pwa";
@@ -10,7 +11,7 @@ import { inspectTarget, prepareTarget, TargetError } from "./targets";
 import { monitorStatus, configureMonitor, checkNow, scheduledMonitor } from "./monitor";
 import { listArchives, submitArchive, refreshArchive, releaseCatalog } from "./archives";
 
-interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string; MONITOR_SCHEDULER_ENABLED?: string }
+interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string; MONITOR_SCHEDULER_ENABLED?: string; GITHUB_STAR_TOKEN?: string }
 
 const headers = {
   "Cache-Control": "no-store",
@@ -130,6 +131,21 @@ export default {
         return json(await submitJob(env.DB,env.GITHUB_ACTIONS_TOKEN,input),202);
       } catch(e) { return e instanceof InputError ? json({error:e.message},400) : e instanceof JobLookupError ? json({error:e.message},502) : json({error:"任务请求异常，请先核对 GitHub 运行记录，不要重复提交"},502); }
     }
+    const managementId=/^\/api\/resources\/([1-9][0-9]*)\/(metadata|operations)$/.exec(path);
+    if(path==="/api/resources/bulk"||path==="/api/resources/search"||managementId){
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
+      if(!env.DB)return json({error:"Database not configured"},503);
+      try{
+        if(path==="/api/resources/search"&&request.method==="GET")return json(await searchResources(env.DB,new URL(request.url).searchParams));
+        if(path==="/api/resources/bulk"&&request.method==="POST")return json(await bulkRegister(env.DB,await readInput(request)));
+        if(managementId){const id=Number(managementId[1]);
+          if(managementId[2]==="metadata"&&request.method==="POST")return json(await fetchMetadata(env.DB,id));
+          if(managementId[2]==="operations"&&request.method==="GET")return json({operations:await operationStatus(env.DB,id)});
+          if(managementId[2]==="operations"&&request.method==="POST")return json(await operate(env,id,await readInput(request)));
+        }
+        return json({error:"Method not allowed"},405);
+      }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"资源操作异常，请核对实际状态"},502);}
+    }
     const resourceId = /^\/api\/resources\/([1-9][0-9]*)$/.exec(path);
     if (path === "/api/resources/export" || resourceId) {
       if (request.method !== (resourceId ? "PATCH" : "GET")) return json({error:"Method not allowed"},405);
@@ -165,7 +181,7 @@ export default {
       }
     }
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-    if (path === "/health") return json({ service: "repovault", version: "0.9.2-dev" });
+    if (path === "/health") return json({ service: "repovault", version: "0.10.0-dev" });
     if (path === "/icon-192.png") return new Response(Uint8Array.from(atob(ICON_PNG), c=>c.charCodeAt(0)), {headers:{...headers,"Content-Type":"image/png"}});
     const assets: Record<string, [string, string]> = { "/": [HTML, "text/html"], "/style.css": [CSS, "text/css"], "/app.js": [JS, "text/javascript"], "/manifest.webmanifest": [MANIFEST, "application/manifest+json"], "/icon.svg": [ICON, "image/svg+xml"], "/sw.js": [SW, "text/javascript"] };
     if (Object.hasOwn(assets, path)) {
