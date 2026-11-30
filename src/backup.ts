@@ -53,7 +53,7 @@ export async function indexFingerprint(tables:Tables){
 export async function indexSnapshot(db:Database){
  const backup=await exportBackup(db);
  const tables=backup.payload.tables;
- const counts=Object.fromEntries(Object.entries(tables).map(([name,rows])=>[name,rows.length]));
+ const counts=Object.fromEntries(Object.entries(tables).map(([name,rows])=>[name,rows!.length]));
  return {backup,contentSha256:await indexFingerprint(tables),bytes:new TextEncoder().encode(JSON.stringify(backup)).byteLength,counts,totalRows:Object.values(counts).reduce((a,b)=>a+b,0)};
 }
 function object(x:unknown):x is Record<string,unknown>{return Boolean(x)&&typeof x==="object"&&!Array.isArray(x);}
@@ -84,6 +84,7 @@ async function validate(input:unknown){
  const preferences:Preference[]=[],prefKeys=new Set<string>();
  if(p.schemaVersion===2)for(const raw of p.tables.library_preferences as unknown[]){
   const pref=validatePreference(raw),key=JSON.stringify([pref.kind,pref.name]);
+  if(pref.name!==(raw as Preference).name)throw new InputError("资源库配置名称不规范");
   if(prefKeys.has(key)||pref.kind==="pin"&&!seen.has(pref.name))throw new InputError("资源库配置重复或引用缺失");
   prefKeys.add(key);preferences.push(pref);
  }
