@@ -6,7 +6,7 @@ const {HTML,JS,CSS}=new Function(src.replaceAll("export const ","const ")+"\nret
 test("dashboard shortcuts and all five SVG navigation icons",()=>{
  const nav=HTML.split('<nav id="bottom-nav"')[1].split("</nav>")[0];
  assert.equal((nav.match(/<svg /g)||[]).length,5);
- for(const id of ["home-add","home-find","home-activity","home-pager","appearance","action-dialog"])assert.ok(HTML.includes('id="'+id+'"'));
+ for(const id of ["home-add","global-search","home-activity","home-pager","appearance","action-dialog"])assert.ok(HTML.includes('id="'+id+'"'));
  assert.ok(CSS.includes("data-theme=dark"));assert.ok(CSS.includes("data-theme=light"));
 });
 test("confirmation dialog cancels, blocks double prompts, and resolves explicit confirmation",async()=>{
