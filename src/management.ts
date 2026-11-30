@@ -4,16 +4,57 @@ type Row={id:number;upstream_url:string;mode:string;status:string};
 async function all<T>(db:Database,sql:string,...args:(string|number)[]){const q=await db.prepare(sql).bind(...args).all<T>();if(!q.success)throw Error("Database read failed");return q.results;}
 async function write(db:Database,sql:string,...args:(string|number)[]){const q=await db.prepare(sql).bind(...args).run();if(!q.success)throw Error("Database write failed");return q.meta.changes;}
 const BULK_MAX=1000;
-const aliases:Record<string,string>={"收藏":"star","星标":"star","镜像":"mirror","独立镜像":"mirror","快照":"snapshot","历史快照":"snapshot"};
+const aliases:Record<string,string>={"收藏":"star","星标":"star","星标收藏":"star","本地收藏":"star","镜像":"mirror","独立镜像":"mirror","快照":"snapshot","历史快照":"snapshot"};
+// Normalize only batch input; single-resource validation remains strict.
+function importUrl(raw:string){
+ const link=raw.trim().replace(/^<|>$/g,"").replace(/^www\./i,"https://").replace(/^github\.com\//i,"https://github.com/");
+ const m=/^(?:https?:\/\/)github\.com\/([a-z0-9][a-z0-9-]{0,38})\/([a-z0-9_.-]{1,100})(?=\/|[?#]|$)/i.exec(link);
+ if(!m)throw new InputError("请输入 GitHub 仓库地址");
+ if(["topics","orgs","users","settings","marketplace","collections","sponsors","search","features","apps","login","explore","notifications","dashboard","about","enterprise","pricing","site","security"].includes(m[1].toLowerCase()))throw new InputError("此链接不是 GitHub 仓库地址");
+ return "https://github.com/"+m[1]+"/"+m[2];
+}
+function cleanImportLine(raw:string){
+ return raw.trim().replace(/^(?:(?:[-*+•]|\d+[.)、])\s+|>\s*)+/,"")
+  .replace(/^\x60+|\x60+$/g,"").trim()
+  .replace(/^\[[^\]\n]*\]\((https?:\/\/[^)\s]+)\)/i,"$1");
+}
+type ImportNotice={index:number;message:string};
+function splitImportText(text:string){
+ const rows:{index:number;row:string}[]=[], warnings:ImportNotice[]=[];
+ for(const [i,raw] of text.replace(/^\uFEFF/,"").split(/\r\n?|\n|\u2028|\u2029/).entries()){
+  const index=i+1;
+  let line=raw.trim();
+  if(!line||/^(?:\x60{3,}|~{3,})(?:[a-z0-9_-]+)?$/i.test(line))continue;
+  line=cleanImportLine(line);
+  if(!line)continue;
+  // A flattened AI record may be followed immediately by another repository URL.
+  // Do not split ordinary links embedded in free-form notes unless the next URL has structured fields.
+  const chunks=line.split(/(?=https?:\/\/github\.com\/[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+(?:\/[^;\s]*)?\s*[;；]\s*(?:分类|category|标签|tags|方式|mode|备注|notes)\s*[=＝])/i);
+  if(chunks.length>1)warnings.push({index,message:"检测到同行多条结构化记录，已拆分，请核对预览"});
+  for(const chunk of chunks){
+   const row=cleanImportLine(chunk);
+   if(!row)continue;
+   if(/^(?:https?:\/\/|www\.)/i.test(row)&&! /^(?:https?:\/\/)?(?:www\.)?github\.com(?:\/|$)/i.test(row)){
+    warnings.push({index,message:"已跳过非 GitHub 链接"});continue;
+   }
+   // Ignore common AI framing, but keep malformed fields/links as explicit errors.
+   if(!/github\.com|https?:\/\/|[;；=＝]/i.test(row)&&/^(?:以下|整理结果|结果[：:]|说明[：:]|备注[：:]|共\s*\d+\s*个|希望|当然|好的|已为|以上)/.test(row)){
+    warnings.push({index,message:"已跳过说明文字"});continue;
+   }
+   rows.push({index,row});
+  }
+ }
+ return {rows,warnings};
+}
 export function parseImportLine(line:string,defaults:Record<string,unknown>){
- const parts=line.trim().split(/[;；]/).map(x=>x.trim());
- const url=parts.shift();
+ const parts=cleanImportLine(line).split(/[;；]/).map(x=>x.trim());
+ const url=importUrl(parts.shift()||"");
  const item:Record<string,unknown>={url,mode:defaults.mode??"star",category:defaults.category??"other",tags:"",notes:""};
  const keys:Record<string,string>={"分类":"category","category":"category","标签":"tags","tags":"tags","方式":"mode","mode":"mode","备注":"notes","notes":"notes"};
  const seen=new Set<string>();
  for(const part of parts){
   if(!part)continue;
-  const i=part.indexOf("=");
+  const i=part.search(/[=＝]/);
   if(i<1)throw new InputError("使用 字段=值");
   const key=keys[part.slice(0,i).trim()],value=part.slice(i+1).trim();
   if(!key||seen.has(key))throw new InputError("未知或重复字段");
@@ -26,27 +67,30 @@ export async function bulkRegister(db:Database,input:unknown){
  if(!input||typeof input!=="object"||Array.isArray(input))throw new InputError("Invalid batch");
  const x=input as Record<string,unknown>,limit=x.limit??BULK_MAX;
  if(typeof limit!=="number"||!Number.isSafeInteger(limit)||limit<1||limit>BULK_MAX)throw new InputError("单次上限可选1至1000");
- const rows=typeof x.text==="string"?x.text.split(/\r?\n/).map(v=>v.trim()).filter(Boolean):x.urls;
- if(!Array.isArray(rows)||rows.length<1||rows.length>limit)throw new InputError("本次输入须为1至"+limit+"条；可调整上限或分批导入");
+ const parsed=typeof x.text==="string"?splitImportText(x.text):null;
+ const rows=parsed?parsed.rows:Array.isArray(x.urls)?x.urls.map((row,index)=>({row,index:index+1})):null;
+ const warnings=parsed?.warnings??[];
+ if(!rows||rows.length>limit)throw new InputError("本次输入须为1至"+limit+"条；可调整上限或分批导入");
+ if(!rows.length)return {inserted:0,duplicates:0,invalid:[{index:1,error:"未找到可导入的 GitHub 仓库"}],warnings,accepted:false};
  const valid=new Map<string,ReturnType<typeof normalize>>(),invalid:{index:number;error:string}[]=[];
- for(const [i,row] of rows.entries()){
+ for(const {index,row} of rows){
   try{
    const item=typeof x.text==="string"?parseImportLine(row,x):normalize({url:row,mode:x.mode,category:x.category});
    const old=valid.get(item.url);
    if(old&&JSON.stringify(old)!==JSON.stringify(item))throw new InputError("同一链接有不同分类或标签，请合并为一条");
    if(!old)valid.set(item.url,item);
-  }catch(e){invalid.push({index:i+1,error:e instanceof InputError?e.message:"无效输入"});}
+  }catch(e){invalid.push({index,error:e instanceof InputError?e.message:"无效输入"});}
  }
- if(invalid.length)return {inserted:0,duplicates:0,invalid,accepted:false};
+ if(invalid.length)return {inserted:0,duplicates:0,invalid,warnings,accepted:false};
  const items=[...valid.values()],data=JSON.stringify(items);
  if(new TextEncoder().encode(data).byteLength>512*1024)throw new InputError("导入数据超过512 KiB，请分批");
  if(x.preview===true){
   const existing=await all<{url:string}>(db,"SELECT r.upstream_url AS url FROM json_each(?) j JOIN resources r ON r.upstream_url=json_extract(j.value,'$.url')",data);
   const set=new Set(existing.map(r=>r.url));
-  return {accepted:true,inserted:0,duplicates:rows.length-items.length+set.size,invalid,add:items.length-set.size,items:items.map(i=>({...i,existing:set.has(i.url)}))};
+  return {accepted:true,inserted:0,duplicates:rows.length-items.length+set.size,invalid,warnings,add:items.length-set.size,items:items.map(i=>({...i,existing:set.has(i.url)}))};
  }
  const inserted=await write(db,"INSERT INTO resources(upstream_url,mode,category,tags,notes) SELECT json_extract(value,'$.url'),json_extract(value,'$.mode'),json_extract(value,'$.category'),json_extract(value,'$.tags'),json_extract(value,'$.notes') FROM json_each(?) WHERE 1 ON CONFLICT(upstream_url) DO NOTHING",data);
- return {inserted,duplicates:rows.length-inserted,invalid,accepted:true};
+ return {inserted,duplicates:rows.length-inserted,invalid,warnings,accepted:true};
 }
 export function suggestCategory(language:string,topics:string,description:string){
  const s=(language+" "+topics+" "+description).toLowerCase();
