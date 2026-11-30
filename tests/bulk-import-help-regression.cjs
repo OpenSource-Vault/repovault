@@ -75,6 +75,6 @@ test("help: browser JS parses and exact multiline prompt is preserved",()=>{
   assert.ok(prompt.includes("所有结果放在同一个纯文本代码块中。"));
   assert.ok(prompt.endsWith("代码块之外不要输出任何内容。"));
   const groups=JSON.parse(JS.match(/const helpGroups=(.*?);\n/)[1]);
-  assert.equal(groups.reduce((n,g)=>n+g.items.length,0),36);
+  assert.equal(groups.reduce((n,g)=>n+g.items.length,0),39);
   assert.ok(groups[0].items.some(i=>i[0]==="workflow"));
 });
