@@ -47,3 +47,8 @@ PR #13 已合并，合并提交 `effe50ef55ccb28cdbaea24203ea2aa04268981c`；代
 再次读取 Cloudflare 部署：`7bf7829a-4d6f-43d7-84f6-c9ebb2eb463e`，版本 `26d66069-66f6-45d7-8429-af0832896a08`，UTC 2026-12-01 05:56:55，100% 流量；尚未建立与最终合并提交的对应关系。外部工具无法访问 /health，最终候选生产部署与登录实测保持待核验。
 
 本轮功能开发结束，按 [实际操作验收指南](SMOKE-TEST-1.2.5.md) 进行真实小批次验证。未创建正式稳定标签，也未启动新的生产备份。
+
+
+## 发行准备与冻结
+
+已通过 GitHub check-runs 核对候选 main `9ca7ac179e9bf88afd2dba077db8556b357aac69` 的 Workers Builds: repovault 成功（[构建详情](https://dash.cloudflare.com/3513e6198b9b6ee0cd6f6c6400f4c93e/workers/services/view/repovault/production/builds/fa8f696a-acef-42f0-b38f-71ac2495a984)）；尚未核对登录后 /health 或真实设备。发行准备版本另须通过对应 CI 与生产构建。使用 [正式发布工作流](https://github.com/OpenSource-Vault/repovault/actions/workflows/publish-v1.2.5.yml) 完成真实验收后创建 Release。当前保留未勾选门槛，不擅自视作通过。[冻结计划](FUTURE-PLAN.md) · [发行说明](RELEASE-1.2.5.md)。
