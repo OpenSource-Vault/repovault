@@ -1,3 +1,4 @@
+import {auditArchive} from "./inventory";
 import {Database,InputError} from "./resources";
 import {publicGithub,githubFailure} from "./public-github";
 import {indexSnapshot,checksum} from "./backup";
@@ -73,7 +74,9 @@ export async function detectChanges(env:AutoEnv,q:QueueRef,p:Policy){
  const [up,down]=await Promise.all([refs(q.source,undefined,env.GITHUB_READ_TOKEN),refs("OpenSource-Vault/"+q.target,env.GITHUB_READ_TOKEN)]);
  if(!up.size||!down.size)throw new InputError("引用为空，停止自动同步");
  const d=compareRefs(up,down),release=await releaseFingerprint(env,q.source,q.strategy);
- return {code:d.added+d.changed>0,archive:q.strategy!=="code"&&release!==p.release_digest,release,note:"新增引用 "+d.added+" · 不同 "+d.changed+" · 保留旧引用 "+d.preserved};
+ const changed=q.strategy!=="code"&&release!==p.release_digest;
+ const audit=q.strategy!=="code"&&!changed?await auditArchive(env,q.resource_id,q.source,q.target,q.strategy):null;
+ return {code:d.added+d.changed>0,archive:changed||audit?.state==="missing",release,note:"新增引用 "+d.added+" · 不同 "+d.changed+" · 保留旧引用 "+d.preserved+(audit?" · "+audit.note:"")};
 }
 export async function terminalEvent(db:Database,q:QueueRef){
  if(!["completed","blocked"].includes(q.state))return;
