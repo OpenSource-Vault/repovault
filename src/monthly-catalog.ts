@@ -44,7 +44,7 @@ export async function renderCatalog(rows:Row[],desc:Record<string,Description>,m
   const archive=r.archive_target===expected&&r.archive_url?.startsWith(mirror+"/releases/tag/")&&/^repovault-archive-[0-9]+-[0-9]+$/.test(r.archive_url.slice((mirror+"/releases/tag/").length))?r.archive_url:null;
   const releases=backed?"[镜像 Releases]("+mirror+"/releases)"+(archive?" · [最近归档]("+archive+")":""):"[上游 Releases]("+url+"/releases)";
   const name=plain(d.name||source.split("/")[1]);
-  const summary=d.description?plain(d.description):"用途待核实";
+  const summary=d.description?plain(d.description):"用途待核实"+(r.tags.trim()?"；登记标签："+plain(r.tags):"");
   list.push("| **"+name+"** | [原仓库]("+url+") | "+(backed?"[打开镜像]("+mirror+")":"—")+" | "+releases+" | "+summary+(r.status==="paused"?"（已暂停）":"")+" |");
  }
  const order=["已镜像项目","仅收藏项目","其他登记项目"],out=["<!-- repovault:month:"+month+" -->","更新月份："+month+" · 已有成功代码镜像记录 "+mirrors+" 项 · 全部登记 "+rows.length+" 项","","## 目录",""];
