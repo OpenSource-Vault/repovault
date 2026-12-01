@@ -6,7 +6,7 @@
 
 **把分散的 GitHub 收藏整理成自己的长期资源库，把重要项目保存为可独立恢复的备份。**
 
-![Version](https://img.shields.io/badge/version-1.1.0--rc-536f62?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.2.0--rc.1-536f62?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-F38020?style=flat-square)
 ![GitHub Actions](https://img.shields.io/badge/GitHub-Actions-24292f?style=flat-square)
@@ -16,9 +16,9 @@
 
 </div>
 
-> **v1.1.0 · 发布候选（正式 Release 待验收）**
+> **v1.2.0-rc.1 · 自动化备份中心候选**
 >
-> 已完成智能资源管理、全站UI重构和独立恢复核验。基线107项测试和双引擎浏览器验收已通过，真机、网站Index同步及正式发行仍待确认。历史稳定版验收见 [v1.0.0](docs/FINAL-ACCEPTANCE.md)，本版见 [v1.1.0验收](docs/ACCEPTANCE-1.1.0.md)。
+> 已部署首次备份队列、后台授权、增量检查、Index 同步及通知功能。114项回归测试通过；真实后台、完整归档、真机与正式发行仍待验收。历史验收见 [v1.0.0](docs/FINAL-ACCEPTANCE.md)、[v1.1.0](docs/ACCEPTANCE-1.1.0.md)，本轮见 [v1.2.0](docs/ACCEPTANCE-1.2.0.md)。
 
 ---
 
@@ -393,4 +393,4 @@ Collect thoughtfully. Preserve independently. Verify before trusting.
 
 ### 自动化备份中心（v1.2 候选）
 
-管理 → 自动化备份：首次备份队列、逐项目后台授权、增量检查、站内通知、Index 同步和可选 Bark。后台全局开关默认关闭，需可用 Cron Trigger、D1 0012/0013 迁移和真实验收后才可启用。可选 Secret `BARK_DEVICE_KEY`（固定 api.day.app，通用状态）；既有 Index 专用令牌仍必须核实实际写权限。自动提交最多10次/24小时，失败归档最多2次重试，不强推、不删历史，不将元数据检查等同于附件字节恢复。队列、通知和调度策略不纳入可恢复业务快照，防止恢复后误执行。
+管理 → 自动化备份：首次备份队列、逐项目后台授权、增量检查、站内通知、Index 同步和可选 Bark。D1 0012/0013 已迁移；本候选配置每5分钟后台推进，逐项目授权仍默认关闭，需确认实际部署与真实验收。可选 Secret `BARK_DEVICE_KEY`（固定 api.day.app，通用状态）；既有 Index 专用令牌仍必须核实实际写权限。自动提交最多10次/24小时，失败归档最多2次重试，不强推、不删历史，不将元数据检查等同于附件字节恢复。队列、通知和调度策略不纳入可恢复业务快照，防止恢复后误执行。
