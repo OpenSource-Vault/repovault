@@ -2,7 +2,7 @@ import {inspectRepository} from "./repository-kind";
 import {automationList,automationAction,scheduledAutomation} from "./automation";
 import {libraryState,libraryMutation,searchLibrary} from "./library";
 import { syncStatus, checkSync, trackedSync, releaseWatchProjects, checkRelease, acknowledgeRelease } from "./sync-status";
-import { inventoryPage, inventoryProjects } from "./inventory";
+import { inventoryPage, inventoryProjects, referenceCoverage } from "./inventory";
 import { indexConnection, indexHistory, indexDetail, indexCompare, indexRestore, saveInventory, monthlyCatalog } from "./index-sync";
 import { exportBackup, indexSnapshot, previewRestore, restoreBackup, auditEvent, auditRoute, listAudit } from "./backup";
 import { listOrganizationRepositories, GitHubReadError } from "./github";
@@ -64,13 +64,14 @@ const worker = {
         return json(await acknowledgeRelease(env.DB,Number(q.get("id")),await readInput(request,4096)));
       }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"同步状态读取或检查异常，请稍后核对"},502);}
     }
-    if(["/api/inventory-projects","/api/inventory","/api/inventory-save"].includes(path)){
+    if(["/api/inventory-projects","/api/inventory","/api/inventory-save","/api/reference-coverage"].includes(path)){
       const write=path==="/api/inventory-save";
       if(request.method!==(write?"POST":"GET"))return json({error:"Method not allowed"},405);
       if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
       if(!env.DB)return json({error:"Database not configured"},503);
       const q=new URL(request.url).searchParams;
       try{
+        if(path==="/api/reference-coverage")return json(await referenceCoverage(env,Number(q.get("id"))));
         if(path==="/api/inventory-projects")return json(await inventoryProjects(env.DB,Number(q.get("offset")||0)));
         if(path==="/api/inventory")return json(await inventoryPage(env,Number(q.get("id")),Number(q.get("page")||1),q.get("presentation")==="1"));
         return json(await saveInventory(env,await readInput(request,4096)));

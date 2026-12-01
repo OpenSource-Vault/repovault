@@ -1,3 +1,4 @@
+import {refs,compareRefs} from "./monitor";
 import {Database,InputError} from "./resources";
 import {checksum} from "./backup";
 import {inspectTarget} from "./targets";
@@ -42,7 +43,7 @@ export function storedAssetName(item:any,rid:number,aid:number){
  const legacy="asset-"+rid+"-"+aid+".bin";
  if(item.archive_name===undefined)return legacy;
  const n=item.archive_name;
- if(typeof n!=="string"||n!==item.asset?.name||! /^[A-Za-z0-9][A-Za-z0-9._-]{0,179}$/.test(n)||n.endsWith(".")||n.toLowerCase()==="manifest.json"||/^asset-[1-9][0-9]*-[1-9][0-9]*\.bin$/i.test(n))throw new EvidenceError("归档原始文件名映射异常");
+ if(typeof n!=="string"||n!==item.asset?.name||! /^[A-Za-z0-9][A-Za-z0-9._-]{0,179}$/.test(n)||n.endsWith(".")||/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(n.split(".")[0])||n.toLowerCase()==="manifest.json"||/^asset-[1-9][0-9]*-[1-9][0-9]*\.bin$/i.test(n))throw new EvidenceError("归档原始文件名映射异常");
  return n;
 }
 export function verifyManifest(source:string,target:string,row:any,assets:any[],data:any){
@@ -75,6 +76,27 @@ export function archivePresentation(data:any,tag:string,target:string){
   return {releaseId:Number(r),assetId:Number(a),storedName:name,url:"https://github.com/OpenSource-Vault/"+target+"/releases/download/"+encodeURIComponent(tag)+"/"+encodeURIComponent(name)};
  });
  return {releases,assets,truncated:data.releases.length>20};
+}
+
+export async function referenceCoverage(env:Env,id:number){
+ if(!positive(id))throw new InputError("无效项目");
+ const token=env.GITHUB_READ_TOKEN?.trim();
+ if(!token||! /^[A-Za-z0-9_-]{20,1024}$/.test(token))throw new InputError("需要现有读取令牌");
+ const t=await inspectTarget(env.DB!,env.GITHUB_MIRROR_ADMIN_TOKEN,id);
+ if(t.state!=="ready")throw new InputError("私有镜像身份未确认");
+ const base="https://api.github.com/repos/OpenSource-Vault/"+t.target;
+ const repo=await json(await get(base,"",token),65536);
+ if(!positive(repo.id)||repo.full_name?.toLowerCase()!==("OpenSource-Vault/"+t.target).toLowerCase()||repo.private!==true||repo.fork!==false||repo.archived!==false||repo.disabled!==false||repo.description!=="RepoVault source: "+t.source)throw new InputError("读取令牌下的镜像身份不一致");
+ try{
+  const [up,down]=await Promise.all([refs(t.source,undefined,token),refs("OpenSource-Vault/"+t.target,token)]);
+  if(!up.size||!down.size)throw new EvidenceError("引用为空");
+  const group=(prefix:string)=>{
+   const a=new Map([...up].filter(([k])=>k.startsWith(prefix))),b=new Map([...down].filter(([k])=>k.startsWith(prefix))),d=compareRefs(a,b);
+   return {total:a.size,matched:a.size-d.added-d.changed,missing:d.added,changed:d.changed,preserved:d.preserved};
+  };
+  const d=compareRefs(up,down);
+  return {source:t.source,target:t.target,repositoryId:repo.id,state:d.added||d.changed?"different":"matched",branches:group("refs/heads/"),tags:group("refs/tags/"),checkedAt:new Date().toISOString()};
+ }catch{return {source:t.source,target:t.target,repositoryId:repo.id,state:"unknown",branches:null,tags:null,checkedAt:new Date().toISOString()};}
 }
 
 export async function inventoryProjects(db:Database,offset:number){return archiveProjects(db,offset);}
