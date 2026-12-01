@@ -51,7 +51,7 @@ async function openAutomation(){
   notice.textContent=data.configured?"连接已配置（实际权限以执行核验为准）":"需要现有 Actions、镜像管理与只读令牌";
   status.textContent="滚动24小时自动提交 "+data.dispatches+"/"+data.limit+" · 后台调度"+(data.scheduled?"已启用":"未启用");
   list.replaceChildren(el("h3","持久任务队列"),el("p","已授权项目按入队顺序推进；队首等待、暂停或受阻时不会启动后续项目。","muted"));
-  const queueHead=data.items.find(q=>q.state!=="completed"&&(data.policies||[]).some(p=>p.queue_id===q.id&&p.background));
+  const queueHead=data.items.find(q=>q.id===data.serialHead);
   for(const q of data.items){
    const card=el("article",undefined,"repo"),phase={validate:"克隆验证",target:"准备私有仓库",mirror:"正式镜像",catalog:"确认发行范围",archive:"发行归档",done:"本次流程结束"}[q.phase]||q.phase;
    const state={ready:"待推进",waiting:"等待核对",retry:"待续备",blocked:"需人工核对",completed:"本次流程完成",paused:"暂停"}[q.state]||q.state;
