@@ -4,7 +4,7 @@ import {inspectTarget,prepareTarget} from "./targets";
 import {submitArchive,refreshArchive,releaseCatalog} from "./archives";
 import {AutoEnv,Policy,policy,configurePolicy,releaseFingerprint,detectChanges,terminalEvent,listEvents,markRead,processEvent,barkKey} from "./automation-support";
 type Env=AutoEnv;
-type Queue={id:string;resource_id:number;source:string;target:string;strategy:string;retry_limit:number;phase:string;state:string;job_id:string;release_id:number;retries:number;next_at:number;lock_id:string;locked_at:number;detail:string;created_at:number;updated_at:number};
+type Queue={serial_rank:number;skipped:number;batch_id:string;batch_result:string;id:string;resource_id:number;source:string;target:string;strategy:string;retry_limit:number;phase:string;state:string;job_id:string;release_id:number;retries:number;next_at:number;lock_id:string;locked_at:number;detail:string;created_at:number;updated_at:number};
 const now=()=>Math.floor(Date.now()/1000);
 const DAY_LIMIT=10;
 async function all<T>(db:Database,sql:string,...args:(string|number)[]){const r=await db.prepare(sql).bind(...args).all<T>();if(!r.success)throw Error("Automation read failed");return r.results;}
@@ -14,7 +14,7 @@ function id(x:unknown){if(typeof x!=="string"||! /^[0-9a-f-]{36}$/.test(x))throw
 async function row(db:Database,key:string){const q=(await all<Queue>(db,"SELECT * FROM automation_queue WHERE id=?",key))[0];if(!q)throw new InputError("任务不存在");return q;}
 export async function automationList(env:Env){
  const db=env.DB!;
- return {serialHead:(await all<Queue>(db,SERIAL_HEAD))[0]?.id??null,items:await all<Queue>(db,"SELECT * FROM automation_queue ORDER BY CASE WHEN state=\'completed\' THEN 1 ELSE 0 END, rowid LIMIT 100"),dispatches:(await all<{n:number}>(db,"SELECT count(*) n FROM automation_attempts WHERE created_at>?",now()-86400))[0].n,limit:DAY_LIMIT,configured:Boolean(env.GITHUB_ACTIONS_TOKEN&&env.GITHUB_MIRROR_ADMIN_TOKEN&&env.GITHUB_READ_TOKEN),scheduled:env.AUTOMATION_SCHEDULER_ENABLED==="true",indexConfigured:Boolean(env.GITHUB_INDEX_TOKEN),barkConfigured:barkKey(env),policies:await all<Policy>(db,"SELECT * FROM automation_policies ORDER BY updated_at DESC LIMIT 100"),events:await listEvents(db)};
+ return {serialHead:(await all<Queue>(db,SERIAL_HEAD))[0]?.id??null,items:await all<Queue>(db,"SELECT * FROM automation_queue ORDER BY CASE WHEN state='completed' OR skipped=1 THEN 1 ELSE 0 END, CASE WHEN serial_rank>0 THEN serial_rank ELSE rowid END,rowid LIMIT 100"),dispatches:(await all<{n:number}>(db,"SELECT count(*) n FROM automation_attempts WHERE created_at>?",now()-86400))[0].n,limit:DAY_LIMIT,configured:Boolean(env.GITHUB_ACTIONS_TOKEN&&env.GITHUB_MIRROR_ADMIN_TOKEN&&env.GITHUB_READ_TOKEN),scheduled:env.AUTOMATION_SCHEDULER_ENABLED==="true",indexConfigured:Boolean(env.GITHUB_INDEX_TOKEN),barkConfigured:barkKey(env),policies:await all<Policy>(db,"SELECT * FROM automation_policies ORDER BY updated_at DESC LIMIT 100"),events:await listEvents(db),batches:await all(db,"SELECT batch_id,count(*) total,sum(batch_result='completed') completed,sum(batch_result='skipped') skipped FROM automation_queue WHERE batch_id<>'' GROUP BY batch_id ORDER BY max(rowid) DESC LIMIT 20")};
 }
 async function plan(db:Database,x:Record<string,unknown>){
  const resource=normalize({url:x.url,mode:"mirror",category:x.category??"other",tags:x.tags??"",notes:x.notes??""});
@@ -51,21 +51,43 @@ async function enqueueBatch(env:Env,x:Record<string,unknown>){
  const p=await batchPlan(env,x);
  if(x.accept!==true||!Array.isArray(x.confirm)||JSON.stringify(x.confirm)!==JSON.stringify(p.items.map(i=>i.target)))throw new InputError("请确认完整目标列表及执行顺序");
  if(!db.batch)throw Error("Atomic batch unavailable");
- const t=now(),keys:string[]=[],statements=[];
+ const t=now(),keys:string[]=[],statements=[],batchId=crypto.randomUUID();
  for(const i of p.items){
   const k=crypto.randomUUID();keys.push(k);
   statements.push(db.prepare(INSERT).bind(i.resource.url,i.resource.mode,i.resource.category,i.resource.tags,i.resource.notes));
   // NULL resource ID or an active-queue uniqueness conflict aborts the entire D1 transaction.
-  statements.push(db.prepare("INSERT INTO automation_queue(id,resource_id,source,target,strategy,retry_limit,phase,state,created_at,updated_at) VALUES (?,(SELECT id FROM resources r WHERE upstream_url=? AND mode='mirror' AND status='registered' AND NOT EXISTS(SELECT 1 FROM mirror_monitor m WHERE m.resource_id=r.id AND m.mode='sync')),?,?,?,?,'validate','ready',?,?)").bind(k,i.resource.url,i.source,i.target,i.strategy,i.retryLimit,t,t));
+  statements.push(db.prepare("INSERT INTO automation_queue(id,resource_id,source,target,strategy,retry_limit,phase,state,created_at,updated_at,batch_id) VALUES (?,(SELECT id FROM resources r WHERE upstream_url=? AND mode='mirror' AND status='registered' AND NOT EXISTS(SELECT 1 FROM mirror_monitor m WHERE m.resource_id=r.id AND m.mode='sync')),?,?,?,?,'validate','ready',?,?,?)").bind(k,i.resource.url,i.source,i.target,i.strategy,i.retryLimit,t,t,batchId));
   statements.push(db.prepare("INSERT INTO automation_policies(queue_id,resource_id,background,interval_sec,index_sync,bark,next_check,updated_at) VALUES (?,(SELECT resource_id FROM automation_queue WHERE id=?),1,?,?,0,?,?) ON CONFLICT(resource_id) DO UPDATE SET queue_id=excluded.queue_id,background=1,interval_sec=excluded.interval_sec,index_sync=excluded.index_sync,bark=0,next_check=excluded.next_check,updated_at=excluded.updated_at,release_digest='',pending_digest='',check_note=''").bind(k,k,p.interval,p.indexSync?1:0,t+p.interval,t));
  }
  try{const results=await db.batch(statements);if(results.length!==statements.length||results.some(r=>!r.success))throw Error("Batch failed");}
  catch{throw new InputError("批量入队未确认；请刷新队列核对，勿盲目重复提交");}
- return {items:await Promise.all(keys.map(k=>row(db,k)))};
+ return {batchId,items:await Promise.all(keys.map(k=>row(db,k)))};
 }
 // A waiting, paused or blocked head retains its place. Only a completed head is retired.
-const SERIAL_HEAD="SELECT q.* FROM automation_queue q LEFT JOIN automation_policies p ON p.queue_id=q.id WHERE (p.background=1 OR q.job_id<>'') AND q.state<>'completed' ORDER BY q.rowid LIMIT 1";
-const SERIAL_GUARD=" AND NOT EXISTS(SELECT 1 FROM automation_queue earlier LEFT JOIN automation_policies ep ON ep.queue_id=earlier.id WHERE (ep.background=1 OR earlier.job_id<>'') AND earlier.state<>'completed' AND earlier.id<>automation_queue.id AND (earlier.rowid<automation_queue.rowid OR (automation_queue.job_id='' AND NOT EXISTS(SELECT 1 FROM automation_policies own WHERE own.queue_id=automation_queue.id AND own.background=1))))";
+const SERIAL_HEAD="SELECT q.* FROM automation_queue q LEFT JOIN automation_policies p ON p.queue_id=q.id WHERE (p.background=1 OR q.job_id<>'') AND q.state<>'completed' AND q.skipped=0 ORDER BY CASE WHEN q.serial_rank>0 THEN q.serial_rank ELSE q.rowid END,q.rowid LIMIT 1";
+const SERIAL_GUARD=" AND NOT EXISTS(SELECT 1 FROM automation_queue earlier LEFT JOIN automation_policies ep ON ep.queue_id=earlier.id WHERE (ep.background=1 OR earlier.job_id<>'') AND earlier.state<>'completed' AND earlier.skipped=0 AND earlier.id<>automation_queue.id AND ((CASE WHEN earlier.serial_rank>0 THEN earlier.serial_rank ELSE earlier.rowid END)<(CASE WHEN automation_queue.serial_rank>0 THEN automation_queue.serial_rank ELSE automation_queue.rowid END) OR (automation_queue.job_id='' AND NOT EXISTS(SELECT 1 FROM automation_policies own WHERE own.queue_id=automation_queue.id AND own.background=1))))";
+// Only untouched entries can be reordered; never move a remote operation.
+const UNSTARTED="q.skipped=0 AND q.phase='validate' AND q.state IN ('ready','paused') AND q.job_id='' AND q.lock_id='' AND NOT EXISTS(SELECT 1 FROM automation_attempts a WHERE a.queue_id=q.id)";
+async function reorder(db:Database,q:Queue,x:Record<string,unknown>){
+ const other=id(x.otherId);
+ if(other===q.id||x.confirm!==q.target)throw new InputError("请确认排序目标");
+ const rows=await all<{id:string;rank:number}>(db,"SELECT q.id,CASE WHEN q.serial_rank>0 THEN q.serial_rank ELSE q.rowid END rank FROM automation_queue q JOIN automation_policies p ON p.queue_id=q.id WHERE p.background=1 AND "+UNSTARTED+" AND q.id IN (?,?)",q.id,other);
+ if(rows.length!==2)throw new InputError("仅可调整尚未开始且允许后台推进的任务");
+ const a=rows.find(r=>r.id===q.id)!,b=rows.find(r=>r.id===other)!;
+ const changed=await write(db,"WITH candidates AS MATERIALIZED (SELECT q.id FROM automation_queue q JOIN automation_policies p ON p.queue_id=q.id WHERE p.background=1 AND "+UNSTARTED+" AND ((q.id=? AND (CASE WHEN q.serial_rank>0 THEN q.serial_rank ELSE q.rowid END)=?) OR (q.id=? AND (CASE WHEN q.serial_rank>0 THEN q.serial_rank ELSE q.rowid END)=?)) AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'')) UPDATE automation_queue SET serial_rank=CASE WHEN id=? THEN ? ELSE ? END WHERE id IN (SELECT id FROM candidates) AND (SELECT count(*) FROM candidates)=2",a.id,a.rank,b.id,b.rank,a.id,b.rank,a.rank);
+ if(changed!==2)throw new InputError("队列已变化，请刷新后再排序");
+ return {ok:true};
+}
+async function batchNotice(db:Database,q:Queue){
+ if(!q.batch_id)return;
+ await write(db,"INSERT INTO automation_events(id,queue_id,state,detail,created_at,index_state,bark_state) SELECT ?,?,CASE WHEN sum(batch_result='skipped')>0 THEN 'batch_review' ELSE 'batch_completed' END,'批量备份结束：完成 '||sum(batch_result='completed')||' / '||count(*)||'，跳过 '||sum(batch_result='skipped'),?,'off','off' FROM automation_queue WHERE batch_id=? HAVING count(*)>0 AND sum(batch_result='')=0 ON CONFLICT(id) DO NOTHING","batch:"+q.batch_id,q.id,now(),q.batch_id);
+}
+async function skipQueue(db:Database,q:Queue,x:Record<string,unknown>){
+ if(x.confirm!==q.target||x.accept!==true)throw new InputError("请确认跳过目标；不会删除已保存内容");
+ const changed=await write(db,"UPDATE automation_queue SET skipped=1,batch_result=CASE WHEN batch_id<>'' AND batch_result='' THEN 'skipped' ELSE batch_result END,updated_at=? WHERE id=? AND skipped=0 AND lock_id='' AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'') AND ((phase='validate' AND state IN ('ready','paused') AND job_id='' AND NOT EXISTS(SELECT 1 FROM automation_attempts WHERE queue_id=automation_queue.id)) OR (state='blocked' AND job_id<>'' AND ((phase IN ('validate','mirror') AND EXISTS(SELECT 1 FROM mirror_jobs j WHERE j.id=automation_queue.job_id AND j.state='completed' AND j.run_id IS NOT NULL AND j.conclusion IN ('failure','timed_out','cancelled'))) OR (phase='archive' AND EXISTS(SELECT 1 FROM archive_jobs j WHERE j.id=automation_queue.job_id AND j.state='completed' AND j.run_id IS NOT NULL AND j.conclusion IN ('failure','timed_out','cancelled'))))))",now(),q.id);
+ if(!changed)throw new InputError("仅可跳过未开始或已确认失败的任务；未知结果须先核对");
+ const result=await row(db,q.id);await batchNotice(db,result);return result;
+}
 export async function automationAction(env:Env,input:unknown){
  const db=env.DB!,x=obj(input);
  if(x.action==="readEvent")return markRead(db,x.eventId);
@@ -86,6 +108,14 @@ export async function automationAction(env:Env,input:unknown){
   return row(db,key);
  }
  const key=id(x.id),q=await row(db,key);
+ if(x.action==="skip")return skipQueue(db,q,x);
+ if(x.action==="reorder")return reorder(db,q,x);
+ if(x.action==="restoreSkipped"){
+  if(x.confirm!==q.target||q.skipped!==1)throw new InputError("确认恢复已跳过任务");
+  if(!await write(db,"UPDATE automation_queue SET skipped=0,updated_at=? WHERE id=? AND skipped=1 AND lock_id='' AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'') AND NOT EXISTS(SELECT 1 FROM automation_queue a LEFT JOIN automation_policies p ON p.queue_id=a.id WHERE a.skipped=0 AND a.state<>'completed' AND (p.background=1 OR a.job_id<>''))",now(),q.id))throw new InputError("请先等当前串行队列结束再恢复");
+  return row(db,key);
+ }
+ if(q.skipped)throw new InputError("任务已跳过，请先明确恢复");
  if(x.action==="policy")return configurePolicy(env,q,x);
  if(x.action==="pause"){
   if(!await write(db,"UPDATE automation_queue SET state='paused',updated_at=? WHERE id=? AND lock_id='' AND state IN ('ready','retry','waiting')",now(),key))throw new InputError("正在处理或任务已结束；请稍后暂停");
@@ -122,16 +152,17 @@ export async function automationAction(env:Env,input:unknown){
 }
 async function advance(env:Env,q:Queue,background=false){
  const db=env.DB!,t=now();
- if(!["ready","waiting","retry"].includes(q.state)||q.next_at>t||q.lock_id)return q;
+ if(q.skipped||!["ready","waiting","retry"].includes(q.state)||q.next_at>t||q.lock_id)return q;
  if(!env.GITHUB_ACTIONS_TOKEN||!env.GITHUB_MIRROR_ADMIN_TOKEN||!env.GITHUB_READ_TOKEN)throw new InputError("令牌未配置");
  const lock=crypto.randomUUID();
  // Serialize all automatic side effects; interrupted claims are not stolen automatically.
- if(!await write(db,"UPDATE automation_queue SET lock_id=?,locked_at=?,updated_at=? WHERE id=? AND lock_id='' AND state=? AND phase=? AND updated_at=? AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'')"+SERIAL_GUARD+(background?" AND EXISTS(SELECT 1 FROM automation_policies p WHERE p.queue_id=automation_queue.id AND p.background=1)":""),lock,t,t,q.id,q.state,q.phase,q.updated_at))return row(db,q.id);
+ if(!await write(db,"UPDATE automation_queue SET lock_id=?,locked_at=?,updated_at=? WHERE id=? AND skipped=0 AND lock_id='' AND state=? AND phase=? AND updated_at=? AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'')"+SERIAL_GUARD+(background?" AND EXISTS(SELECT 1 FROM automation_policies p WHERE p.queue_id=automation_queue.id AND p.background=1)":""),lock,t,t,q.id,q.state,q.phase,q.updated_at))return row(db,q.id);
  const finish=async(phase:string,state:string,detail:string,job="",retries=0,next=0,release=q.release_id)=>{
-  await write(db,"UPDATE automation_queue SET phase=?,state=?,detail=?,job_id=?,retries=?,next_at=?,release_id=?,lock_id='',locked_at=0,updated_at=? WHERE id=? AND lock_id=?",phase,state,detail,job,retries,next,release,now(),q.id,lock);
+  await write(db,"UPDATE automation_queue SET phase=?,state=?,detail=?,job_id=?,retries=?,next_at=?,release_id=?,lock_id='',locked_at=0,updated_at=?,batch_result=CASE WHEN batch_id<>'' AND batch_result='' AND ?='completed' THEN 'completed' ELSE batch_result END WHERE id=? AND lock_id=?",phase,state,detail,job,retries,next,release,now(),state,q.id,lock);
   const result=await row(db,q.id);
   if(state==="completed")await write(db,"UPDATE automation_policies SET release_digest=CASE WHEN pending_digest<>'' THEN pending_digest ELSE release_digest END,pending_digest='',next_check=?+interval_sec WHERE queue_id=?",now(),q.id);
   await terminalEvent(db,result);
+  if(state==="completed")await batchNotice(db,result);
   return result;
  };
  try{
@@ -209,7 +240,7 @@ export async function scheduledAutomation(env:Env){
   if(!(await policy(db,q.id))?.background)return {state:"waiting-head"};
   return advance(env,q,true);
  }
- const due=(await all<Queue&{interval_sec:number;release_digest:string}>(db,"SELECT q.*,p.interval_sec,p.release_digest FROM automation_queue q JOIN automation_policies p ON p.queue_id=q.id JOIN resources r ON r.id=q.resource_id WHERE p.background=1 AND p.interval_sec>0 AND p.next_check<=? AND q.strategy<>'once' AND q.state='completed' AND q.lock_id='' AND r.mode='mirror' AND r.status='registered' AND r.upstream_url='https://github.com/'||q.source AND NOT EXISTS(SELECT 1 FROM automation_queue newer WHERE newer.resource_id=q.resource_id AND newer.rowid>q.rowid) ORDER BY p.next_check,q.id LIMIT 1",t))[0];
+ const due=(await all<Queue&{interval_sec:number;release_digest:string}>(db,"SELECT q.*,p.interval_sec,p.release_digest FROM automation_queue q JOIN automation_policies p ON p.queue_id=q.id JOIN resources r ON r.id=q.resource_id WHERE p.background=1 AND p.interval_sec>0 AND p.next_check<=? AND q.strategy<>'once' AND q.state='completed' AND q.skipped=0 AND q.lock_id='' AND r.mode='mirror' AND r.status='registered' AND r.upstream_url='https://github.com/'||q.source AND NOT EXISTS(SELECT 1 FROM automation_queue newer WHERE newer.resource_id=q.resource_id AND newer.rowid>q.rowid) ORDER BY p.next_check,q.id LIMIT 1",t))[0];
  if(!due)return {state:"idle"};
  const lock=crypto.randomUUID();
  if(!await write(db,"UPDATE automation_queue SET lock_id=?,locked_at=? WHERE id=? AND state='completed' AND lock_id='' AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'') AND EXISTS(SELECT 1 FROM automation_policies p WHERE p.queue_id=automation_queue.id AND p.background=1 AND p.interval_sec>0 AND p.next_check<=?)",lock,t,due.id,t))return {state:"busy"};
