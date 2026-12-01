@@ -176,7 +176,7 @@ async function advance(env:Env,q:Queue,background=false){
   if(q.phase==="catalog"){
    const p=await policy(db,q.id);
    if(p){const fingerprint=await releaseFingerprint(env,q.source,q.strategy);
-    if(p.release_digest&&p.release_digest===fingerprint)return finish("done","completed","代码镜像已核验，发行元数据未变化");
+    if(p.release_digest&&p.release_digest===fingerprint&&!p.pending_digest)return finish("done","completed","代码镜像已核验，发行元数据未变化");
     await write(db,"UPDATE automation_policies SET pending_digest=? WHERE queue_id=?",fingerprint,q.id);
    }
    const catalog=await releaseCatalog(env,q.resource_id,0,1,false);
@@ -251,7 +251,7 @@ export async function scheduledAutomation(env:Env){
   // Advance schedule before releasing lock; unchanged resources do not dispatch workflows.
   await write(db,"UPDATE automation_policies SET next_check=?,check_note=?,pending_digest=? WHERE queue_id=?",t+p.interval_sec,d.note,d.archive?d.release:"",due.id);
   if(d.code||d.archive){
-   await write(db,"UPDATE automation_queue SET phase=?,state='ready',job_id='',release_id=0,retries=0,next_at=0,detail=?,updated_at=? WHERE id=? AND lock_id=?",d.code?"mirror":"catalog","检测到更新；进入增量备份",now(),due.id,lock);
+   await write(db,"UPDATE automation_queue SET phase=?,state='ready',job_id='',release_id=0,retries=0,next_at=0,detail=?,updated_at=? WHERE id=? AND lock_id=?",d.code?"mirror":"catalog","检测到上游更新或已确认归档缺失；进入增量备份",now(),due.id,lock);
    return {state:"queued"};
   }
   return {state:"current"};
