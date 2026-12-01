@@ -6,17 +6,17 @@
 
 **把分散的 GitHub 收藏整理成自己的长期资源库，把重要项目保存为可独立恢复的备份。**
 
-![Version](https://img.shields.io/badge/version-1.2.5--rc.1-536f62?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.2.5-536f62?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-F38020?style=flat-square)
 ![GitHub Actions](https://img.shields.io/badge/GitHub-Actions-24292f?style=flat-square)
 ![PWA](https://img.shields.io/badge/mobile-PWA-769e8d?style=flat-square)
 
-[打开网站](https://repovault.abyssinian-pulsar.workers.dev/) · [使用指南](docs/HELP.md) · [开发路线](docs/ROADMAP.md) · [关联项目](#关联项目) · [验收记录](docs/RELEASE-CHECKLIST.md)
+[打开网站](https://repovault.abyssinian-pulsar.workers.dev/) · [使用指南](docs/HELP.md) · [后续开发计划](docs/FUTURE-PLAN.md) · [开发路线](docs/ROADMAP.md) · [关联项目](#关联项目) · [验收记录](docs/RELEASE-CHECKLIST.md)
 
 </div>
 
-> **v1.2.5-rc.1 · 自动化备份中心发布候选**
+> **v1.2.5 · 正式发行准备（Release 尚待实际发布）**
 >
 > 批量串行备份、队列排序与安全跳过、批次通知、月度 Markdown 索引及定期归档核验均已合并并通过对应阶段 CI。最终候选已通过124项回归测试及浏览器 CI 并合并；实际生产部署、真实多仓库后台、缺失补备、跨月更新、真机及正式发行仍待验收。详见 [综合验收](docs/ACCEPTANCE-1.2.5.md) · [实际操作验收指南](docs/SMOKE-TEST-1.2.5.md)。
 
@@ -29,7 +29,7 @@
 | 管理端 · Workers + D1 | 执行端 · Git + Python + Actions | 档案端 · JSON + Node.js |
 | 收藏、搜索、任务与状态 | 镜像、发行归档与独立恢复 | 业务快照、比较与恢复 |
 
-[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.1.0.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/ACCEPTANCE-1.1.0.md)
+[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.2.5.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/ACCEPTANCE-1.1.0.md)
 
 ## 目录
 
@@ -318,7 +318,7 @@ npm run dev
 | v1.5.0 | 个人项目笔记、知识关联、Obsidian 工作流 |
 | v2.0.0 | 统一开源资源发现、管理、备份及知识库 |
 
-v1.2.5-rc.1 进入综合验收，生产全局调度已开启，但仍需逐项目授权及周期设置。详见 [开发路线图](docs/ROADMAP.md) 与 [发布验收清单](docs/RELEASE-CHECKLIST.md)。
+v1.2.5 发行准备完成后暂停功能开发，生产全局调度已开启，但仍需逐项目授权及周期设置。详见 [开发路线图](docs/ROADMAP.md) 与 [发布验收清单](docs/RELEASE-CHECKLIST.md)。
 
 ## 文档索引
 
@@ -404,3 +404,8 @@ Collect thoughtfully. Preserve independently. Verify before trusting.
 ## 批量备份快速指南
 
 进入管理 → 自动化备份，粘贴1–20个 GitHub 仓库根地址，选择策略、重试次数和周期；勾选后台授权，预览并确认。队首完成后再推进下一项。未开始的任务可排序，安全跳过仅限未开始或已有已确认失败证据的任务；未知远端结果必须先核对。全局 Cron 开启不代表所有项目持续监控；周期为仅首次时不会持续检查。见 [批量备份](docs/BATCH-AUTOMATION-1.2.1.md)、[队列控制](docs/QUEUE-MANAGEMENT-1.2.2.md)、[归档核验](docs/INTEGRITY-1.2.4.md)、[综合验收](docs/ACCEPTANCE-1.2.5.md)。
+
+
+## 本轮开发冻结
+
+本轮功能以 v1.2.5 为发行目标。正式 Release 以 GitHub 实际发布记录为准；核心生产验收完成后运行 [发布工作流](https://github.com/OpenSource-Vault/repovault/actions/workflows/publish-v1.2.5.yml)。后续版本任务已完整归档至 [后续开发计划](docs/FUTURE-PLAN.md)，目前不启动 v1.3.0。现有授权、调度、数据与服务保持原状。
