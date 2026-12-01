@@ -41,7 +41,7 @@ export async function configureMonitor(db:Database,id:number,input:unknown){
   return monitorStatus(db,id);
 }
 class CheckError extends Error {}
-async function refs(repo:string,token?:string,publicToken?:string):Promise<Map<string,string>>{
+export async function refs(repo:string,token?:string,publicToken?:string):Promise<Map<string,string>>{
   const result=new Map<string,string>();
   const headers:Record<string,string>={Accept:"application/vnd.github+json","User-Agent":"RepoVault","X-GitHub-Api-Version":"2022-11-28"};
   if(token){token=token.trim();if(!/^[A-Za-z0-9_-]{20,1024}$/.test(token))throw new CheckError("读取令牌格式异常");headers.Authorization="Bearer "+token;}
