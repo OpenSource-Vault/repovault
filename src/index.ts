@@ -1,3 +1,4 @@
+import {inspectRepository} from "./repository-kind";
 import {automationList,automationAction,scheduledAutomation} from "./automation";
 import {libraryState,libraryMutation,searchLibrary} from "./library";
 import { syncStatus, checkSync, trackedSync, releaseWatchProjects, checkRelease, acknowledgeRelease } from "./sync-status";
@@ -230,7 +231,7 @@ const worker = {
         return json({error:"Method not allowed"},405);
       }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"资源库操作失败，请核对配置与实际状态"},502);}
     }
-    const managementId=/^\/api\/resources\/([1-9][0-9]*)\/(metadata|operations)$/.exec(path);
+    const managementId=/^\/api\/resources\/([1-9][0-9]*)\/(metadata|operations|identity)$/.exec(path);
     if(path==="/api/resources/bulk"||path==="/api/resources/search"||managementId){
       if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
       if(!env.DB)return json({error:"Database not configured"},503);
@@ -238,6 +239,7 @@ const worker = {
         if(path==="/api/resources/search"&&request.method==="GET")return json(await searchResources(env.DB,new URL(request.url).searchParams));
         if(path==="/api/resources/bulk"&&request.method==="POST")return json(await bulkRegister(env.DB,await readInput(request,1048576)));
         if(managementId){const id=Number(managementId[1]);
+          if(managementId[2]==="identity"&&request.method==="GET")return json(await inspectRepository(env.DB,id,env.GITHUB_READ_TOKEN));
           if(managementId[2]==="metadata"&&request.method==="GET")return json({metadata:await cachedMetadata(env.DB,id)});
           if(managementId[2]==="metadata"&&request.method==="POST")return json(await fetchMetadata(env.DB,id));
           if(managementId[2]==="operations"&&request.method==="GET")return json({operations:await operationStatus(env.DB,id)});
