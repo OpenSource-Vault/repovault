@@ -52,10 +52,22 @@ async function openAutomation(){
   status.textContent="滚动24小时自动提交 "+data.dispatches+"/"+data.limit+" · 后台调度"+(data.scheduled?"已启用":"未启用");
   list.replaceChildren(el("h3","持久任务队列"),el("p","已授权项目按入队顺序推进；队首等待、暂停或受阻时不会启动后续项目。","muted"));
   const queueHead=data.items.find(q=>q.id===data.serialHead);
+  const movable=data.items.filter(q=>!q.skipped&&q.phase==="validate"&&["ready","paused"].includes(q.state)&&!q.job_id&&!q.lock_id&&(data.policies||[]).some(p=>p.queue_id===q.id&&p.background));
+  for(const b of data.batches||[]){const group=el("article",undefined,"repo");group.append(el("strong","批次 "+b.batch_id.slice(0,8)),el("p","完成 "+b.completed+" / "+b.total+" · 跳过 "+b.skipped+" · 未结束 "+(b.total-b.completed-b.skipped),"muted"));list.append(group);}
   for(const q of data.items){
    const card=el("article",undefined,"repo"),phase={validate:"克隆验证",target:"准备私有仓库",mirror:"正式镜像",catalog:"确认发行范围",archive:"发行归档",done:"本次流程结束"}[q.phase]||q.phase;
-   const state={ready:"待推进",waiting:"等待核对",retry:"待续备",blocked:"需人工核对",completed:"本次流程完成",paused:"暂停"}[q.state]||q.state;
+   const state=q.skipped?"已跳过":({ready:"待推进",waiting:"等待核对",retry:"待续备",blocked:"需人工核对",completed:"本次流程完成",paused:"暂停"}[q.state]||q.state);
    card.append(el("strong",q.source),el("p",queueHead?.id===q.id?"串行队首":queueHead&&q.state!=="completed"?"等待队首结束":"", "muted"),el("p",phase+" · "+state,"muted"),el("p",q.detail||"已登记，等待首次执行"),el("p","目标："+q.target,"muted"));
+   if(q.batch_id)card.append(el("p","批次："+q.batch_id.slice(0,8),"muted"));
+   if(q.skipped){
+    card.append(btn("恢复已跳过任务",()=>safe(async()=>{if(!await askAction("恢复任务","当前串行队列结束后才可恢复；原失败仍需核对，不会盲目重发。")||!active())return;await jobRequest("/api/automation",{action:"restoreSkipped",id:q.id,confirm:q.target});await render();})));
+    list.append(card);continue;
+   }
+   const pos=movable.findIndex(m=>m.id===q.id);
+   for(const [neighbor,label] of [[movable[pos-1],"上移"],[movable[pos+1],"下移"]]){
+    if(pos>=0&&neighbor)card.append(btn(label,()=>safe(async()=>{await jobRequest("/api/automation",{action:"reorder",id:q.id,otherId:neighbor.id,confirm:q.target});await render();})));
+   }
+   if(!q.lock_id&&(pos>=0||q.state==="blocked"))card.append(btn("安全跳过",()=>safe(async()=>{if(!await askAction("确认跳过","仅允许未开始或已确认结束且失败的任务。保留原任务和备份，不将其标记为成功。")||!active())return;await jobRequest("/api/automation",{action:"skip",id:q.id,confirm:q.target,accept:true});running=false;await render();})));
    if(q.job_id)card.append(el("p","工作流请求："+q.job_id,"muted"));
    if(q.lock_id)card.append(el("p","存在未结束的请求锁；超时后仅允许核对，不重复发送。","muted"));
    if(["ready","waiting","retry"].includes(q.state)&&!q.lock_id&&(!queueHead||queueHead.id===q.id))card.append(btn("继续自动流程",()=>{selected=q.id;running=true;pump();},"primary"),btn("暂停",()=>safe(async()=>{running=false;await jobRequest("/api/automation",{action:"pause",id:q.id});await render();})));
@@ -82,7 +94,7 @@ async function openAutomation(){
   }
   if(!data.items.length)list.append(el("p","尚无自动化任务。","muted"));
   list.append(el("h3","站内通知"),btn("推进已授权的通知与 Index 同步",()=>safe(async()=>{await jobRequest("/api/automation",{action:"processEvent"});await render();})));
-  for(const e of data.events||[]){const c=el("article",undefined,"repo");c.append(el("strong",e.state==="completed"?"备份流程结束":"任务需要核对"),el("p",e.detail),el("p","Index："+e.index_state+" · Bark："+e.bark_state,"muted"));if(!e.read_at)c.append(btn("标记已读",()=>safe(async()=>{await jobRequest("/api/automation",{action:"readEvent",eventId:e.id});await render();})));list.append(c);}
+  for(const e of data.events||[]){const c=el("article",undefined,"repo");c.append(el("strong",e.state==="batch_completed"?"批次全部完成":e.state==="batch_review"?"批次结束（含跳过）":e.state==="completed"?"备份流程结束":"任务需要核对"),el("p",e.detail),el("p","Index："+e.index_state+" · Bark："+e.bark_state,"muted"));if(!e.read_at)c.append(btn("标记已读",()=>safe(async()=>{await jobRequest("/api/automation",{action:"readEvent",eventId:e.id});await render();})));list.append(c);}
   if(!(data.events||[]).length)list.append(el("p","暂无通知","muted"));
  }
  let pumping=false;

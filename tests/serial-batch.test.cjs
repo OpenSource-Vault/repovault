@@ -9,8 +9,8 @@ function load(path,deps={}){
 }
 function setup(){
  const sqlite=new DatabaseSync(':memory:');
- sqlite.exec("CREATE TABLE resources (id INTEGER PRIMARY KEY, upstream_url TEXT UNIQUE COLLATE NOCASE,mode TEXT,category TEXT,tags TEXT,notes TEXT,status TEXT DEFAULT 'registered'); CREATE TABLE mirror_monitor(resource_id INTEGER,mode TEXT);");
- for(const path of ['migrations/0012_automation.sql','migrations/0013_automation_policies.sql'])sqlite.exec(fs.readFileSync(path,'utf8'));
+ sqlite.exec("CREATE TABLE resources (id INTEGER PRIMARY KEY, upstream_url TEXT UNIQUE COLLATE NOCASE,mode TEXT,category TEXT,tags TEXT,notes TEXT,status TEXT DEFAULT 'registered'); CREATE TABLE mirror_monitor(resource_id INTEGER,mode TEXT); CREATE TABLE mirror_jobs(id TEXT,state TEXT,run_id INTEGER,conclusion TEXT); CREATE TABLE archive_jobs(id TEXT,state TEXT,run_id INTEGER,conclusion TEXT);");
+ for(const path of ['migrations/0012_automation.sql','migrations/0013_automation_policies.sql','migrations/0014_queue_management.sql'])sqlite.exec(fs.readFileSync(path,'utf8'));
  const db={prepare(sql){return {bind(...args){return {async all(){return {success:true,results:sqlite.prepare(sql).all(...args)};},async run(){return {success:true,meta:sqlite.prepare(sql).run(...args)};}};}};},async batch(statements){sqlite.exec('BEGIN');try{const r=[];for(const s of statements)r.push(await s.run());sqlite.exec('COMMIT');return r;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
  const resources=load('src/resources.ts');
  const api=load('src/automation.ts',{'./resources':resources,'./jobs':{targetFor:async s=>'mirror-'+s.replace('/','-')},'./targets':{},'./archives':{},'./automation-support':{processEvent:async()=>({state:'idle'})}});
@@ -67,5 +67,31 @@ test('database transaction rolls back whole batch on late conflict',async()=>{
  assert.equal(sqlite.prepare('SELECT count(*) n FROM automation_queue').get().n,0);
  assert.equal(sqlite.prepare('SELECT count(*) n FROM automation_policies').get().n,0);
  assert.deepEqual(sqlite.prepare('SELECT upstream_url FROM resources').all().map(x=>x.upstream_url),['https://github.com/owner/b']);
+ sqlite.close();
+});
+
+test('safe skip preserves evidence, reordering is limited to untouched entries, batch event deduplicates',async()=>{
+ const {sqlite,api,env,base}=setup();
+ const p=await api.automationAction(env,{...base,action:'batchPreview'});
+ const r=await api.automationAction(env,{...base,action:'batchEnqueue',accept:true,confirm:p.items.map(x=>x.target)});
+ const [a,b]=r.items;
+ assert.equal(a.batch_id,r.batchId);
+ await api.automationAction(env,{action:'reorder',id:b.id,otherId:a.id,confirm:b.target});
+ assert.equal(sqlite.prepare('SELECT id FROM automation_queue ORDER BY CASE WHEN serial_rank>0 THEN serial_rank ELSE rowid END').get().id,b.id);
+ sqlite.prepare("UPDATE automation_queue SET state='blocked',job_id='unknown-job' WHERE id=?").run(b.id);
+ await assert.rejects(api.automationAction(env,{action:'skip',id:b.id,confirm:b.target,accept:true}),/未知结果/);
+ await assert.rejects(api.automationAction(env,{action:'reorder',id:b.id,otherId:a.id,confirm:b.target}),/尚未开始/);
+ sqlite.prepare("INSERT INTO mirror_jobs VALUES ('unknown-job','completed',123,'failure')").run();
+ await api.automationAction(env,{action:'skip',id:b.id,confirm:b.target,accept:true});
+ assert.equal(sqlite.prepare('SELECT job_id FROM automation_queue WHERE id=?').get(b.id).job_id,'unknown-job');
+ await assert.rejects(api.automationAction(env,{action:'restoreSkipped',id:b.id,confirm:b.target}),/当前串行队列/);
+ await api.automationAction(env,{action:'skip',id:a.id,confirm:a.target,accept:true});
+ const event=sqlite.prepare("SELECT state,detail FROM automation_events WHERE id=?").get('batch:'+r.batchId);
+ assert.equal(event.state,'batch_review');
+ assert.match(event.detail,/跳过 2/);
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM automation_events").get().n,1);
+ await api.automationAction(env,{action:'restoreSkipped',id:b.id,confirm:b.target});
+ assert.equal(sqlite.prepare("SELECT state,batch_result FROM automation_queue WHERE id=?").get(b.id).state,'blocked');
+ assert.equal(sqlite.prepare("SELECT batch_result FROM automation_queue WHERE id=?").get(b.id).batch_result,'skipped');
  sqlite.close();
 });
