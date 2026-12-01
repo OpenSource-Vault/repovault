@@ -408,4 +408,4 @@ Collect thoughtfully. Preserve independently. Verify before trusting.
 
 ## 本轮开发冻结
 
-本轮功能以 v1.2.5 为发行目标。正式 Release 以 GitHub 实际发布记录为准；核心生产验收完成后运行 [发布工作流](https://github.com/OpenSource-Vault/repovault/actions/workflows/publish-v1.2.5.yml)。后续版本任务已完整归档至 [后续开发计划](docs/FUTURE-PLAN.md)，目前不启动 v1.3.0。现有授权、调度、数据与服务保持原状。
+本轮功能以 v1.2.5 为发行目标。正式 Release 以 GitHub 实际发布记录为准；确切 main 提交的 CI 验收通过后由 [发布工作流](https://github.com/OpenSource-Vault/repovault/actions/workflows/publish-v1.2.5.yml)。后续版本任务已完整归档至 [后续开发计划](docs/FUTURE-PLAN.md)，目前不启动 v1.3.0。现有授权、调度、数据与服务保持原状。
