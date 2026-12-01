@@ -14,7 +14,7 @@ function id(x:unknown){if(typeof x!=="string"||! /^[0-9a-f-]{36}$/.test(x))throw
 async function row(db:Database,key:string){const q=(await all<Queue>(db,"SELECT * FROM automation_queue WHERE id=?",key))[0];if(!q)throw new InputError("任务不存在");return q;}
 export async function automationList(env:Env){
  const db=env.DB!;
- return {items:await all<Queue>(db,"SELECT * FROM automation_queue ORDER BY CASE WHEN state=\'completed\' THEN 1 ELSE 0 END, rowid LIMIT 100"),dispatches:(await all<{n:number}>(db,"SELECT count(*) n FROM automation_attempts WHERE created_at>?",now()-86400))[0].n,limit:DAY_LIMIT,configured:Boolean(env.GITHUB_ACTIONS_TOKEN&&env.GITHUB_MIRROR_ADMIN_TOKEN&&env.GITHUB_READ_TOKEN),scheduled:env.AUTOMATION_SCHEDULER_ENABLED==="true",indexConfigured:Boolean(env.GITHUB_INDEX_TOKEN),barkConfigured:barkKey(env),policies:await all<Policy>(db,"SELECT * FROM automation_policies ORDER BY updated_at DESC LIMIT 100"),events:await listEvents(db)};
+ return {serialHead:(await all<Queue>(db,SERIAL_HEAD))[0]?.id??null,items:await all<Queue>(db,"SELECT * FROM automation_queue ORDER BY CASE WHEN state=\'completed\' THEN 1 ELSE 0 END, rowid LIMIT 100"),dispatches:(await all<{n:number}>(db,"SELECT count(*) n FROM automation_attempts WHERE created_at>?",now()-86400))[0].n,limit:DAY_LIMIT,configured:Boolean(env.GITHUB_ACTIONS_TOKEN&&env.GITHUB_MIRROR_ADMIN_TOKEN&&env.GITHUB_READ_TOKEN),scheduled:env.AUTOMATION_SCHEDULER_ENABLED==="true",indexConfigured:Boolean(env.GITHUB_INDEX_TOKEN),barkConfigured:barkKey(env),policies:await all<Policy>(db,"SELECT * FROM automation_policies ORDER BY updated_at DESC LIMIT 100"),events:await listEvents(db)};
 }
 async function plan(db:Database,x:Record<string,unknown>){
  const resource=normalize({url:x.url,mode:"mirror",category:x.category??"other",tags:x.tags??"",notes:x.notes??""});
@@ -64,8 +64,8 @@ async function enqueueBatch(env:Env,x:Record<string,unknown>){
  return {items:await Promise.all(keys.map(k=>row(db,k)))};
 }
 // A waiting, paused or blocked head retains its place. Only a completed head is retired.
-const SERIAL_HEAD="SELECT q.* FROM automation_queue q JOIN automation_policies p ON p.queue_id=q.id WHERE p.background=1 AND q.state<>'completed' ORDER BY q.rowid LIMIT 1";
-const SERIAL_GUARD=" AND NOT EXISTS(SELECT 1 FROM automation_queue earlier JOIN automation_policies ep ON ep.queue_id=earlier.id WHERE ep.background=1 AND earlier.state<>'completed' AND (earlier.rowid<automation_queue.rowid OR NOT EXISTS(SELECT 1 FROM automation_policies own WHERE own.queue_id=automation_queue.id AND own.background=1)))";
+const SERIAL_HEAD="SELECT q.* FROM automation_queue q LEFT JOIN automation_policies p ON p.queue_id=q.id WHERE (p.background=1 OR q.job_id<>'') AND q.state<>'completed' ORDER BY q.rowid LIMIT 1";
+const SERIAL_GUARD=" AND NOT EXISTS(SELECT 1 FROM automation_queue earlier LEFT JOIN automation_policies ep ON ep.queue_id=earlier.id WHERE (ep.background=1 OR earlier.job_id<>'') AND earlier.state<>'completed' AND earlier.id<>automation_queue.id AND (earlier.rowid<automation_queue.rowid OR (automation_queue.job_id='' AND NOT EXISTS(SELECT 1 FROM automation_policies own WHERE own.queue_id=automation_queue.id AND own.background=1))))";
 export async function automationAction(env:Env,input:unknown){
  const db=env.DB!,x=obj(input);
  if(x.action==="readEvent")return markRead(db,x.eventId);
@@ -206,6 +206,7 @@ export async function scheduledAutomation(env:Env){
  const q=(await all<Queue>(db,SERIAL_HEAD))[0];
  if(q){
   if(!["ready","waiting","retry"].includes(q.state)||q.next_at>t||q.lock_id)return {state:"waiting-head"};
+  if(!(await policy(db,q.id))?.background)return {state:"waiting-head"};
   return advance(env,q,true);
  }
  const due=(await all<Queue&{interval_sec:number;release_digest:string}>(db,"SELECT q.*,p.interval_sec,p.release_digest FROM automation_queue q JOIN automation_policies p ON p.queue_id=q.id JOIN resources r ON r.id=q.resource_id WHERE p.background=1 AND p.interval_sec>0 AND p.next_check<=? AND q.strategy<>'once' AND q.state='completed' AND q.lock_id='' AND r.mode='mirror' AND r.status='registered' AND r.upstream_url='https://github.com/'||q.source AND NOT EXISTS(SELECT 1 FROM automation_queue newer WHERE newer.resource_id=q.resource_id AND newer.rowid>q.rowid) ORDER BY p.next_check,q.id LIMIT 1",t))[0];
