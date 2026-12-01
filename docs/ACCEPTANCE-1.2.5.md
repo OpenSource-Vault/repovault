@@ -10,7 +10,7 @@
 | v1.2.2 排序、跳过、批次通知 | [PR #10](https://github.com/OpenSource-Vault/repovault/pull/10)，[代码](https://github.com/OpenSource-Vault/repovault/actions/runs/46583698335)，[浏览器](https://github.com/OpenSource-Vault/repovault/actions/runs/46583698391) | 已合并、CI 通过，0014 生产迁移已确认 |
 | v1.2.3 月度项目目录 | [PR #11](https://github.com/OpenSource-Vault/repovault/pull/11)，[代码](https://github.com/OpenSource-Vault/repovault/actions/runs/46584995016)，[浏览器](https://github.com/OpenSource-Vault/repovault/actions/runs/46584995093) | 已合并、CI 通过 |
 | v1.2.4 增量完整性 | [PR #12](https://github.com/OpenSource-Vault/repovault/pull/12)，[代码](https://github.com/OpenSource-Vault/repovault/actions/runs/46586094583)，[浏览器](https://github.com/OpenSource-Vault/repovault/actions/runs/46586094549) | 已合并、CI 通过 |
-| v1.2.5-rc.1 | 版本显示、文档与统一验收记录 | 候选，CI 待核对 |
+| v1.2.5-rc.1 | [PR #13](https://github.com/OpenSource-Vault/repovault/pull/13)，[代码](https://github.com/OpenSource-Vault/repovault/actions/runs/46586944051)，[浏览器](https://github.com/OpenSource-Vault/repovault/actions/runs/46586944037) | 已合并，124/124 测试通过 |
 
 ## 生产只读核对
 
@@ -20,7 +20,7 @@ D1 当前：3个 mirror、6个 star；2个自动化任务均 completed，无未�
 
 ## 稳定版发布门槛
 
-- [x] 四个阶段 CI 通过并合并。
+- [x] v1.2.1–v1.2.5-rc.1 五个阶段 CI 通过并合并。
 - [x] 0014 增量迁移并回读确认；原有资源与任务保留。
 - [x] 生产调度配置与当前业务数量只读核对。
 - [ ] 将最终候选提交与实际 Worker 部署一一对应，并核对 /health 及登录后界面。
@@ -38,3 +38,12 @@ D1 当前：3个 mirror、6个 star；2个自动化任务均 completed，无未�
 数据库 0014 保留原状态和跳过字段；不能在已使用跳过功能后无协调回滚到忽略 skipped 的旧代码。先停止后台调度并核对所有请求和已跳过记录，再制定回滚。Worker 版本回滚不等同 D1 恢复。月度目录仅更新保护区域，人工说明由 catalog-descriptions.json 维护。
 
 [项目目录](https://github.com/OpenSource-Vault/opensource-index/blob/main/progress/README.md) · [历史核心验收](FINAL-ACCEPTANCE.md)
+
+
+## 最终候选收尾补充
+
+PR #13 已合并，合并提交 `effe50ef55ccb28cdbaea24203ea2aa04268981c`；代码 CI 日志确认 124 项测试全部通过、0 失败、0 跳过，构建成功，浏览器验收成功。三仓 README 与独立开发日记已更新。
+
+再次读取 Cloudflare 部署：`7bf7829a-4d6f-43d7-84f6-c9ebb2eb463e`，版本 `26d66069-66f6-45d7-8429-af0832896a08`，UTC 2026-12-01 05:56:55，100% 流量；尚未建立与最终合并提交的对应关系。外部工具无法访问 /health，最终候选生产部署与登录实测保持待核验。
+
+本轮功能开发结束，按 [实际操作验收指南](SMOKE-TEST-1.2.5.md) 进行真实小批次验证。未创建正式稳定标签，也未启动新的生产备份。
