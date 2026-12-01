@@ -5,7 +5,7 @@ async function openAutomation(){
  const root=$("automation-panel"),epoch=++automationEpoch,session=sessionEpoch;
  const active=()=>authenticated&&session===sessionEpoch&&epoch===automationEpoch&&currentPage==="resources"&&resourceView==="automation";
  root.replaceChildren();
- const notice=el("p","正在读取队列…","muted"),form=el("div",undefined,"panel library-controls"),list=el("div"),status=el("p","","muted");root.append(notice,form,status,list);
+ const notice=el("p","正在读取队列…","muted"),form=el("div",undefined,"panel library-controls"),list=el("div"),status=el("p","","muted");const batchForm=el("div",undefined,"panel library-controls");root.append(notice,batchForm,form,status,list);
  const btn=(title,fn,cls="")=>{const b=el("button",title,cls);b.type="button";b.onclick=fn;return b;};
  const url=el("input");url.type="url";url.placeholder="https://github.com/OWNER/REPO";url.setAttribute("aria-label","原始 GitHub 仓库");
  const strategy=el("select");strategy.setAttribute("aria-label","备份策略");
@@ -15,18 +15,50 @@ async function openAutomation(){
  let busy=false,running=false,selected="";
  const safe=async(fn)=>{if(busy||!active())return;busy=true;try{await fn();}catch(e){if(active())notice.textContent=e.message;}finally{busy=false;}};
  form.append(el("h3","新建首次备份"),el("p","首次备份可由网页推进。开启后台调度需全局 Cron 及单项目授权；关闭网页后已提交的 Actions 不会取消。","muted"),el("label","仓库地址"),url,el("label","备份策略"),strategy,el("label","归档失败重试次数"),retries);
+
+ const bulk=el("textarea");bulk.rows=6;bulk.placeholder="https://github.com/OWNER/REPO-A\\nhttps://github.com/OWNER/REPO-B";bulk.setAttribute("aria-label","批量仓库地址");
+ const bulkStrategy=strategy.cloneNode(true);bulkStrategy.value="latest";bulkStrategy.setAttribute("aria-label","批量备份策略");
+ const bulkRetry=retries.cloneNode(true);bulkRetry.value="2";bulkRetry.setAttribute("aria-label","批量归档重试次数");
+ const bulkInterval=el("select");bulkInterval.setAttribute("aria-label","批量增量检查频率");
+ for(const [v,n] of [[0,"仅首次备份"],[21600,"每6小时"],[43200,"每12小时"],[86400,"每天"],[604800,"每周"]]){const o=el("option",n);o.value=String(v);bulkInterval.append(o);}
+ bulkStrategy.onchange=()=>{bulkInterval.disabled=bulkStrategy.value==="once";if(bulkInterval.disabled)bulkInterval.value="0";};
+ const bgLabel=el("label"),bgConsent=el("input");bgConsent.type="checkbox";bgLabel.append(bgConsent,el("span","明确允许这些项目在后台串行执行"));
+ const ixLabel=el("label"),bulkIndex=el("input");bulkIndex.type="checkbox";ixLabel.append(bulkIndex,el("span","成功后保存私有 Index 快照"));
+ const preview=el("div"),bulkStatus=el("p","","muted");let approved=null;
+ const invalidate=()=>{approved=null;preview.replaceChildren();bulkStatus.textContent="设置已变化，请重新预览。";};
+ for(const control of [bulk,bulkStrategy,bulkRetry,bulkInterval,bgConsent,bulkIndex])control.addEventListener("input",invalidate);
+ bulkStrategy.addEventListener("change",invalidate);
+ function batchBody(){
+  return {urls:bulk.value.split(/\\s+/).filter(Boolean),strategy:bulkStrategy.value,retryLimit:Number(bulkRetry.value),interval:Number(bulkInterval.value),background:bgConsent.checked,indexSync:bulkIndex.checked};
+ }
+ batchForm.append(el("h3","批量串行备份"),el("p","每行一个 GitHub 仓库根地址，最多20个；按确认顺序逐仓库完成。前一个项目等待、暂停或受阻时，后续不会抢跑。已收藏项目须先明确改为启用的镜像登记。","muted"),el("label","仓库地址列表"),bulk,el("label","统一备份策略"),bulkStrategy,el("label","归档失败重试次数"),bulkRetry,el("label","增量检查频率"),bulkInterval,bgLabel,ixLabel,btn("解析并预览批量备份",()=>safe(async()=>{
+  approved=null;preview.replaceChildren();const body=batchBody();
+  const p=await jobRequest("/api/automation",{...body,action:"batchPreview"});if(!active())return;
+  if(JSON.stringify(body)!==JSON.stringify(batchBody())){invalidate();return;}
+  approved={body,targets:p.items.map(i=>i.target)};
+  const ordered=el("ol");for(const i of p.items){const line=el("li");line.append(el("strong",i.source),el("p","私有目标："+i.target,"muted"));ordered.append(line);}
+  preview.append(el("h3","确认执行顺序 · "+p.items.length+" 项"),ordered,btn("确认批量入队",()=>safe(async()=>{
+   const a=approved;if(!a||JSON.stringify(a.body)!==JSON.stringify(batchBody())){invalidate();return;}
+   if(!await askAction("确认批量后台授权","将按预览顺序登记并执行 "+a.targets.length+" 项真实私有镜像备份。会消耗 Actions 额度；遇到未知或受阻结果将保留队首，等待核对。不强推、不删除历史。")||!active())return;
+   if(approved!==a||JSON.stringify(a.body)!==JSON.stringify(batchBody())){invalidate();return;}
+   const result=await jobRequest("/api/automation",{...a.body,action:"batchEnqueue",confirm:a.targets,accept:true});if(!active())return;
+   approved=null;preview.replaceChildren();bulk.value="";bulkStatus.textContent="已登记 "+result.items.length+" 项；等待后台按序推进。";running=false;await render();
+  }),"primary"));
+  bulkStatus.textContent="预览不会创建仓库或触发 Actions。";
+ }),"primary"),bulkStatus,preview);
  async function render(){
   const data=await jobRequest("/api/automation");if(!active())return;
   notice.textContent=data.configured?"连接已配置（实际权限以执行核验为准）":"需要现有 Actions、镜像管理与只读令牌";
   status.textContent="滚动24小时自动提交 "+data.dispatches+"/"+data.limit+" · 后台调度"+(data.scheduled?"已启用":"未启用");
-  list.replaceChildren(el("h3","持久任务队列"));
+  list.replaceChildren(el("h3","持久任务队列"),el("p","已授权项目按入队顺序推进；队首等待、暂停或受阻时不会启动后续项目。","muted"));
+  const queueHead=data.items.find(q=>q.state!=="completed"&&(data.policies||[]).some(p=>p.queue_id===q.id&&p.background));
   for(const q of data.items){
    const card=el("article",undefined,"repo"),phase={validate:"克隆验证",target:"准备私有仓库",mirror:"正式镜像",catalog:"确认发行范围",archive:"发行归档",done:"本次流程结束"}[q.phase]||q.phase;
    const state={ready:"待推进",waiting:"等待核对",retry:"待续备",blocked:"需人工核对",completed:"本次流程完成",paused:"暂停"}[q.state]||q.state;
-   card.append(el("strong",q.source),el("p",phase+" · "+state,"muted"),el("p",q.detail||"已登记，等待首次执行"),el("p","目标："+q.target,"muted"));
+   card.append(el("strong",q.source),el("p",queueHead?.id===q.id?"串行队首":queueHead&&q.state!=="completed"?"等待队首结束":"", "muted"),el("p",phase+" · "+state,"muted"),el("p",q.detail||"已登记，等待首次执行"),el("p","目标："+q.target,"muted"));
    if(q.job_id)card.append(el("p","工作流请求："+q.job_id,"muted"));
    if(q.lock_id)card.append(el("p","存在未结束的请求锁；超时后仅允许核对，不重复发送。","muted"));
-   if(["ready","waiting","retry"].includes(q.state)&&!q.lock_id)card.append(btn("继续自动流程",()=>{selected=q.id;running=true;pump();},"primary"),btn("暂停",()=>safe(async()=>{running=false;await jobRequest("/api/automation",{action:"pause",id:q.id});await render();})));
+   if(["ready","waiting","retry"].includes(q.state)&&!q.lock_id&&(!queueHead||queueHead.id===q.id))card.append(btn("继续自动流程",()=>{selected=q.id;running=true;pump();},"primary"),btn("暂停",()=>safe(async()=>{running=false;await jobRequest("/api/automation",{action:"pause",id:q.id});await render();})));
    if(q.state==="paused")card.append(btn("恢复队列",()=>safe(async()=>{await jobRequest("/api/automation",{action:"resume",id:q.id});await render();})));
    if(q.state==="blocked"||q.lock_id)card.append(btn("仅核对未确认操作",()=>safe(async()=>{if(await askAction("核对任务","只核对原目标或工作流，不重复派发。")&&active()){await jobRequest("/api/automation",{action:"reconcile",id:q.id,confirm:q.target});await render();}})));
    const policy=(data.policies||[]).find(p=>p.queue_id===q.id);
