@@ -6,7 +6,7 @@ export const START="<!-- repovault:catalog:start -->",END="<!-- repovault:catalo
 export function monthWindow(date:Date){
  return date.getUTCDate()<=7&&date.getUTCHours()===0&&date.getUTCMinutes()<5;
 }
-function plain(s:string){return s.replace(/[\x00-\x1f\x7f]/g," ").replace(/[&<>]/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[x]!)).replace(/[\\|`*_\[\]#!()]/g,x=>"\\"+x).trim();}
+function plain(s:string){return s.replace(/[\x00-\x1f\x7f]/g," ").replace(/[&<>]/g,x=>x==="&"?"&amp;":x==="<"?"&lt;":"&gt;").replace(/[\\|`*_\[\]#!()]/g,x=>"\\"+x).trim();}
 function label(s:string){return s.replace(/[\x00-\x1f\x7f]/g," ").replace(/[^\p{L}\p{N} /·与及-]/gu,"").trim().slice(0,80)||"其他";}
 export function descriptions(raw:string):Record<string,Description>{
  const x=JSON.parse(raw);
