@@ -6,12 +6,14 @@ export const OPERATIONS = `function resourceCard(r,mirror){
  const metadata=el("div",undefined,"archive-picker");metadata.append(el("h3","项目资料"),el("p","从公开 GitHub 读取","muted"));
  const read=el("button","获取 / 更新项目资料");read.onclick=()=>readMetadata(r,metadata);card.append(metadata,read);
  if(r.checked_at)showMetadata(r,metadata);else loadCachedMetadata(r,metadata);
+ const identity=el("section",undefined,"panel"),inspectKind=el("button","识别仓库类型");identity.append(el("h3","仓库类型与公开范围"),el("p","按默认分支文件树和发行信息核对，不根据名称猜测。","muted"),inspectKind);card.append(identity);
+ inspectKind.onclick=async()=>{if(!authenticated||inspectKind.disabled)return;const session=sessionEpoch;inspectKind.disabled=true;try{const d=await jobRequest("/api/resources/"+r.id+"/identity");if(session!==sessionEpoch||!identity.isConnected||!authenticated)return;identity.replaceChildren(el("h3",({release_only:"软件发行仓库",source_visible:"可见源码 / 工程文件",documentation:"文档资料仓库",unknown:"待核实"})[d.kind]||"待核实"),el("p",d.reason),el("p","默认分支文件 "+d.fileCount+" · 源码或工程文件 "+d.sourceFiles,"muted"));if(d.sha)identity.append(el("p",d.branch+" · "+d.sha.slice(0,12),"muted"));if(d.latest)identity.append(el("p","最近发行："+d.latest.tag+" · "+d.latest.assets+" 个附件"));identity.append(inspectKind);if(d.kind==="release_only")identity.append(el("p","镜像不会恢复未公开的开发源码；发行附件覆盖率需单独核验。","muted"));}catch(e){if(session===sessionEpoch&&identity.isConnected)identity.append(el("p",e.message,"muted"));}finally{inspectKind.disabled=false;}};
  if(r.status==="registered"&&["star","fork"].includes(r.mode)){const box=el("div",undefined,"archive-picker");const action=el("button",r.mode==="star"?"同步个人 GitHub 星标":"创建公开 Fork"),check=el("button","核对 GitHub 状态");action.onclick=()=>runResourceOperation(r,box,true);check.onclick=()=>runResourceOperation(r,box,false);card.append(action,check,box);loadResourceOperation(r,box);}
  if(r.mode==="mirror"&&r.status==="registered"){
   card.append(el("h3","独立备份"));const mon=el("div",undefined,"muted"),inspect=el("button","监控 / 同步"),check=el("button","检查更新"),verify=el("button","验证镜像");
   inspect.onclick=()=>showMonitor(r,mon);check.onclick=()=>runMonitor(r,mon,true);verify.onclick=()=>submitMirror(r.id,false);card.append(mon,inspect,check,verify);
   const last=mirrorJobs.find(j=>j.resource_id===r.id&&j.publish&&j.conclusion==="success");
-  if(last){const backup=el("button","备份发行附件");backup.onclick=()=>openReleasePicker(last,card);const dest=el("a","打开独立镜像");dest.href="https://github.com/OpenSource-Vault/"+last.target;dest.target="_blank";dest.rel="noopener noreferrer";card.append(backup,dest);}
+  if(last){const backup=el("button","备份发行附件");backup.onclick=()=>openReleasePicker(last,card);const dest=el("a","打开独立镜像");dest.href="https://github.com/OpenSource-Vault/"+last.target;dest.target="_blank";dest.rel="noopener noreferrer";const inventory=el("button","查看已归档文件与原始版本"),coverage=el("button","检查代码与发行备份覆盖");inventory.onclick=()=>{showPage("resources");openResource("inventory");loadInventory(last,1,0);};coverage.onclick=()=>{showPage("resources");openResource("coverage");scanCoverage(last,0);};card.append(backup,dest,inventory,coverage);}
  }else if(r.mode!=="mirror"){card.append(el("p","登记本身不触发 GitHub 操作；历史快照仍需通过镜像及归档任务完成。","muted"));}
  return card;
 }
@@ -647,7 +649,7 @@ async function loadInventory(j,page,offset){
  try{const d=await jobRequest("/api/inventory?id="+j.resource_id+"&page="+page);if(!valid())return;
  list.append(el("h3",d.body.source),el("p","私有镜像："+d.body.target,"muted"),el("p",d.body.code.state==="default_ref_verified"?"默认分支已确认："+d.body.code.defaultBranch+" · "+d.body.code.sha.slice(0,12):"默认分支待核验"),el("p","第 "+page+" 页 · 核验 "+d.counts.verified+" 个归档 · 草稿 "+d.counts.drafts+" · 待核验 "+d.counts.unknown),el("p","本页附件副本 "+d.counts.assets+" · "+(d.counts.bytes/1048576).toFixed(2)+" MiB（可能含重复副本）","muted"));
  for(const row of d.body.records){
- const card=el("article",undefined,"repo");card.append(el("strong",row.tag),el("p",row.state==="metadata_verified"?(row.kind==="batch_index"?"批次索引已核验 · 不代表附件完整":"清单及远端摘要已核验"):row.state==="draft"?"草稿 · 未保存确认":"待核验 · "+row.reason,"muted"));
+ const card=el("article",undefined,"repo");card.append(el("strong",row.releases.length===1?"原始版本 "+row.releases[0].tag:row.kind==="batch_index"?"发行归档批次":"归档记录"),el("p",row.tag,"muted"),el("p",row.state==="metadata_verified"?(row.kind==="batch_index"?"批次索引已核验 · 不代表附件完整":"清单及远端摘要已核验"):row.state==="draft"?"草稿 · 未保存确认":"待核验 · "+row.reason,"muted"));
  if(row.releases.length)card.append(el("p",row.releases.map(x=>x.tag).join(" · "),"muted"));
  for(const a of row.assets){const details=el("details");details.append(el("summary",a.name+" · "+(a.size/1048576).toFixed(2)+" MiB"),el("p",a.release_tag+" · 附件 #"+a.asset_id),el("pre",a.sha256,"help-code"));const link=el("a","打开私有归档");link.href=a.url;link.target="_blank";link.rel="noopener noreferrer";details.append(link);card.append(details);}
  list.append(card);

@@ -38,17 +38,26 @@ async function manifest(base:string,meta:any,token:string){
  if(raw.length!==meta.size||"sha256:"+await hash(raw)!==meta.digest)throw new EvidenceError("清单摘要不符");
  return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));
 }
+export function storedAssetName(item:any,rid:number,aid:number){
+ const legacy="asset-"+rid+"-"+aid+".bin";
+ if(item.archive_name===undefined)return legacy;
+ const n=item.archive_name;
+ if(typeof n!=="string"||n!==item.asset?.name||! /^[A-Za-z0-9][A-Za-z0-9._-]{0,179}$/.test(n)||n.endsWith(".")||n.toLowerCase()==="manifest.json"||/^asset-[1-9][0-9]*-[1-9][0-9]*\.bin$/i.test(n))throw new EvidenceError("归档原始文件名映射异常");
+ return n;
+}
 export function verifyManifest(source:string,target:string,row:any,assets:any[],data:any){
  if(!positive(row.id)||row.draft!==false||!TAG.test(row.tag_name)||data?.version!==1||data.source!==source||!Array.isArray(data.files)||data.files.length>99||!Array.isArray(data.releases))throw new EvidenceError("归档来源或格式异常");
  const names=new Map<string,any>();
  for(const a of assets){if(typeof a?.name!=="string"||names.has(a.name))throw new EvidenceError("附件名重复或无效");names.set(a.name,a);}
  const releases=new Map<number,string>();
  for(const r of data.releases){if(!positive(r?.id)||releases.has(r.id))throw new EvidenceError("原始发行 ID 异常");releases.set(r.id,typeof r.tag_name==="string"?r.tag_name.slice(0,200):String(r.id));}
- const verified:any[]=[];
+ const verified:any[]=[],seenPaths=new Set<string>(),seenNames=new Set<string>();
  for(const item of data.files){
   const m=typeof item?.path==="string"&&/^assets\/([1-9][0-9]*)\/([1-9][0-9]*)$/.exec(item.path);
   if(!m)throw new EvidenceError("清单路径异常");
-  const rid=Number(m[1]),aid=Number(m[2]),name="asset-"+rid+"-"+aid+".bin",remote=names.get(name);
+  const rid=Number(m[1]),aid=Number(m[2]),name=storedAssetName(item,rid,aid),remote=names.get(name);
+  if(seenPaths.has(item.path)||seenNames.has(name.toLowerCase()))throw new EvidenceError("重复归档身份或文件名");
+  seenPaths.add(item.path);seenNames.add(name.toLowerCase());
   if(!positive(rid)||!positive(aid)||!releases.has(rid)||!Number.isSafeInteger(item.size)||item.size<0||item.size>536870912||!SHA.test(item.sha256||"")||item.asset?.id!==aid||item.asset?.size!==item.size||!positive(remote?.id)||remote.state!=="uploaded"||remote.size!==item.size||remote.digest!=="sha256:"+item.sha256)throw new EvidenceError("附件身份、大小或摘要不一致");
   names.delete(name);
   verified.push({release_id:rid,release_tag:releases.get(rid),asset_id:aid,name:typeof item.asset?.name==="string"?item.asset.name.slice(0,255):typeof item.name==="string"?item.name.slice(0,255):name,size:item.size,sha256:item.sha256,archive_release_id:row.id,archive_tag:row.tag_name,archive_asset_id:remote.id,url:"https://github.com/OpenSource-Vault/"+target+"/releases/tag/"+row.tag_name});
@@ -152,8 +161,9 @@ export async function auditArchive(env:Env,resourceId:number,source:string,targe
   for(const [partTag,expected] of parts){
    const snapshot=await readRelease(partTag);
    const names=new Set(snapshot.assets.map(a=>a.name));
-   if(!names.has("manifest.json")||expected.some(e=>!names.has("asset-"+e.release_id+"-"+e.asset_id+".bin")))return missing("已确认最近批次引用的归档缺少附件或清单");
+   if(!names.has("manifest.json"))return missing("已确认最近批次引用的归档缺少清单");
    const payload=await manifest(base,snapshot.assets.find(a=>a.name==="manifest.json"),token);
+   if(Array.isArray(payload?.files)){for(const e of expected){const entry=payload.files.find((f:any)=>f?.path==="assets/"+e.release_id+"/"+e.asset_id);if(entry&&!names.has(storedAssetName(entry,e.release_id,e.asset_id)))return missing("已确认最近批次引用的归档缺少附件");}}
    const actual=verifyManifest(source,target,snapshot.row,snapshot.assets,payload);
    if(actual.kind!=="snapshot"||expected.some(e=>!actual.assets.some(a=>a.release_id===e.release_id&&a.asset_id===e.asset_id&&a.size===e.size&&a.sha256===e.sha256)))return review("批次引用与归档摘要不一致");
   }

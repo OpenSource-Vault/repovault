@@ -459,3 +459,37 @@ test("scheduler claim respects concurrent revocation and automatic quota",async 
  for(let i=0;i<10;i++)raw.prepare("INSERT INTO automation_attempts(job_id,queue_id,created_at) VALUES(?,?,?)").run("quota-"+i,q.id,n);
  const result=await scheduledAutomation(env);assert.equal(result.state,"retry");assert.match(result.detail,/上限/);assert.equal(calls,0);
 });
+
+test("repository kind is evidence-based and distinguishes release-only, source, documentation and unknown",()=>{
+ const {classifyRepository}=require(path.join(out,"repository-kind.js"));
+ const docs=[{path:"README.md",type:"blob"},{path:"screenshots/app.jpg",type:"blob"}];
+ assert.equal(classifyRepository(docs,true,true).kind,"release_only");
+ assert.equal(classifyRepository(docs,true,false).kind,"documentation");
+ assert.equal(classifyRepository(docs,true,null).kind,"unknown");
+ assert.equal(classifyRepository(docs,false,true).kind,"unknown");
+ assert.equal(classifyRepository([...docs,{path:"App.swift",type:"blob"}],true,true).kind,"source_visible");
+ assert.equal(classifyRepository([...docs,{path:"vendor",type:"commit"}],true,true).kind,"unknown");
+});
+test("repository identity is read-only, uses public identity, and no source is not inferred from partial tree",async t=>{
+ const {db}=fixture(t);await register(db,{url:"https://github.com/example/releases",mode:"mirror"});
+ const {inspectRepository}=require(path.join(out,"repository-kind.js"));const old=global.fetch;t.after(()=>global.fetch=old);let truncated=false;
+ global.fetch=async(url,opt={})=>{assert.equal(opt.method,undefined);const p=new URL(url).pathname;
+ if(p==="/repos/example/releases")return Response.json({private:false,full_name:"example/releases",default_branch:"main"});
+ if(p.endsWith("/commits/main"))return Response.json({sha:"a".repeat(40),commit:{tree:{sha:"b".repeat(40)}}});
+ if(p.includes("/git/trees/"))return Response.json({truncated,tree:[{path:"README.md",type:"blob"},{path:"screenshots/a.jpg",type:"blob"}]});
+ if(p.endsWith("/releases"))return Response.json([{id:9,draft:false,tag_name:"v1",assets:[{id:1,name:"app.ipa"}]}]);
+ throw Error("Unexpected request");};
+ const r=await inspectRepository(db,1);assert.equal(r.kind,"release_only");assert.equal(r.latest.tag,"v1");
+ truncated=true;assert.equal((await inspectRepository(db,1)).kind,"unknown");
+});
+test("inventory accepts exact original filename mapping and legacy archives without weakening digest checks",()=>{
+ const {verifyManifest}=require(path.join(out,"inventory.js"));const source="example/a",target="mirror-example",row={id:10,draft:false,tag_name:"repovault-archive-1-1-r2"};
+ const file={path:"assets/2/3",size:4,sha256:"a".repeat(64),asset:{id:3,size:4,name:"Hongguo-1.3.41-75-unsigned.ipa"}};
+ const data={version:1,source,releases:[{id:2,tag_name:"v1"}],files:[file]};
+ const meta={name:"manifest.json"},asset={id:5,name:"asset-2-3.bin",state:"uploaded",size:4,digest:"sha256:"+"a".repeat(64)};
+ assert.equal(verifyManifest(source,target,row,[meta,asset],data).assets[0].name,file.asset.name);
+ const named={...data,files:[{...file,archive_name:file.asset.name}]};
+ assert.equal(verifyManifest(source,target,row,[meta,{...asset,name:file.asset.name}],named).assets[0].name,file.asset.name);
+ assert.throws(()=>verifyManifest(source,target,row,[meta,{...asset,name:"../app.ipa"}],{...data,files:[{...file,asset:{...file.asset,name:"../app.ipa"},archive_name:"../app.ipa"}]}),/文件名/);
+ assert.throws(()=>verifyManifest(source,target,row,[meta,{...asset,name:file.asset.name,digest:"sha256:"+"b".repeat(64)}],named),/摘要/);
+});

@@ -1,6 +1,6 @@
 // Public metadata: anonymous first, then existing read-only token if anonymous requests are restricted.
 export async function publicGithub(repo:string,path:string,token?:string){
- if(!/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/.test(repo)||[".",".."].includes(repo.split("/")[1])||!path.startsWith("/"))throw Error("Invalid public repository");
+ if(!/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/.test(repo)||[".",".."].includes(repo.split("/")[1])||(path!==""&&!path.startsWith("/")))throw Error("Invalid public repository");
  const base="https://api.github.com/repos/"+repo;
  const headers:Record<string,string>={Accept:"application/vnd.github+json","User-Agent":"RepoVault","X-GitHub-Api-Version":"2022-11-28"};
  const get=(url:string,h:Record<string,string>)=>fetch(url,{headers:h,redirect:"manual",signal:AbortSignal.timeout(10000)});
