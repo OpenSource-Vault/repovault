@@ -6,7 +6,7 @@ import {syncIndex} from "./index-sync";
 import {inspectTarget} from "./targets";
 import {refs,compareRefs} from "./monitor";
 export type AutoEnv={DB?:Database;GITHUB_ACTIONS_TOKEN?:string;GITHUB_MIRROR_ADMIN_TOKEN?:string;GITHUB_READ_TOKEN?:string;GITHUB_INDEX_TOKEN?:string;AUTOMATION_SCHEDULER_ENABLED?:string;BARK_DEVICE_KEY?:string};
-export type Policy={queue_id:string;resource_id:number;background:number;interval_sec:number;index_sync:number;bark:number;next_check:number;release_digest:string;pending_digest:string;check_note:string;updated_at:number};
+export type Policy={queue_id:string;resource_id:number;background:number;interval_sec:number;release_priority:number;index_sync:number;bark:number;next_check:number;release_digest:string;pending_digest:string;check_note:string;updated_at:number};
 export type Event={id:string;queue_id:string;state:string;detail:string;created_at:number;read_at:number;index_state:string;bark_state:string;attempt_at:number};
 type QueueRef={id:string;resource_id:number;source:string;target:string;strategy:string;phase:string;state:string;updated_at:number;job_id:string;detail:string};
 export const now=()=>Math.floor(Date.now()/1000);
@@ -22,8 +22,10 @@ export async function configurePolicy(env:AutoEnv,q:QueueRef,x:Record<string,unk
  if(x.bark&&!barkKey(env))throw new InputError("未配置有效 Bark 设备密钥");
  // An existing legacy monitor must not bypass the new queue's dispatch budget.
  if(x.background&&(await all(db,"SELECT resource_id FROM mirror_monitor WHERE resource_id=? AND mode='sync'",q.resource_id)).length)throw new InputError("请先关闭该项目的旧自动镜像监控");
+ const old=await policy(db,q.id),releasePriority=x.releasePriority===undefined?Boolean(old?.release_priority):x.releasePriority;
+ if(typeof releasePriority!=="boolean"||releasePriority&&!["latest","full"].includes(q.strategy))throw new InputError("发行优先仅适用于最新或全部发行备份策略");
  const n=now();
- const changed=await write(db,"INSERT INTO automation_policies(queue_id,resource_id,background,interval_sec,index_sync,bark,next_check,updated_at) SELECT id,resource_id,?,?,?,?,?,? FROM automation_queue WHERE id=? AND lock_id='' AND NOT EXISTS(SELECT 1 FROM automation_queue newer WHERE newer.resource_id=automation_queue.resource_id AND newer.rowid>automation_queue.rowid) ON CONFLICT(resource_id) DO UPDATE SET queue_id=excluded.queue_id,background=excluded.background,interval_sec=excluded.interval_sec,index_sync=excluded.index_sync,bark=excluded.bark,next_check=excluded.next_check,updated_at=excluded.updated_at,release_digest=CASE WHEN automation_policies.queue_id=excluded.queue_id THEN automation_policies.release_digest ELSE '' END,pending_digest=CASE WHEN automation_policies.queue_id=excluded.queue_id THEN automation_policies.pending_digest ELSE '' END",x.background?1:0,x.interval,x.indexSync?1:0,x.bark?1:0,n+x.interval,n,q.id);
+ const changed=await write(db,"INSERT INTO automation_policies(queue_id,resource_id,background,interval_sec,index_sync,bark,next_check,updated_at,release_priority) SELECT id,resource_id,?,?,?,?,?,?,? FROM automation_queue WHERE id=? AND lock_id='' AND NOT EXISTS(SELECT 1 FROM automation_queue newer WHERE newer.resource_id=automation_queue.resource_id AND newer.rowid>automation_queue.rowid) ON CONFLICT(resource_id) DO UPDATE SET queue_id=excluded.queue_id,background=excluded.background,interval_sec=excluded.interval_sec,index_sync=excluded.index_sync,bark=excluded.bark,next_check=excluded.next_check,updated_at=excluded.updated_at,release_priority=excluded.release_priority,release_digest=CASE WHEN automation_policies.queue_id=excluded.queue_id THEN automation_policies.release_digest ELSE '' END,pending_digest=CASE WHEN automation_policies.queue_id=excluded.queue_id THEN automation_policies.pending_digest ELSE '' END",x.background?1:0,x.interval,x.indexSync?1:0,x.bark?1:0,n+x.interval,n,releasePriority?1:0,q.id);
  if(!changed)throw new InputError("任务正在处理或已有更新任务");
  return policy(db,q.id);
 }
@@ -76,7 +78,8 @@ export async function detectChanges(env:AutoEnv,q:QueueRef,p:Policy){
  const d=compareRefs(up,down),release=await releaseFingerprint(env,q.source,q.strategy);
  const changed=q.strategy!=="code"&&release!==p.release_digest;
  const audit=q.strategy!=="code"&&!changed?await auditArchive(env,q.resource_id,q.source,q.target,q.strategy):null;
- return {code:d.added+d.changed>0,archive:changed||audit?.state==="missing",release,note:"新增引用 "+d.added+" · 不同 "+d.changed+" · 保留旧引用 "+d.preserved+(audit?" · "+audit.note:"")};
+ const priority=p.release_priority===1&&["latest","full"].includes(q.strategy);
+ return {code:!priority&&d.added+d.changed>0,archive:changed||audit?.state==="missing",release,note:(priority?"发行优先：代码引用仅记录，不自动推送 · ":"")+"新增引用 "+d.added+" · 不同 "+d.changed+" · 保留旧引用 "+d.preserved+(audit?" · "+audit.note:"")};
 }
 export async function terminalEvent(db:Database,q:QueueRef){
  if(!["completed","blocked"].includes(q.state))return;

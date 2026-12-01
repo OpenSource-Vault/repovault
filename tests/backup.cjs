@@ -493,3 +493,37 @@ test("inventory accepts exact original filename mapping and legacy archives with
  assert.throws(()=>verifyManifest(source,target,row,[meta,{...asset,name:"../app.ipa"}],{...data,files:[{...file,asset:{...file.asset,name:"../app.ipa"},archive_name:"../app.ipa"}]}),/文件名/);
  assert.throws(()=>verifyManifest(source,target,row,[meta,{...asset,name:file.asset.name,digest:"sha256:"+"b".repeat(64)}],named),/摘要/);
 });
+
+test("release presentation retains original notes and actual download name without changing inventory schema",()=>{
+ const {archivePresentation}=require(path.join(out,"inventory.js"));
+ const source="example/a",target="mirror-example",tag="repovault-archive-1-1-r2",file={path:"assets/2/3",size:3,sha256:"a".repeat(64),asset:{name:"app.ipa",id:3,size:3}};
+ const data={source,version:1,releases:[{id:2,tag_name:"v1",name:"Original",published_at:"2026-12-01",body:"<script>text only</script>"}],files:[file]};
+ const legacy=archivePresentation(data,tag,target);assert.equal(legacy.assets[0].storedName,"asset-2-3.bin");
+ assert.equal(legacy.releases[0].notes,data.releases[0].body);
+ const named=archivePresentation({...data,files:[{...file,archive_name:"app.ipa"}]},tag,target);
+ assert.equal(named.assets[0].url,"https://github.com/OpenSource-Vault/mirror-example/releases/download/"+tag+"/app.ipa");
+});
+test("release priority ignores ref-only changes but requeues actual release metadata change",async t=>{
+ const {db,raw}=fixture(t),{automationAction,scheduledAutomation}=require(path.join(out,"automation.js")),{releaseFingerprint}=require(path.join(out,"automation-support.js"));
+ const env={DB:db,GITHUB_ACTIONS_TOKEN:"actions-token-123456789012345",GITHUB_MIRROR_ADMIN_TOKEN:"admin-token-123456789012345",GITHUB_READ_TOKEN:"read-token-123456789012345",AUTOMATION_SCHEDULER_ENABLED:"true"};
+ const body={url:"https://github.com/example/release",strategy:"latest"};const p=await automationAction(env,{...body,action:"preview"});const q=await automationAction(env,{...body,action:"enqueue",confirm:p.target,accept:true});
+ await automationAction(env,{action:"policy",id:q.id,confirm:p.target,background:true,interval:21600,indexSync:false,bark:false,releasePriority:true});
+ const old=global.fetch;t.after(()=>global.fetch=old);let change=false,calls=0;
+ global.fetch=async(url,opt={})=>{const path=new URL(url).pathname;if(path.endsWith("/dispatches")){calls++;throw Error("unexpected dispatch");}
+ if(path.endsWith("/actions/permissions"))return Response.json({enabled:false});
+ if(path==="/repos/OpenSource-Vault/"+p.target)return Response.json({id:123,full_name:"OpenSource-Vault/"+p.target,private:true,fork:false,archived:false,disabled:false,description:"RepoVault source: example/release"});
+ if(path.endsWith("/git/matching-refs/heads"))return Response.json([{ref:"refs/heads/main",object:{sha:(path.startsWith("/repos/example/")?"b":"a").repeat(40)}}]);
+ if(path.endsWith("/git/matching-refs/tags"))return Response.json([]);
+ const release={id:9,tag_name:"v1",draft:false,prerelease:false,updated_at:change?"2026-12-02":"2026-12-01",assets:[]};
+ if(path.endsWith("/releases/latest"))return Response.json(release);
+ if(path.endsWith("/releases"))return Response.json([release]);
+ throw Error("Unexpected "+path);
+ };
+ const digest=await releaseFingerprint(env,"example/release","latest");
+ raw.prepare("UPDATE automation_queue SET state='completed',phase='done' WHERE id=?").run(q.id);
+ raw.prepare("UPDATE automation_policies SET next_check=0,release_digest=?").run(digest);
+ assert.equal((await scheduledAutomation(env)).state,"current");assert.equal(calls,0);
+ assert.match(raw.prepare("SELECT check_note FROM automation_policies").get().check_note,/发行优先/);
+ change=true;raw.prepare("UPDATE automation_policies SET next_check=0").run();
+ assert.equal((await scheduledAutomation(env)).state,"queued");assert.equal(raw.prepare("SELECT phase FROM automation_queue").get().phase,"catalog");assert.equal(calls,0);
+});

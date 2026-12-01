@@ -66,8 +66,19 @@ export function verifyManifest(source:string,target:string,row:any,assets:any[],
  const batch=data.scope?.kind==="release_batch_index";
  return {kind:batch?"batch_index":"snapshot",releases:[...releases].map(([id,tag])=>({id,tag})),assets:verified};
 }
+export function archivePresentation(data:any,tag:string,target:string){
+ if(!TAG.test(tag)||! /^mirror-[a-z0-9_.-]+$/.test(target))throw new EvidenceError("归档地址异常");
+ // Only called after verifyManifest. Presentation is deliberately excluded from Index v1 digest/schema.
+ const releases=data.releases.slice(0,20).map((r:any)=>({id:r.id,tag:typeof r.tag_name==="string"?r.tag_name.slice(0,200):String(r.id),title:typeof r.name==="string"?r.name.slice(0,300):null,publishedAt:typeof r.published_at==="string"?r.published_at.slice(0,40):null,notes:typeof r.body==="string"?r.body.slice(0,4000):null,notesTruncated:typeof r.body==="string"&&r.body.length>4000}));
+ const assets=data.files.map((item:any)=>{
+  const [,r,a]=item.path.split("/"),name=storedAssetName(item,Number(r),Number(a));
+  return {releaseId:Number(r),assetId:Number(a),storedName:name,url:"https://github.com/OpenSource-Vault/"+target+"/releases/download/"+encodeURIComponent(tag)+"/"+encodeURIComponent(name)};
+ });
+ return {releases,assets,truncated:data.releases.length>20};
+}
+
 export async function inventoryProjects(db:Database,offset:number){return archiveProjects(db,offset);}
-export async function inventoryPage(env:Env,id:number,page:number){
+export async function inventoryPage(env:Env,id:number,page:number,presentation=false){
  if(!positive(id)||!positive(page)||page>100)throw new InputError("无效项目或页码");
  const token=env.GITHUB_READ_TOKEN?.trim();
  if(!token||! /^[A-Za-z0-9_-]{20,1024}$/.test(token))throw new InputError("需要现有 GitHub 读取令牌");
@@ -80,7 +91,7 @@ export async function inventoryPage(env:Env,id:number,page:number){
  try{if(!code.defaultBranch||code.defaultBranch.length>255)throw new EvidenceError("默认分支异常");const x=await json(await get(base,"/commits/"+encodeURIComponent(code.defaultBranch),token),MAX);if(!/^[0-9a-f]{40}$/.test(x.sha||""))throw new EvidenceError("提交摘要异常");code.sha=x.sha;code.state="default_ref_verified";}catch{}
  const res=await get(base,"/releases?per_page=5&page="+page,token),hasNext=next(res),rows=await json(res);
  if(!Array.isArray(rows)||rows.length>5)throw new InputError("归档列表格式异常");
- const records:any[]=[];
+ const records:any[]=[],display:Record<string,unknown>={};
  for(const row of rows){
   if(!positive(row?.id)||typeof row.tag_name!=="string"||!TAG.test(row.tag_name))continue;
   const info={id:row.id,tag:row.tag_name,state:"unknown",kind:"unknown",releases:[] as any[],assets:[] as any[],reason:""};
@@ -94,12 +105,13 @@ export async function inventoryPage(env:Env,id:number,page:number){
    const data=await manifest(base,meta,token);
    const v=verifyManifest(t.source,t.target,row,assets,data);
    Object.assign(info,v,{state:"metadata_verified"});
+   if(presentation)display[String(row.id)]=archivePresentation(data,row.tag_name,t.target);
   }catch(e){info.reason=e instanceof EvidenceError?e.message:"清单或网络核验异常";}
   records.push(info);
  }
  const body={format:"repovault-inventory",schemaVersion:1,source:t.source,target:t.target,repositoryId:repo.id,page,scope:"remote_page_metadata",code,records,nextPage:hasNext&&page<100?page+1:null,limitReached:hasNext&&page===100};
  const digest=await checksum(body);
- return {body,contentSha256:digest,checkedAt:new Date().toISOString(),counts:{verified:records.filter(r=>r.state==="metadata_verified").length,unknown:records.filter(r=>r.state==="unknown").length,drafts:records.filter(r=>r.state==="draft").length,assets:records.reduce((n,r)=>n+r.assets.length,0),bytes:records.reduce((n,r)=>n+r.assets.reduce((s:number,a:any)=>s+a.size,0),0)}};
+ return {body,contentSha256:digest,checkedAt:new Date().toISOString(),...(presentation?{display}:{}),counts:{verified:records.filter(r=>r.state==="metadata_verified").length,unknown:records.filter(r=>r.state==="unknown").length,drafts:records.filter(r=>r.state==="draft").length,assets:records.reduce((n,r)=>n+r.assets.length,0),bytes:records.reduce((n,r)=>n+r.assets.reduce((s:number,a:any)=>s+a.size,0),0)}};
 }
 
 type AuditResult={state:"verified"|"missing"|"review"|"not-recorded";note:string};

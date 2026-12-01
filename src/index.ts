@@ -72,7 +72,7 @@ const worker = {
       const q=new URL(request.url).searchParams;
       try{
         if(path==="/api/inventory-projects")return json(await inventoryProjects(env.DB,Number(q.get("offset")||0)));
-        if(path==="/api/inventory")return json(await inventoryPage(env,Number(q.get("id")),Number(q.get("page")||1)));
+        if(path==="/api/inventory")return json(await inventoryPage(env,Number(q.get("id")),Number(q.get("page")||1),q.get("presentation")==="1"));
         return json(await saveInventory(env,await readInput(request,4096)));
       }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"备份清单核验失败，不能认定文件缺失"},502);}
     }

@@ -81,13 +81,14 @@ async function openAutomation(){
    for(const [v,n] of [[0,"仅首次备份"],[21600,"每6小时"],[43200,"每12小时"],[86400,"每天"],[604800,"每周"]]){const o=el("option",n);o.value=String(v);every.append(o);}
    every.value=String(policy?.interval_sec||0);if(q.strategy==="once")every.disabled=true;
    panel.append(el("label","增量检查频率"),every);
+   const priority=check("发行优先（首次镜像后仅自动备份发行更新）",Boolean(policy?.release_priority));priority.disabled=!["latest","full"].includes(q.strategy);
    const ix=check("成功后自动保存私有 Index 快照",Boolean(policy?.index_sync)),bark=check("Bark 通知（仅通用状态）",Boolean(policy?.bark));
    if(!data.indexConfigured)panel.append(el("p","Index 令牌尚未配置","muted"));
    if(!data.barkConfigured)panel.append(el("p","Bark Secret 尚未配置","muted"));
    if(policy?.check_note)panel.append(el("p",policy.check_note,"muted"));
    panel.append(btn("保存自动化设置",()=>safe(async()=>{
     if(!await askAction("确认自动化授权","按已选策略允许后台执行、周期检查和通知。全局调度关闭时不会后台推进。")||!active())return;
-    await jobRequest("/api/automation",{action:"policy",id:q.id,confirm:q.target,background:bg.checked,interval:Number(every.value),indexSync:ix.checked,bark:bark.checked});await render();
+    await jobRequest("/api/automation",{action:"policy",id:q.id,confirm:q.target,background:bg.checked,interval:Number(every.value),indexSync:ix.checked,bark:bark.checked,releasePriority:priority.checked});await render();
    }),"primary"));
    details.append(summary,panel);card.append(details);
    list.append(card);
