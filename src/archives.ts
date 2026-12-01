@@ -30,7 +30,7 @@ export async function submitArchive(env:Env,input:unknown,requestId?:string){
  if(!inserted)throw new InputError("已有活动归档或资源已变更");
  let state="unknown",runId=0;
  try{
-  const res=await fetch(BASE+"/workflows/release-archive.yml/dispatches",{method:"POST",headers:h,redirect:"manual",signal:AbortSignal.timeout(15000),body:JSON.stringify({ref:"main",return_run_details:true,inputs:{source:t.source,target:t.target,publish:x.publish,request_id:id,release_id:release?String(release):"",asset_id:asset?String(asset):"",batch_ids:batch.join(",")}})});
+  const res=await fetch(BASE+"/workflows/release-archive.yml/dispatches",{method:"POST",headers:h,redirect:"manual",signal:AbortSignal.timeout(15000),body:JSON.stringify({ref:"main",return_run_details:true,inputs:{source:t.source,target:t.target,publish:x.publish,request_id:id,release_id:release?String(release):"",asset_id:asset?String(asset):"",batch_ids:batch.join(","),original_names:true}})});
   if(res.status===204)state="submitted";
   else if(res.status===200){const data=await res.json() as {workflow_run_id?:number};if(Number.isSafeInteger(data.workflow_run_id)&&data.workflow_run_id!>0){runId=data.workflow_run_id!;state="submitted";}}
   else if([400,401,403,404,422].includes(res.status))state="rejected";
