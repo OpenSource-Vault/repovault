@@ -1,0 +1,83 @@
+name: Publish RepoVault v1.2.5 source release
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v1.2.5.yml'
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type v1.2.5 to publish the current main source baseline; see known limitations'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: repovault-v1-2-5-release
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: ${{ github.repository == 'OpenSource-Vault/repovault' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.confirm == 'v1.2.5') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+      - name: Validate exact source version
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(node -p 'require("./package.json").version')" = "1.2.5"
+          test -s docs/RELEASE-1.2.5.md
+      - name: Verify source, regression and build
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          set -euo pipefail
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+          npm run check
+          npm test
+          npm run build:check
+      - name: Verify browser UI
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1
+          npx playwright install --with-deps chromium webkit
+          node tests/browser-ui.mjs
+          UI_ENGINE=webkit node tests/browser-ui.mjs
+  publish:
+    needs: verify
+    if: ${{ github.repository == 'OpenSource-Vault/repovault' && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Publish source baseline without overwrite
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ github.sha }}
+          TAG: v1.2.5
+        run: |
+          set -euo pipefail
+          [[ "$TARGET" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          test "$(node -p 'require("./package.json").version')" = "1.2.5"
+          test "$TARGET" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Existing release; refusing overwrite"
+            exit 1
+          fi
+          # Create the ref without force. Existing tags (including an interrupted prior release) require review.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$TARGET" >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$TARGET"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "RepoVault v1.2.5" --notes-file docs/RELEASE-1.2.5.md --latest
