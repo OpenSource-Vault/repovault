@@ -394,3 +394,8 @@ Collect thoughtfully. Preserve independently. Verify before trusting.
 ### 自动化备份中心（v1.2 候选）
 
 管理 → 自动化备份：首次备份队列、逐项目后台授权、增量检查、站内通知、Index 同步和可选 Bark。D1 0012/0013 已迁移；本候选配置每5分钟后台推进，逐项目授权仍默认关闭，需确认实际部署与真实验收。可选 Secret `BARK_DEVICE_KEY`（固定 api.day.app，通用状态）；既有 Index 专用令牌仍必须核实实际写权限。自动提交最多10次/24小时，失败归档最多2次重试，不强推、不删历史，不将元数据检查等同于附件字节恢复。队列、通知和调度策略不纳入可恢复业务快照，防止恢复后误执行。
+
+
+## 月度 Markdown 项目索引（v1.2.3 候选）
+
+在 [OpenSource Index 项目目录](https://github.com/OpenSource-Vault/opensource-index/tree/main/progress) 按用途查找原仓库、私有镜像及归档入口。每月通过现有 Cron 刷新，人工说明单独维护，不将登记或历史成功冒充完整备份；见 [月度目录说明](docs/MONTHLY-CATALOG-1.2.3.md)。真实调度及生产写入待验收。
