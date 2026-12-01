@@ -92,3 +92,71 @@ export async function inventoryPage(env:Env,id:number,page:number){
  const digest=await checksum(body);
  return {body,contentSha256:digest,checkedAt:new Date().toISOString(),counts:{verified:records.filter(r=>r.state==="metadata_verified").length,unknown:records.filter(r=>r.state==="unknown").length,drafts:records.filter(r=>r.state==="draft").length,assets:records.reduce((n,r)=>n+r.assets.length,0),bytes:records.reduce((n,r)=>n+r.assets.reduce((s:number,a:any)=>s+a.size,0),0)}};
 }
+
+type AuditResult={state:"verified"|"missing"|"review"|"not-recorded";note:string};
+const BATCH_TAG=/^repovault-archive-[1-9][0-9]*-[1-9][0-9]*$/;
+// Bound periodic checks to a small number of remote snapshots. A partial read is never evidence of absence.
+export async function auditArchive(env:Env,resourceId:number,source:string,target:string,strategy:string):Promise<AuditResult>{
+ const review=(note:string):AuditResult=>({state:"review",note});
+ const missing=(note:string):AuditResult=>({state:"missing",note});
+ try{
+  const token=env.GITHUB_READ_TOKEN?.trim();
+  if(!token||! /^[A-Za-z0-9_-]{20,1024}$/.test(token))return review("归档读取令牌不可用");
+  const q=await env.DB!.prepare("SELECT archive_url FROM archive_jobs WHERE resource_id=? AND source=? AND target=? AND publish=1 AND state='completed' AND conclusion='success' AND archive_url IS NOT NULL AND asset_id IS NULL AND ((?='latest' AND release_id IS NOT NULL) OR (?='full' AND release_id IS NULL)) ORDER BY updated_at DESC,id DESC LIMIT 1").bind(resourceId,source,target,strategy,strategy).all<{archive_url:string}>();
+  if(!q.success)return review("归档记录读取失败");
+  if(!q.results.length)return {state:"not-recorded",note:"无对应成功归档记录；未作完整性判断"};
+  const t=await inspectTarget(env.DB!,env.GITHUB_MIRROR_ADMIN_TOKEN,resourceId);
+  if(t.state!=="ready"||t.source!==source||t.target!==target)return review("私有目标身份未确认");
+  const base="https://api.github.com/repos/OpenSource-Vault/"+target,web="https://github.com/OpenSource-Vault/"+target+"/releases/tag/";
+  const repo=await json(await get(base,"",token),65536);
+  if(!positive(repo.id)||repo.full_name?.toLowerCase()!==("OpenSource-Vault/"+target).toLowerCase()||repo.private!==true||repo.fork!==false||repo.archived!==false||repo.disabled!==false||repo.description!=="RepoVault source: "+source)return review("读取令牌下的镜像身份不一致");
+  const link=q.results[0].archive_url,tag=link.startsWith(web)?link.slice(web.length):"";
+  if(!BATCH_TAG.test(tag))return review("归档批次链接异常");
+  async function readRelease(tag:string){
+   const row=await json(await get(base,"/releases/tags/"+tag,token!),MAX);
+   if(!positive(row.id)||row.tag_name!==tag||row.draft!==false)throw new EvidenceError("远端发行身份异常");
+   const ar=await get(base,"/releases/"+row.id+"/assets?per_page=100",token!);
+   if(next(ar))throw new EvidenceError("附件分页未完整");
+   const assets=await json(ar);
+   if(!Array.isArray(assets)||assets.length>100||assets.some(a=>typeof a?.name!=="string")||new Set(assets.map(a=>a.name)).size!==assets.length)throw new EvidenceError("附件列表异常");
+   return {row,assets};
+  }
+  const batch=await readRelease(tag);
+  const meta=batch.assets.find(a=>a.name==="manifest.json");
+  if(!meta)return missing("已确认最近批次缺少 manifest.json");
+  const data=await manifest(base,meta,token);
+  const verified=verifyManifest(source,target,batch.row,batch.assets,data);
+  if(verified.kind!=="batch_index"||!Array.isArray(data.batch_results)||data.batch_results.length!==verified.releases.length||data.scope?.selected_asset!=null)return review("批次范围未确认");
+  if(strategy==="latest"&&(verified.releases.length!==1||!Array.isArray(data.scope?.selected_ids)||data.scope.selected_ids.length!==1||data.scope.selected_ids[0]!==verified.releases[0].id))return review("最新发行批次范围未确认");
+  if(strategy==="full"&&data.scope?.selected_ids!=null)return review("最近批次仅覆盖指定发行，需人工核对全部范围");
+  const releaseIds=new Set(verified.releases.map(r=>r.id)),results=new Set<number>(),parts=new Map<string,{release_id:number;asset_id:number;size:number;sha256:string}[]>(),seen=new Set<string>();
+  for(const result of data.batch_results){
+   if(!positive(result?.release_id)||!releaseIds.has(result.release_id)||results.has(result.release_id)||result.state!=="complete"||!Array.isArray(result.parts))return review("批次未确认全部完成");
+   results.add(result.release_id);
+   for(const part of result.parts){
+    if(!["published","reused"].includes(part?.state)||!Array.isArray(part.evidence)||typeof part.url!=="string"||!part.url.startsWith(web))return review("批次附件证据不完整");
+    const partTag=part.url.slice(web.length);
+    if(!TAG.test(partTag)||BATCH_TAG.test(partTag))return review("附件归档链接异常");
+    const expected=parts.get(partTag)||[];
+    let sum=0;
+    for(const e of part.evidence){
+     const key=e?.release_id+":"+e?.asset_id;
+     if(e?.release_id!==result.release_id||!positive(e.asset_id)||!Number.isSafeInteger(e.size)||e.size<0||!SHA.test(e.sha256||"")||e.archive_tag!==partTag||e.url!==part.url||seen.has(key))return review("附件证据身份或摘要异常");
+     seen.add(key);sum+=e.size;expected.push({release_id:e.release_id,asset_id:e.asset_id,size:e.size,sha256:e.sha256});
+    }
+    if(!Number.isSafeInteger(part.bytes)||part.bytes<0||sum!==part.bytes||part.asset_id!=null&&(part.evidence.length!==1||part.evidence[0].asset_id!==part.asset_id))return review("附件证据范围异常");
+    parts.set(partTag,expected);
+   }
+  }
+  if(parts.size>8)return review("最近批次超过自动核验8个归档的上限；请使用发行清单分批核验");
+  for(const [partTag,expected] of parts){
+   const snapshot=await readRelease(partTag);
+   const names=new Set(snapshot.assets.map(a=>a.name));
+   if(!names.has("manifest.json")||expected.some(e=>!names.has("asset-"+e.release_id+"-"+e.asset_id+".bin")))return missing("已确认最近批次引用的归档缺少附件或清单");
+   const payload=await manifest(base,snapshot.assets.find(a=>a.name==="manifest.json"),token);
+   const actual=verifyManifest(source,target,snapshot.row,snapshot.assets,payload);
+   if(actual.kind!=="snapshot"||expected.some(e=>!actual.assets.some(a=>a.release_id===e.release_id&&a.asset_id===e.asset_id&&a.size===e.size&&a.sha256===e.sha256)))return review("批次引用与归档摘要不一致");
+  }
+  return {state:"verified",note:"最近归档批次元数据核验通过（非附件逐字节恢复）"};
+ }catch{return review("归档核验未确认；可能是网络、权限、已删除发行或摘要异常，保留旧备份并人工核对");}
+}
