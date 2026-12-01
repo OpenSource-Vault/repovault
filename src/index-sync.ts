@@ -1,3 +1,4 @@
+import {catalogRows,renderCatalog,descriptions,managedCatalog,monthWindow} from "./monthly-catalog";
 import {Database,InputError} from "./resources";
 import {inventoryPage} from "./inventory";
 import {checksum,indexSnapshot,verifyIndexBackup,previewRestore,restoreBackup} from "./backup";
@@ -186,4 +187,38 @@ export async function saveInventory(env:Env&{GITHUB_READ_TOKEN?:string;GITHUB_MI
  await identity(t);
  if(await existing())return {state:created?"saved":"reconciled",url};
  throw new InputError("清单写入结果未知，请核对后重新确认");
+}
+
+const CATALOG_PATH="progress/README.md",DESCRIPTIONS_PATH="progress/catalog-descriptions.json";
+async function readCatalogFile(t:string,path:string){
+ const res=await request(t,"/contents/"+path+"?ref="+BRANCH);
+ if(!res.ok)throw new InputError("读取项目索引失败 (HTTP "+res.status+")");
+ const x=await bounded(res);
+ if(x.type!=="file"||x.path!==path||x.encoding!=="base64"||typeof x.content!=="string"||!GIT_SHA.test(x.sha||"")||!Number.isSafeInteger(x.size)||x.size<1||x.size>1048576)throw new InputError("项目索引文件格式异常");
+ const raw=decode(x.content);
+ if(new TextEncoder().encode(raw).length!==x.size)throw new InputError("项目索引文件大小不符");
+ return {raw,sha:x.sha};
+}
+export async function monthlyCatalog(env:Env&{MONTHLY_CATALOG_ENABLED?:string},date=new Date()){
+ if(env.MONTHLY_CATALOG_ENABLED!=="true"||!env.DB||!monthWindow(date))return {state:"disabled-or-not-due"};
+ const month=date.toISOString().slice(0,7),t=token(env);
+ await identity(t);
+ const old=await readCatalogFile(t,CATALOG_PATH);
+ if(managedCatalog(old.raw,month)===null)return {state:"current",month};
+ const curated=descriptions((await readCatalogFile(t,DESCRIPTIONS_PATH)).raw);
+ const rows=await catalogRows(env.DB);
+ const body=await renderCatalog(rows,curated,month);
+ const updated=managedCatalog(old.raw,month,body);
+ if(updated===null||updated===old.raw)return {state:"current",month};
+ if(new TextEncoder().encode(updated).length>1048576)throw new InputError("项目索引超过1 MiB，保留旧目录");
+ await identity(t);
+ let accepted=false;
+ try{
+  const response=await request(t,"/contents/"+CATALOG_PATH,"PUT",{message:"Refresh monthly repository catalog "+month,content:encode(updated),sha:old.sha,branch:BRANCH});
+  accepted=response.ok;
+  await response.body?.cancel();
+ }catch{/* Read back once; never blindly retry a write with uncertain result. */}
+ const saved=await readCatalogFile(t,CATALOG_PATH);
+ if(saved.raw===updated)return {state:accepted?"saved":"reconciled",month};
+ throw new InputError("项目索引写入未确认或发生并发编辑，保留现有目录，后续窗口再核对");
 }
