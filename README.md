@@ -6,7 +6,7 @@
 
 **把分散的 GitHub 收藏整理成自己的长期资源库，把重要项目保存为可独立恢复的备份。**
 
-![Version](https://img.shields.io/badge/version-1.2.0--rc.1-536f62?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.2.5--rc.1-536f62?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-F38020?style=flat-square)
 ![GitHub Actions](https://img.shields.io/badge/GitHub-Actions-24292f?style=flat-square)
@@ -16,9 +16,9 @@
 
 </div>
 
-> **v1.2.0-rc.1 · 自动化备份中心候选**
+> **v1.2.5-rc.1 · 自动化备份中心发布候选**
 >
-> 已部署首次备份队列、后台授权、增量检查、Index 同步及通知功能。114项回归测试通过；真实后台、完整归档、真机与正式发行仍待验收。历史验收见 [v1.0.0](docs/FINAL-ACCEPTANCE.md)、[v1.1.0](docs/ACCEPTANCE-1.1.0.md)，本轮见 [v1.2.0](docs/ACCEPTANCE-1.2.0.md)。
+> 批量串行备份、队列排序与安全跳过、批次通知、月度 Markdown 索引及定期归档核验均已合并并通过对应阶段 CI。最终候选的实际生产部署、真实多仓库后台、缺失补备、跨月更新、真机及正式发行仍待验收。详见 [综合验收](docs/ACCEPTANCE-1.2.5.md)。
 
 ---
 
@@ -196,7 +196,7 @@ Git 镜像不等于 GitHub 全站数据备份。LFS 实际对象、Release 附�
 | 历史快照与恢复 | 查看提交历史、核验当前文件、下载、资源字段差异、恢复缺失资源（默认暂停） |
 | 镜像与发行备份清单 | 核验目标、默认分支、每页归档摘要和附件；确认保存证据至 Index catalogs/ |
 | 项目备份完整性 | 分请求扫描当前公开发行与私有归档；按 ID、大小、SHA-256 比对，选择最多20个待处理版本续备 |
-| 同步与更新提醒 | 手动检查业务快照及 latest 正式版，首次建立基准；自动调度关闭 |
+| 同步与更新提醒 | 手动检查业务快照及 latest 正式版；已授权项目可周期检查 |
 
 首份 Index 快照已从真实私有仓库独立校验（15行、1资源、0警告）。覆盖率受扫描上限与接口状态限制，不代表实际附件重新下载；未知不视为缺失。Git 及发行文件的独立恢复须执行对应工作流。详见 [当前验收报告](docs/FINAL-ACCEPTANCE.md)。
 
@@ -299,7 +299,7 @@ npm run dev
 
 | 验收项目 | 状态 |
 | --- | --- |
-| 最新已验收功能部署 | v1.1.0候选：107/107 自动化测试通过，Workers Builds 成功；正式发行待确认 |
+| 最新已验收功能部署 | v1.2.1–v1.2.4 阶段 CI 通过；最终生产部署与正式发行待核对 |
 | 独立 Git 镜像首次推送 | 真实成功 |
 | 逐版本发行归档 | 历史批次7完整、1部分、12未成功；真实已有附件复用只读通过；未完成归档仍需续备 |
 | 真实增量同步与独立恢复 | 已通过（Git、一个真实附件、Index 隔离资源恢复） |
@@ -318,7 +318,7 @@ npm run dev
 | v1.5.0 | 个人项目笔记、知识关联、Obsidian 工作流 |
 | v2.0.0 | 统一开源资源发现、管理、备份及知识库 |
 
-v1.1.0 功能已进入最终验收；下一阶段 v1.2.0 自动化备份尚未启用。详见 [开发路线图](docs/ROADMAP.md) 与 [发布验收清单](docs/RELEASE-CHECKLIST.md)。
+v1.2.5-rc.1 进入综合验收，生产全局调度已开启，但仍需逐项目授权及周期设置。详见 [开发路线图](docs/ROADMAP.md) 与 [发布验收清单](docs/RELEASE-CHECKLIST.md)。
 
 ## 文档索引
 
@@ -393,9 +393,14 @@ Collect thoughtfully. Preserve independently. Verify before trusting.
 
 ### 自动化备份中心（v1.2 候选）
 
-管理 → 自动化备份：首次备份队列、逐项目后台授权、增量检查、站内通知、Index 同步和可选 Bark。D1 0012/0013 已迁移；本候选配置每5分钟后台推进，逐项目授权仍默认关闭，需确认实际部署与真实验收。可选 Secret `BARK_DEVICE_KEY`（固定 api.day.app，通用状态）；既有 Index 专用令牌仍必须核实实际写权限。自动提交最多10次/24小时，失败归档最多2次重试，不强推、不删历史，不将元数据检查等同于附件字节恢复。队列、通知和调度策略不纳入可恢复业务快照，防止恢复后误执行。
+管理 → 自动化备份：首次备份队列、逐项目后台授权、增量检查、站内通知、Index 同步和可选 Bark。D1 0012–0014 已迁移；生产 Cron 每5分钟检查一次，逐项目授权仍默认关闭，需确认实际部署与真实验收。可选 Secret `BARK_DEVICE_KEY`（固定 api.day.app，通用状态）；既有 Index 专用令牌仍必须核实实际写权限。自动提交最多10次/24小时，失败归档最多2次重试，不强推、不删历史，不将元数据检查等同于附件字节恢复。队列、通知和调度策略不纳入可恢复业务快照，防止恢复后误执行。
 
 
 ## 月度 Markdown 项目索引（v1.2.3 候选）
 
 在 [OpenSource Index 项目目录](https://github.com/OpenSource-Vault/opensource-index/tree/main/progress) 按用途查找原仓库、私有镜像及归档入口。每月通过现有 Cron 刷新，人工说明单独维护，不将登记或历史成功冒充完整备份；见 [月度目录说明](docs/MONTHLY-CATALOG-1.2.3.md)。真实调度及生产写入待验收。
+
+
+## 批量备份快速指南
+
+进入管理 → 自动化备份，粘贴1–20个 GitHub 仓库根地址，选择策略、重试次数和周期；勾选后台授权，预览并确认。队首完成后再推进下一项。未开始的任务可排序，安全跳过仅限未开始或已有已确认失败证据的任务；未知远端结果必须先核对。全局 Cron 开启不代表所有项目持续监控；周期为仅首次时不会持续检查。见 [批量备份](docs/BATCH-AUTOMATION-1.2.1.md)、[队列控制](docs/QUEUE-MANAGEMENT-1.2.2.md)、[归档核验](docs/INTEGRITY-1.2.4.md)、[综合验收](docs/ACCEPTANCE-1.2.5.md)。

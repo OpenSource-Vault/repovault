@@ -1,0 +1,40 @@
+# RepoVault v1.2.5-rc.1 发布候选综合验收
+
+记录日期：2026-12-01。此为发布候选，不是稳定版发行证明。
+
+## 已完成的功能与证据
+
+| 阶段 | 代码与 CI 证据 | 状态 |
+| --- | --- | --- |
+| v1.2.1 批量串行队列 | [PR #9](https://github.com/OpenSource-Vault/repovault/pull/9)，[代码](https://github.com/OpenSource-Vault/repovault/actions/runs/46582747214)，[浏览器](https://github.com/OpenSource-Vault/repovault/actions/runs/46582747207) | 已合并、CI 通过 |
+| v1.2.2 排序、跳过、批次通知 | [PR #10](https://github.com/OpenSource-Vault/repovault/pull/10)，[代码](https://github.com/OpenSource-Vault/repovault/actions/runs/46583698335)，[浏览器](https://github.com/OpenSource-Vault/repovault/actions/runs/46583698391) | 已合并、CI 通过，0014 生产迁移已确认 |
+| v1.2.3 月度项目目录 | [PR #11](https://github.com/OpenSource-Vault/repovault/pull/11)，[代码](https://github.com/OpenSource-Vault/repovault/actions/runs/46584995016)，[浏览器](https://github.com/OpenSource-Vault/repovault/actions/runs/46584995093) | 已合并、CI 通过 |
+| v1.2.4 增量完整性 | [PR #12](https://github.com/OpenSource-Vault/repovault/pull/12)，[代码](https://github.com/OpenSource-Vault/repovault/actions/runs/46586094583)，[浏览器](https://github.com/OpenSource-Vault/repovault/actions/runs/46586094549) | 已合并、CI 通过 |
+| v1.2.5-rc.1 | 版本显示、文档与统一验收记录 | 候选，CI 待核对 |
+
+## 生产只读核对
+
+Cloudflare 回读：Worker 部署 6028efb6-1bfd-4725-9e72-d6e074640830，版本 500b6137-65b0-4971-be70-842f179fa8fc 承接100%流量，UTC 2026-12-01 05:50:25。该记录未单独建立与 PR #12 合并提交的对应关系，不能据此宣称 v1.2.4 已上线。Cron */5 * * * *；AUTOMATION_SCHEDULER_ENABLED=true、MONTHLY_CATALOG_ENABLED=true、MONITOR_SCHEDULER_ENABLED=false。Index、Actions、读取、镜像管理及访问密钥绑定存在，不代表令牌权限已重新核验。Bark Secret 未配置。
+
+D1 当前：3个 mirror、6个 star；2个自动化任务均 completed，无未释放请求锁；9条镜像任务成功；发行归档成功3条、失败2条；滚动24小时自动提交6次（上限10）。guoapp 已授权后台但 interval_sec=0；dsh-go 无策略记录。因此目前没有已授权定期检查的项目。SQLite PRAGMA integrity_check 被 D1 API 拒绝，未宣称数据库物理完整性检查通过。
+
+## 稳定版发布门槛
+
+- [x] 四个阶段 CI 通过并合并。
+- [x] 0014 增量迁移并回读确认；原有资源与任务保留。
+- [x] 生产调度配置与当前业务数量只读核对。
+- [ ] 将最终候选提交与实际 Worker 部署一一对应，并核对 /health 及登录后界面。
+- [ ] 使用两个有权复制的小型测试仓库，明确确认批量后台授权；关闭页面后核对先完成 A 再启动 B，检查任务日志与额度。
+- [ ] 使用独立测试目标验证暂停/恢复、排序、已确认失败跳过及唯一批次通知；不要用真实重要归档制造故障。
+- [ ] 对已授权测试项目设置周期检查，在上游无变化及有变化情况下核对行为；在专用测试归档模拟缺失并验证补备、内容复用和独立恢复。未确认网络异常不可自动重发。
+- [ ] 2027-01 月度 Markdown 首次真实刷新及写后回读；确认人工说明保留。可核对 Git 提交历史。
+- [ ] iPhone Safari/PWA 实际验收；Bark 可选功能未配置、未验收。
+- [ ] 通过上述核心验收后创建正式版本标签与 Release；不覆盖旧发行。
+
+本次不启动新生产备份、不更改项目授权、不删除历史附件、不新增付费服务。现有连接器没有直接触发新 workflow_dispatch 或创建 Release 的操作；真实测试需通过已授权网站或 GitHub Actions 界面执行。自动核验为有限范围元数据检查，完整历史与独立字节恢复需另行验证。
+
+## 维护与回滚
+
+数据库 0014 保留原状态和跳过字段；不能在已使用跳过功能后无协调回滚到忽略 skipped 的旧代码。先停止后台调度并核对所有请求和已跳过记录，再制定回滚。Worker 版本回滚不等同 D1 恢复。月度目录仅更新保护区域，人工说明由 catalog-descriptions.json 维护。
+
+[项目目录](https://github.com/OpenSource-Vault/opensource-index/blob/main/progress/README.md) · [历史核心验收](FINAL-ACCEPTANCE.md)
