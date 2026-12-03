@@ -7,6 +7,7 @@ struct RepoVaultApp: App {
     }
 }
 
+@MainActor
 struct RootView: View {
     @StateObject private var browser = BrowserModel()
     @Environment(\.scenePhase) private var phase
