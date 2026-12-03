@@ -1,3 +1,4 @@
+import {RELEASE_VERSION} from "../version";
 export const RECOVERY = `function recoverySummary(p,version,sha){
  const panel=el("section",undefined,"panel recovery-summary"),grid=el("div",undefined,"recovery-metrics");
  panel.append(el("h3","快照核验通过"),el("p","业务快照 v"+version+" · "+p.createdAt,"muted"));
@@ -271,7 +272,7 @@ $("app-version-check").onclick=async()=>{
  const session=sessionEpoch,button=$("app-version-check"),notice=$("app-version-result");button.disabled=true;notice.textContent="核对服务版本…";
  try{const response=await transport("/app-info"),data=await response.json();if(session!==sessionEpoch||!authenticated)return;
  if(!response.ok||data.service!=="repovault"||typeof data.version!=="string"||!Number.isInteger(data.apiRevision)||!Number.isInteger(data.minimumClientApiRevision))throw Error("版本响应无法验证");
- notice.textContent="服务器 "+data.version+" · API r"+data.apiRevision+(data.minimumClientApiRevision>1||data.apiRevision<1?" · 协议不兼容，请更新客户端":data.version==="1.9.0-rc.1"?" · 与当前网页一致":" · 版本不同，请保存工作后重新打开网页");
+ notice.textContent="服务器 "+data.version+" · API r"+data.apiRevision+(data.minimumClientApiRevision>1||data.apiRevision<1?" · 协议不兼容，请更新客户端":data.version==="${RELEASE_VERSION}"?" · 与当前网页一致":" · 版本不同，请保存工作后重新打开网页");
  }catch(e){if(session===sessionEpoch)notice.textContent=e.message;}finally{button.disabled=false;}
 };
 function keyboardState(){
