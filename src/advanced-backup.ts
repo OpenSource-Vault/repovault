@@ -62,7 +62,7 @@ export async function recoveryPlan(env:Env,input:unknown){
    const data=await releaseCatalog(env,id,rid,page);
    if(!("assets" in data)||!data.assets||data.source!==t.source||data.release!==rid)throw new InputError("附件范围未确认");
    for(const a of data.assets){if(seen.has(a.id))throw new InputError("附件列表变化，请重新预览");seen.add(a.id);assets.push(a);}
-   page=data.next;
+   page=data.next??null;
   }
   versions.push({id:rid,tag:v.tag_name,assets:assets.sort((a,b)=>a.id-b.id)});
  }
@@ -88,6 +88,7 @@ export async function recoveryEvidence(env:Env,id:number,kind:string,runId:numbe
  const run=await get("/actions/runs/"+runId);
  if(run.id!==runId||run.display_title!==title||run.event!=="workflow_dispatch"||run.head_branch!=="main"||run.repository?.full_name!=="OpenSource-Vault/vault-sync"||run.path!==".github/workflows/"+workflow)throw new InputError("工作流或项目范围不匹配；旧版无项目标题的运行需手工查日志");
  if(run.status!=="completed"||run.conclusion!=="success")return {state:"not-passed",kind,tag,runId,status:run.status,conclusion:run.conclusion};
+ if(!positive(run.run_attempt)||typeof run.head_sha!=="string"||! /^[a-f0-9]{40}$/.test(run.head_sha)||typeof run.updated_at!=="string")throw new InputError("恢复运行元数据异常");
  const jobs=await get("/actions/runs/"+runId+"/attempts/"+run.run_attempt+"/jobs?per_page=20");
  const expected=kind==="git"?["Check exact private mirror identity","Verify Git objects and branch/tag refs offline"]:["Test recovery safeguards","Restore from private archive and verify every byte"];
  if(!Array.isArray(jobs.jobs)||jobs.total_count!==1||jobs.jobs.length!==1||jobs.jobs[0].conclusion!=="success"||!Array.isArray(jobs.jobs[0].steps)||!expected.every(name=>jobs.jobs[0].steps.some((s:any)=>s.name===name&&s.conclusion==="success")))throw new InputError("恢复步骤证据未完整确认");
