@@ -49,10 +49,10 @@ jobs:
           lipo "$app/RepoVault" -verify_arch arm64
           mkdir -p "$RUNNER_TEMP/ipa/Payload" ios/build
           ditto "$app" "$RUNNER_TEMP/ipa/Payload/RepoVault.app"
-          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/ios/build/RepoVault-1.7.0-rc.2-unsigned.ipa" Payload)
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/ios/build/RepoVault-1.7.0-rc.3-unsigned.ipa" Payload)
           cd ios/build
-          unzip -t RepoVault-1.7.0-rc.2-unsigned.ipa
-          shasum -a 256 RepoVault-1.7.0-rc.2-unsigned.ipa > SHA256SUMS.txt
+          unzip -t RepoVault-1.7.0-rc.3-unsigned.ipa
+          shasum -a 256 RepoVault-1.7.0-rc.3-unsigned.ipa > SHA256SUMS.txt
           printf '%s\n' "$GITHUB_SHA" > SOURCE-COMMIT.txt
           cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
           echo "Unsigned device IPA; no signing or on-device installation verified." >> "$GITHUB_STEP_SUMMARY"
@@ -80,7 +80,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v1.7.0-ios-rc.2
+          tag=v1.7.0-ios-rc.3
           test "$(cat candidate/SOURCE-COMMIT.txt)" = "$GITHUB_SHA"
           (cd candidate && sha256sum -c SHA256SUMS.txt)
           if gh release view "$tag" >/dev/null 2>&1; then
@@ -91,4 +91,4 @@ jobs:
             echo "Tag already exists; refusing replacement."
             exit 1
           fi
-          gh release create "$tag" candidate/RepoVault-1.7.0-rc.2-unsigned.ipa candidate/SHA256SUMS.txt candidate/SOURCE-COMMIT.txt --target "$GITHUB_SHA" --prerelease --latest=false --title "RepoVault iOS v1.7.0-rc.2 (unsigned)" --notes "RC2: scoped Cloudflare OAuth /login and Turnstile support, safer navigation and export recovery. SwiftUI + WKWebView iPhone/iPad candidate (iOS 16+). Unsigned IPA: requires your own compatible signing and device installation method. No signing credentials, App Store publication, or physical-device/production Access login verification. Web backend version remains independent."
+          gh release create "$tag" candidate/RepoVault-1.7.0-rc.3-unsigned.ipa candidate/SHA256SUMS.txt candidate/SOURCE-COMMIT.txt --target "$GITHUB_SHA" --prerelease --latest=false --title "RepoVault iOS v1.7.0-rc.3 (unsigned)" --notes "RC3: local privacy-safe diagnostics, offline indication, exact export callback binding and tightened external navigation; retains RC2 OAuth and Turnstile support. SwiftUI + WKWebView iPhone/iPad candidate (iOS 16+). Unsigned IPA: requires your own compatible signing and device installation method. No signing credentials, App Store publication, or physical-device/production Access login verification. Web backend version remains independent."
