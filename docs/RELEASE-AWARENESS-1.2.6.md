@@ -28,3 +28,13 @@
 - 本次通过 GitHub API 直接比对 hongguo 原仓库和私有目标：上游25条分支/标签引用均一致，私有目标额外4条引用；公开列表24个发行版本、25个附件。两个已有 ID 命名附件的大小及 SHA-256 元数据与原始附件匹配（v1.3.41-75 8,421,856 字节；v1.3.40-74 8,400,889 字节）。其余23个未找到匹配副本；这里只核对API元数据，不等同完整清单核验、下载字节恢复或全历史无缺失。
 - 自动提交额度观测10/10，hongguo 队列为 paused/mirror；不绕过预算或自动恢复用户暂停。未派发真实上传或独立恢复工作流。现有两个附件不因命名重复上传。
 - 本候选增加只读分支/标签覆盖接口与界面（保留 Index v1 格式）、四条 FAQ、额度下次检查提示、候选版标识及发布验收清单。新原名真实上传、真实独立 IPA 恢复、已授权发行优先实际周期及 iPhone/iPad 登录验收仍待实测。正式 GitHub v1.2.5 不改写；v1.2.6 稳定发行与 v1.3.0 依照 P0 门槛，不将模拟测试当成真实验收。
+
+
+## 2026-12-03 · 实际原名归档与独立恢复通过（SGT）
+
+- [PR #17](https://github.com/OpenSource-Vault/repovault/pull/17) 最终头 dfae33bafe7d2bfc39c67614e7c10e675233ac02：[130/130 回归](https://github.com/OpenSource-Vault/repovault/actions/runs/46641628973)、[Chromium/WebKit 六组检查](https://github.com/OpenSource-Vault/repovault/actions/runs/46641629089) 通过，含仓库类型点击和 Git 引用覆盖模拟。初次两个测试依赖问题已修正。非生产分支 Workers 预览因缺 previews 配置失败，不绑定生产库绕过。
+- 已合并 435df697b6e73467ad66ab8ed0a1aee6b2efaed3；生产 build 8c2205e8-ae49-485a-a508-03d6360bdb3b 成功，版本 057d0852-2e74-4b32-a255-b22fefb8e2d6 回读 100% 流量。
+- [真实原名归档工作流](https://github.com/OpenSource-Vault/vault-sync/actions/runs/46654465250) 成功：v1.3.38-72 的 Hongguo-1.3.38-72-unsigned.ipa，8,360,794 字节，SHA-256 95d6ebeeb0a3cbbccdf87290bd84ae0f1e93fa0f9566bf32a947a289a005bae9 与上游一致。新命名已实际写入，不仅是模拟。
+- [独立恢复验收](https://github.com/OpenSource-Vault/vault-sync/actions/runs/47039158337) 通过：42项 Python 测试；从私有目标下载清单和附件、验证远端身份、还原并重新校验全部实际字节，不联系上游。旧 .bin 快照 repovault-archive-46635209903-1-r463252131 恢复 8,421,856 字节；新原名 .ipa 快照 repovault-archive-46654465250-1-r462391526 恢复 8,360,794 字节；总计16,782,650 字节。两份清单摘要分别为 325bd251ea655507607e3d9eaf23a9d56e8683e5d6354d3cf2401b3790030f91、d0d5891ce4d3e8a4ce11332d927c03c8cd281ef72ab100083dc392da049054a4。一次性验收分支 acceptance/v1.2.6-hongguo-recovery，提交 ad170634a5e4fae5e4d8135add3adf2bc2eeb140；仅只读恢复，未合并其触发器到 main。
+- 当前上游已增长到34个发行版本、35个附件，3个元数据匹配，32个未找到当前匹配副本；不能把两个实际恢复样本当作全量备份。自动额度已恢复为0/10，hongguo 队列仍为暂停，后面 orange-cloud 待处理。所有现有周期/发行优先授权保持不变；没有额外提交上传任务、绕开队首或增加付费服务。
+- 实际设备 Safari/PWA 及已授权项目的发行优先真实定期周期仍未验收。发行优先的代码变化/发行变化测试已通过；不为测试擅自更改生产授权。可发行明确标记的源码候选 v1.2.6-rc.1，正式稳定版仍按既有门槛；v1.3.0 尚未开始。
