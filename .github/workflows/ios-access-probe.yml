@@ -27,17 +27,20 @@ jobs:
             if(req.isNavigationRequest()){
               report(req.url());
               const u=new URL(req.url());
-              if(![new URL(origin).hostname,team].includes(u.hostname)){
+              if(![new URL(origin).hostname,team,'dash.cloudflare.com'].includes(u.hostname)){
                 await route.abort();return;
               }
             }
             await route.continue();
           });
+          page.on('framenavigated',frame=>report(frame.url()));
           try{
             await page.goto(origin,{waitUntil:'domcontentloaded',timeout:30000});
             const button=page.getByRole('button',{name:'Cloudflare',exact:true}).or(page.getByRole('link',{name:'Cloudflare',exact:true}));
             await button.first().click({timeout:15000});
-            await page.waitForTimeout(2500);
+            await page.waitForTimeout(5000);
+            report(page.url());
+            console.log('At Cloudflare credential screen:',new URL(page.url()).hostname==='dash.cloudflare.com');
           }catch(e){console.log('Probe stopped before credentials; check host trace above.');}
           await browser.close();
           JS
