@@ -1,0 +1,43 @@
+name: iOS Access anonymous redirect probe
+on:
+  pull_request:
+    paths: ['.github/workflows/ios-access-probe.yml', 'ios/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect login navigation without credentials
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright
+          npx playwright install chromium
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          const browser=await chromium.launch({headless:true});
+          const page=await browser.newPage({userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1'});
+          const origin='https://repovault.abyssinian-pulsar.workers.dev/';
+          const team='rapid-rain-15a9.cloudflareaccess.com';
+          const report=(raw)=>{try{const u=new URL(raw);if(u.protocol==='https:') console.log('navigation host:',u.hostname,'path:',u.pathname.replace(/[0-9a-f]{20,}/gi,'[redacted]').slice(0,180));}catch{}};
+          // Only record origins/paths; no query strings, cookies, credentials or bodies.
+          await page.context().route('**/*',async route=>{
+            const req=route.request();
+            if(req.isNavigationRequest()){
+              report(req.url());
+              const u=new URL(req.url());
+              if(![new URL(origin).hostname,team].includes(u.hostname)){
+                await route.abort();return;
+              }
+            }
+            await route.continue();
+          });
+          try{
+            await page.goto(origin,{waitUntil:'domcontentloaded',timeout:30000});
+            const button=page.getByRole('button',{name:'Cloudflare',exact:true}).or(page.getByRole('link',{name:'Cloudflare',exact:true}));
+            await button.first().click({timeout:15000});
+            await page.waitForTimeout(2500);
+          }catch(e){console.log('Probe stopped before credentials; check host trace above.');}
+          await browser.close();
+          JS
