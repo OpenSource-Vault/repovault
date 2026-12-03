@@ -89,14 +89,15 @@ async function apiFetch(path,options){
  return response;
 }
 async function restoreLogin(){
- if(authBusy)return;
+ if(authBusy)return;const session=sessionEpoch;
  authBusy=true;$("connect").disabled=true;
  try{
   const res=await fetch("/api/session",{cache:"no-store"});
-  if(res.ok){if(authenticated){sessionInfo=await res.json();displaySession();}else await load();}
+  if(session!==sessionEpoch)return;
+  if(res.ok){if(authenticated){const info=await res.json();if(session!==sessionEpoch||!authenticated)return;sessionInfo=info;displaySession();}else await load();}
   else if(res.status===401&&authenticated)resetLogin("登录已过期，请重新输入访问密钥");
-  else if(res.status!==401)$("notice").textContent="无法检查登录状态，请重新登录";
- }catch{$("notice").textContent="暂时无法连接，请重新登录";}
+  else if(res.status!==401)$("notice").textContent=authenticated?"暂时无法检查登录状态，保留当前页面，请稍后重试":"无法检查登录状态，请重新登录";
+ }catch{if(session===sessionEpoch)$("notice").textContent=authenticated?"连接暂时中断，保留当前页面，请稍后重试":"暂时无法连接，请重试";}
  finally{authBusy=false;$("connect").disabled=false;}
 }
 $("connect").onclick=connect;
@@ -126,7 +127,7 @@ async function loadRegistry(append=false){
     const data=await res.json();if(g!==registryGeneration||session!==sessionEpoch||!authenticated)return;
     if(!res.ok)throw Error(res.status===503?"数据库尚未配置":"无法读取登记记录");
     if(!append)registryRows=[];registryRows.push(...data.resources);
-    nextOffset=data.nextOffset;if(resourceView!=="automation")renderResource();renderMirrors();
+    nextOffset=data.nextOffset;if(currentPage==="resources"&&resourceView==="all")renderResource();renderMirrors();
     $("registry-notice").textContent=registryRows.length?"":"尚未登记资源";renderDashboardLibrary();
   }catch(e){if(g===registryGeneration&&session===sessionEpoch)$("registry-notice").textContent=e.message;}
 }
@@ -143,7 +144,7 @@ async function saveResource(){
   }catch(e){if(session===sessionEpoch)$("registry-notice").textContent=e.message;}
   finally{if(session===sessionEpoch){saving=false;$("register").disabled=false;}}
 }
-$("register").onclick=saveResource;$("registry-refresh").onclick=()=>resourceView==="library"?(resourceOwner==="manage"?$("library-panel").querySelector("[data-taxonomy-refresh]")?.click():openLibrary()):resourceView==="discovery"?openOnlineDiscovery({refresh:true}):resourceView==="automation"?automationRefresh?.():loadRegistry();$("registry-more").onclick=()=>loadRegistry(true);
+$("register").onclick=saveResource;$("registry-refresh").onclick=()=>resourceView==="library"?libraryRefresh?.():resourceView==="discovery"?onlineDiscoveryRefresh?.():resourceView==="automation"?automationRefresh?.():loadRegistry();$("registry-more").onclick=()=>loadRegistry(true);
 
 async function exportRegistry(format){
   if(!authenticated)return;
@@ -274,7 +275,7 @@ function showPage(page,options={}){
  closeChoice();
   if(!pages.includes(page))return;
   if(globalSearchOpen)closeGlobalSearch(false);
-  if(page!=="resources"){clearIndexPreview();if(resourceView==="discovery"){onlineDiscoveryEpoch++;$("online-discovery-panel").replaceChildren();resourceView="menu";}}
+  if(page!=="resources"){clearIndexPreview();if(currentPage==="resources"){libraryEpoch++;onlineDiscoveryEpoch++;automationEpoch++;libraryRefresh=null;onlineDiscoveryRefresh=null;automationRefresh=null;automationBack=null;for(const id of ["library-panel","online-discovery-panel","automation-panel"])$(id).replaceChildren();resourceView="menu";}}
   currentPage=page;
   for(const name of pages)$("page-"+name).hidden=name!==page;
   syncMainNav();
@@ -298,7 +299,7 @@ function resourceMatches(r,q){return [r.upstream_url,r.category,r.tags,r.notes,m
 function openResource(view){clearIndexPreview();resourceView=view;resourceDetail=null;resourcePage=0;renderResource();syncChoices();window.scrollTo(0,0);}
 function renderResource(){
  const menu=$("resource-menu"),body=$("resource-body"),list=$("registry-list");menu.hidden=resourceView!=="menu";body.hidden=resourceView==="menu";menu.replaceChildren();
- $("resource-back").hidden=resourceView==="library";$("resource-back").textContent=resourceDetail!==null?"‹ 返回资源列表":resourceView==="discovery"?"‹ 返回上一页":resourceReturn?"‹ 返回上一页":"‹ 返回资源库";
+ $("registry-refresh").hidden=!["all","library","discovery","automation"].includes(resourceView);$("resource-back").hidden=resourceView==="library";$("resource-back").textContent=resourceDetail!==null?"‹ 返回资源列表":resourceView==="discovery"?"‹ 返回上一页":resourceReturn?"‹ 返回上一页":"‹ 返回资源库";
  $("resource-title").textContent=resourceView==="form"?(editingId?"编辑资源":"添加资源"):resourceView==="all"?"全部登记":resourceView==="library"?"资源库":resourceView==="bulk"?"批量添加":resourceView==="index"?"独立索引备份":resourceView==="index-history"?"历史快照与恢复":resourceView==="inventory"?"备份清单":resourceView==="sync-status"?"同步与更新提醒":resourceView==="export"?"导出资料":resourceView==="coverage"?"项目备份完整性":resourceView==="automation"?"自动化备份中心":resourceView==="discovery"?"项目发现":"资源库";
  if(resourceView!=="library"){$("library-panel").hidden=true;$("library-panel").replaceChildren();}
  $("online-discovery-panel").hidden=resourceView!=="discovery";
@@ -342,5 +343,5 @@ async function renderDashboardLibrary(){
  }catch(e){if(valid()){summary.replaceChildren(el("p","资源统计暂不可用","muted"));recent.replaceChildren(el("p","资源读取失败，请刷新重试。","muted"));}}
 }
 
-let libraryEpoch=0;
+let libraryEpoch=0,libraryRefresh=null;
 `;

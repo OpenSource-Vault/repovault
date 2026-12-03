@@ -49,3 +49,11 @@ test("shared design system and separated automation destinations preserve task c
  for(const action of ['action:"pause"','action:"resume"','action:"skip"','action:"reconcile"','action:"restoreSkipped"'])assert.ok(JS.includes(action));
  assert.ok(!JS.includes('el("h3","持久任务队列")'));
 });
+
+test("scoped refresh and late resource reads do not reset dynamic subpages",()=>{
+ assert.ok(JS.includes('resourceView==="library"?libraryRefresh?.():resourceView==="discovery"?onlineDiscoveryRefresh?.()'));
+ assert.ok(JS.includes('if(currentPage==="resources"&&resourceView==="all")renderResource()'));
+ assert.ok(JS.includes('saveSearch.hidden=true;results.setAttribute("aria-busy","true")'));
+ assert.ok(JS.includes('libraryEpoch++;onlineDiscoveryEpoch++;automationEpoch++;'));
+ assert.ok(CSS.includes('env(safe-area-inset-left)'));
+});

@@ -1,7 +1,8 @@
 export const LIBRARY = `async function openLibrary(options={}){
  openResource("library");const root=$("library-panel"),seq=++libraryEpoch,session=sessionEpoch;
- root.replaceChildren(el("p","正在读取资源库…","muted"));
+ root.replaceChildren(el("p","正在读取资源库…","loading-state"));
  const active=()=>authenticated&&session===sessionEpoch&&seq===libraryEpoch&&resourceView==="library"&&currentPage==="resources";
+ libraryRefresh=()=>{};
  try{
   const data=await jobRequest("/api/library");if(!active())return;
   const browse=el("div",undefined,"library-browse"),sub=el("div",undefined,"library-subpage");sub.hidden=true;root.replaceChildren(browse,sub);
@@ -13,7 +14,7 @@ export const LIBRARY = `async function openLibrary(options={}){
   const heading=(title,action)=>{const h=el("div",undefined,"section-head");h.append(el("h3",title));if(action)h.append(action);return h;};
   const taxonomy=options.taxonomy;let busy=false,request=0,offset=Number.isSafeInteger(options.offset)?Math.max(0,options.offset):0,multi=false,layout="list",subScroll=0;
   try{const v=localStorage.getItem("repovault-library-layout");if(["list","compact","grid"].includes(v))layout=v;}catch{}
-  const subNotice=el("p","","muted");subNotice.setAttribute("role","status");
+  const subNotice=el("p","","muted");subNotice.setAttribute("role","status");notice.setAttribute("role","status");
   const feedback=message=>{notice.textContent=message;subNotice.textContent=message;};
   const run=async(fn)=>{if(busy||!active())return;busy=true;try{await fn();}catch(e){if(active())feedback(e.message);}finally{busy=false;}};
   const trail=[];
@@ -82,7 +83,7 @@ export const LIBRARY = `async function openLibrary(options={}){
   const detailView=row=>{const back=()=>{resourceView="library";showPage("resources",{skipLibrary:true});openLibrary({filters:Object.fromEntries(params()),offset,organize:browseGroups.open,detail:registryRows.find(r=>r.id===row.id)||row,back:options.back});};showSub("资源详情",resourceCard(row,false,back));};
   async function load(resetPage=false){
    if(resetPage){offset=0;clearSelection();preview.hidden=true;}
-   updateFilters();const req=++request;list.replaceChildren();pager.replaceChildren();notice.textContent="正在读取…";list.className="library-list view-"+layout;
+   updateFilters();const req=++request;list.replaceChildren();pager.replaceChildren();notice.textContent="正在读取…";list.setAttribute("aria-busy","true");list.className="library-list view-"+layout;
    try{const r=await jobRequest("/api/library/search?"+params().toString());if(!active()||req!==request)return;
     notice.textContent=r.resources.length?"本页 "+r.resources.length+" 条 · 置顶优先":"没有匹配项目";
     for(const row of r.resources){
@@ -99,9 +100,9 @@ export const LIBRARY = `async function openLibrary(options={}){
     if(!r.resources.length){const empty=el("div",undefined,"empty-library");empty.append(iconNode("folder"),el("strong","没有匹配的资源"),btn("重置筛选",reset,"text-action"));list.append(empty);}
     if(offset>0)pager.append(btn("上一页",()=>{offset=Math.max(0,offset-12);load();}));
     if(r.nextOffset!==null)pager.append(btn("下一页",()=>{offset=r.nextOffset;load();}));
-   }catch(e){if(active()&&req===request){feedback(e.message);list.append(btn("重试",()=>load()));}}
+   }catch(e){if(active()&&req===request){feedback(e.message);list.append(btn("重试",()=>load()));}}finally{if(active()&&req===request)list.setAttribute("aria-busy","false");}
   }
-  const filterDetails=el("details",undefined,"library-filter");filterDetails.append(el("summary","高级筛选与排序"),filters);filters.append(cLabel,tLabel,mLabel,sLabel,lLabel,pLabel,bLabel,oLabel,btn("应用筛选",()=>{filterDetails.open=false;load(true);},"primary"),btn("重置筛选",()=>{filterDetails.open=false;reset();}));
+  const filterDetails=el("details",undefined,"library-filter");filterDetails.open=Boolean(options.filterOpen);filterDetails.append(el("summary","高级筛选与排序"),filters);filters.append(cLabel,tLabel,mLabel,sLabel,lLabel,pLabel,bLabel,oLabel,btn("应用筛选",()=>{filterDetails.open=false;load(true);},"primary"),btn("重置筛选",()=>{filterDetails.open=false;reset();}));
   const searchForm=el("form",undefined,"library-search");q.type="search";searchForm.append(q,iconBtn("搜索","search",()=>load(true)),iconBtn("筛选","filter",()=>{filterDetails.open=!filterDetails.open;}));searchForm.onsubmit=e=>{e.preventDefault();load(true);};
   for(const [value,title] of [["","全部"],["star","收藏"],["fork","Fork"],["mirror","镜像"],["snapshot","快照"],["pinned","置顶"]]){const b=btn(title,()=>{m.value=value==="pinned"?"":value;pin.value=value==="pinned"?"yes":"";load(true);},"mode-chip");b.dataset.mode=value;modeBar.append(b);}
   const capture=()=>{const filters=Object.fromEntries(params()),scroll=window.scrollY,page=offset,organize=browseGroups.open;return ()=>{resourceOwner="resources";resourceView="library";openLibrary({filters,offset:page,scroll,organize});};};
@@ -141,8 +142,9 @@ export const LIBRARY = `async function openLibrary(options={}){
   }
   selectionBar.append(status,btn("批量编辑",batchEdit,"primary"),btn("更多操作",selectedAction),btn("清除",()=>{clearSelection();load();}));
   browse.append(toolbar,catalog,listHead,selectionBar,notice,preview,list,pager);
+  libraryRefresh=()=>{if(!active()||busy)return;if(taxonomy&&!trail.length)return openLibrary({taxonomy});if(!sub.hidden){feedback("请先返回上一级，再刷新，避免丢失尚未保存的内容。");return;}if(multi)return load(false);return openLibrary({filters:Object.fromEntries(params()),offset,scroll:window.scrollY,organize:browseGroups.open,filterOpen:filterDetails.open});};
   if(taxonomy){manage(taxonomy);$("resource-title").textContent="资源工具";const refresh=btn("刷新",()=>openLibrary({taxonomy}));refresh.dataset.taxonomyRefresh="1";refresh.hidden=true;root.append(refresh);if(options.message)feedback(options.message);return;}await load(false);if(active()&&Number.isFinite(options.scroll))window.scrollTo(0,options.scroll);if(active()&&options.message)feedback(options.message);if(active()&&options.detail)detailView(options.detail);
- }catch(e){if(active()){const b=el("button","重试");b.onclick=()=>openLibrary(options);root.replaceChildren(el("p",e.message),b);}}
+ }catch(e){if(active()){libraryRefresh=()=>active()&&openLibrary(options);const b=el("button","重试");b.onclick=()=>openLibrary(options);root.replaceChildren(el("p",e.message),b);}}
 }
 
 `;
