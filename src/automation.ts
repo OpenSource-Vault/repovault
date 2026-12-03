@@ -105,8 +105,10 @@ async function deleteQueue(db:Database,q:Queue,x:Record<string,unknown>){
   db.prepare("UPDATE automation_queue SET deleted_at=?,skipped=1,batch_result=CASE WHEN batch_id<>'' AND batch_result='' THEN 'skipped' ELSE batch_result END,updated_at=? WHERE id=? AND deleted_at=0 AND lock_id=''").bind(t,t,q.id),
   db.prepare("UPDATE automation_policies SET background=0,interval_sec=0,index_sync=0,bark=0,next_check=0,updated_at=? WHERE queue_id=? AND EXISTS(SELECT 1 FROM automation_queue WHERE id=? AND deleted_at>0)").bind(t,q.id,q.id)
  ]);
- if(!results[0]?.success||!results[1]?.success||!results[0].meta.changes)throw new InputError("任务正在执行或已删除，请刷新后再试");
- const result=await row(db,q.id);await batchNotice(db,result);return {ok:true,id:q.id};
+ if(!results[0]?.success||!results[1]?.success)throw new InputError("删除任务未确认，请刷新核对");
+ const result=await row(db,q.id);
+ if(!result.deleted_at)throw new InputError("任务正在执行或已删除，请刷新后再试");
+ await batchNotice(db,result);return {ok:true,id:q.id};
 }
 export async function automationAction(env:Env,input:unknown){
  const db=env.DB!,x=obj(input);
