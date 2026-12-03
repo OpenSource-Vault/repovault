@@ -17,7 +17,7 @@ const server=createServer((req,res)=>{
  if(url.pathname==="/api/repositories")return response({repositories:[]});
  if(url.pathname==="/api/resources")return response({resources:[row],nextOffset:null});
  if(url.pathname==="/api/automation")return response({items:[],dispatches:0,limit:10,configured:true,scheduled:false,policies:[],events:[],indexConfigured:false,barkConfigured:false});
- if(url.pathname==="/api/discovery")return response({items:[{url:"https://github.com/example/discovery",name:"example/discovery",description:"Public sample",language:"Swift",stars:42,topics:["ios"],pushedAt:"2026-12-01",license:"MIT",fork:false,existing:false}],total:1,page:1,nextPage:null,incomplete:false});
+ if(url.pathname==="/api/discovery")return response({items:[{url:"https://github.com/example/discovery",name:"example/discovery",description:"Public sample",language:"Swift",stars:42,topics:["ios"],pushedAt:"2026-12-01",license:"MIT",fork:false,existing:false}],total:1,page:1,nextPage:null,incomplete:false,basis:url.searchParams.get("preset")==="popular"?"近期活跃热门 · 按累计星标排序":url.searchParams.get("preset")==="similar"?"共同主题 ios":"普通搜索"});
  if(url.pathname==="/api/library")return response(state);
  if(url.pathname==="/api/library/search"||url.pathname==="/api/resources/search")return response({resources:[row],nextOffset:null});
  if(url.pathname==="/api/jobs")return response({jobs:[]});
@@ -38,7 +38,7 @@ try{
   const context=await browser.newContext({viewport:{width,height},colorScheme:scheme,serviceWorkers:"block"}),page=await context.newPage(),errors=[];
   page.on("pageerror",e=>errors.push(e.message));
   await page.goto(base);await page.getByText("已登记资源",{exact:true}).waitFor();
-  await page.locator("#home-discovery").click();await page.getByRole("heading",{name:"项目发现",exact:true}).waitFor();await page.getByRole("searchbox",{name:"GitHub 项目关键词"}).fill("swift");await page.getByRole("button",{name:"搜索 GitHub",exact:true}).click();await page.getByText("example/discovery",{exact:true}).waitFor();await page.getByRole("checkbox",{name:"选择 example/discovery"}).check();await page.getByText("已选择 1 个项目（最多100个，可跨页）").waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.getByRole("button",{name:"‹ 返回资源库",exact:true}).click();await page.locator(".library-item").waitFor();
+  await page.locator("#home-discovery").click();await page.getByRole("heading",{name:"项目发现",exact:true}).waitFor();await page.getByRole("button",{name:"近期活跃热门",exact:true}).click();await page.getByText("近期活跃热门 · 按累计星标排序",{exact:true}).waitFor();await page.getByText("项目预览",{exact:true}).click();await page.getByRole("button",{name:"查找相似项目",exact:true}).click();await page.getByText("共同主题 ios",{exact:true}).waitFor();await page.getByRole("searchbox",{name:"GitHub 项目关键词"}).fill("swift");await page.getByRole("button",{name:"搜索 GitHub",exact:true}).click();await page.getByText("example/discovery",{exact:true}).waitFor();await page.getByRole("checkbox",{name:"选择 example/discovery"}).check();await page.getByText("已选择 1 个项目（最多100个，可跨页）").waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.getByRole("button",{name:"‹ 返回资源库",exact:true}).click();await page.locator(".library-item").waitFor();
   assert.equal(await page.locator(".category-tile").count(),1);
   assert.equal(await page.locator(".library-subpage").isVisible(),false);
   assert.equal(await page.locator(".library-row input[type=checkbox]").isVisible(),false);

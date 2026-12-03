@@ -568,3 +568,26 @@ test("discovery endpoint authorization and empty result without resource mutatio
  const old=global.fetch;t.after(()=>global.fetch=old);global.fetch=async()=>Response.json({total_count:0,incomplete_results:false,items:[]});
  const r=await worker.fetch(new Request(url,{headers:{Authorization:"Bearer "+env.REPOVAULT_ACCESS_KEY}}),env);assert.equal(r.status,200);assert.deepEqual((await r.json()).items,[]);assert.equal(raw.prepare("SELECT count(*) n FROM resources").get().n,0);
 });
+
+test("discovery presets label ranking honestly and bound created and pushed dates",()=>{
+ const {discoveryPreset,discoveryQuery}=require(path.join(out,"discovery.js")),clock=Date.UTC(2026,11,3);
+ const pop=discoveryPreset(new URLSearchParams({preset:"popular"}),clock),newer=discoveryPreset(new URLSearchParams({preset:"emerging"}),clock);
+ assert.match(pop.basis,/不是实时/);assert.match(discoveryQuery(pop.p).params.get("q"),/pushed:>=2026-11-03/);
+ assert.match(discoveryQuery(newer.p).params.get("q"),/created:>=2026-09-04/);
+ assert.match(discoveryQuery(discoveryPreset(new URLSearchParams({preset:"category",category:"reading"}),clock).p).params.get("q"),/topic:epub/);
+ assert.throws(()=>discoveryPreset(new URLSearchParams({preset:"category",category:"constructor"})));
+ assert.throws(()=>discoveryPreset(new URLSearchParams({preset:"unknown"})));
+ assert.throws(()=>discoveryPreset(new URLSearchParams({preset:"similar"})));
+});
+test("similar discovery verifies public seed, uses actual topic and excludes seed",async t=>{
+ const {db,raw}=fixture(t),{discoverPublic}=require(path.join(out,"discovery.js"));
+ const old=global.fetch;t.after(()=>global.fetch=old);let privateSeed=false,calls=0;
+ const row={full_name:"example/seed",private:false,archived:false,stargazers_count:2,language:"Swift",topics:["epub"]};
+ global.fetch=async(url,opt)=>{calls++;assert.ok(!opt.method||opt.method==="GET");const u=new URL(url);
+ if(u.pathname==="/repos/example/seed")return Response.json({...row,private:privateSeed});
+ assert.equal(u.pathname,"/search/repositories");assert.match(u.searchParams.get("q"),/topic:epub/);assert.match(u.searchParams.get("q"),/is:public/);
+ return Response.json({total_count:2,incomplete_results:false,items:[row,{...row,full_name:"example/related"}]});};
+ const q=new URLSearchParams({preset:"similar",seed:"https://github.com/example/seed",topic:"injected"});
+ const r=await discoverPublic(db,q);assert.equal(r.items.length,1);assert.equal(r.items[0].name,"example/related");assert.match(r.basis,/共同主题 epub/);assert.equal(calls,2);
+ privateSeed=true;await assert.rejects(discoverPublic(db,q),/公开身份/);assert.equal(calls,3);assert.equal(raw.prepare("SELECT count(*) n FROM resources").get().n,0);
+});
