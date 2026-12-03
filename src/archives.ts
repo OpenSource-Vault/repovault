@@ -26,7 +26,7 @@ export async function submitArchive(env:Env,input:unknown,requestId?:string,requ
  if(!backed.length)throw new InputError("先完成正式 Git 镜像");
  const h=headers(env.GITHUB_ACTIONS_TOKEN),id=requestId??crypto.randomUUID();
  if(!/^[0-9a-f-]{36}$/.test(id))throw new InputError("Invalid request ID");
- const inserted=await write(db,"INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,release_id,asset_id) SELECT ?,id,?,?,?,'dispatching',NULLIF(?,0),NULLIF(?,0) FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=? AND (?=0 OR NOT EXISTS(SELECT 1 FROM automation_queue WHERE resource_id=resources.id AND state<>'completed')) ON CONFLICT DO NOTHING",id,t.source,t.target,x.publish?1:0,release,asset,x.resourceId,"https://github.com/"+t.source,requireIdleQueue?1:0);
+ const inserted=await write(db,"INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,release_id,asset_id) SELECT ?,id,?,?,?,'dispatching',NULLIF(?,0),NULLIF(?,0) FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=?"+(requireIdleQueue?" AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE resource_id=resources.id AND state<>'completed')":"")+" ON CONFLICT DO NOTHING",id,t.source,t.target,x.publish?1:0,release,asset,x.resourceId,"https://github.com/"+t.source);
  if(!inserted)throw new InputError("已有活动归档或资源已变更");
  let state="unknown",runId=0;
  try{
