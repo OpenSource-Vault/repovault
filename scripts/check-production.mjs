@@ -1,0 +1,18 @@
+// Public read-only deployment check; never accept credentials or redirects.
+import assert from "node:assert/strict";
+const origin="https://repovault.abyssinian-pulsar.workers.dev";
+const version="1.3.0-rc.1";
+async function get(path){
+ const r=await fetch(origin+path,{method:"GET",redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(10000)});
+ if(r.status>=300&&r.status<400){await r.body?.cancel();throw Error(path+": redirect (possible Access gate); not verified");}
+ return r;
+}
+const health=await get("/health");assert.equal(health.status,200,"public health unavailable");assert.equal(health.headers.get("cache-control"),"no-store");assert.deepEqual(await health.json(),{service:"repovault",version});console.log("Health version verified: "+version);
+for(const [path,type] of [["/","text/html"],["/app.js","text/javascript"],["/style.css","text/css"],["/manifest.webmanifest","application/manifest+json"],["/sw.js","text/javascript"]]){
+ const r=await get(path);assert.equal(r.status,200,path);assert.ok(r.headers.get("content-type")?.startsWith(type),path);
+ assert.equal(r.headers.get("cache-control"),"no-store",path);assert.equal(r.headers.get("x-content-type-options"),"nosniff",path);assert.equal(r.headers.get("x-frame-options"),"DENY",path);assert.match(r.headers.get("content-security-policy")||"",/frame-ancestors 'none'/);
+ const body=await r.text();if(path==="/")assert.ok(body.includes(version+" · 发布候选"));if(path==="/manifest.webmanifest")assert.equal(JSON.parse(body).display,"standalone");console.log(path+": public asset and headers verified");
+}
+for(const path of ["/api/library","/api/discovery?q=swift","/api/discovery/personal","/api/automation"]){
+ const r=await get(path);assert.equal(r.status,401,path+": expected anonymous denial");assert.equal(r.headers.get("cache-control"),"no-store");await r.body?.cancel();console.log(path+": anonymous denial verified");
+}

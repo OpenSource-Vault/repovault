@@ -18,7 +18,7 @@
 
 > **v1.3.0-rc.1 · 项目发现与 App 化界面候选**
 >
-> 项目发现、个人关注及记录、单入口设计、单项/批量备份分层已合并。PR #23 140项回归与6组浏览器检查通过，生产构建成功。最新体验修复见 [App 验收清单](docs/APP-READINESS.md)，正式稳定版仍为 v1.2.5，候选 GitHub Release 仍为 v1.2.6-rc.1；真实 iPhone 验收未完成。
+> 项目发现、个人关注及记录、单入口设计、单项/批量备份分层已合并。PR #24 141项回归与6组浏览器检查通过，生产部署成功。最新体验修复见 [App 验收清单](docs/APP-READINESS.md)，正式稳定版仍为 v1.2.5，v1.3.0-rc.1 的发行结果以 GitHub Releases 为准；真实 iPhone 验收未完成。
 
 ---
 
@@ -29,7 +29,7 @@
 | 管理端 · Workers + D1 | 执行端 · Git + Python + Actions | 档案端 · JSON + Node.js |
 | 收藏、搜索、任务与状态 | 镜像、发行归档与独立恢复 | 业务快照、比较与恢复 |
 
-[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.2.6-rc.1.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/ACCEPTANCE-1.2.6.md)
+[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.3.0-rc.1.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/ACCEPTANCE-1.3.0.md)
 
 ## 目录
 
