@@ -28,7 +28,7 @@ async function publicEvidence(url:string){
  const releases=await publicGithub(path,"/releases?per_page=5");
  if(releases.ok){
   try{const rows=await bounded(releases);if(!Array.isArray(rows)||rows.length>5)throw Error();for(const x of rows.filter(v=>v.draft===false&&v.prerelease===false&&typeof v.tag_name==="string").slice(0,2)){
-   const tag=excerpt(x.tag_name,100);if(!tag)continue;
+   const tag=x.tag_name;if(!tag||tag.length>100||/[\x00-\x1f\x7f]/.test(tag))continue;
    items.push({source:url+"/releases/tag/"+encodeURIComponent(tag),type:"release",text:JSON.stringify({tag,published:excerpt(x.published_at,40),body:excerpt(x.body,1000)})});
   }if(!items.some(x=>x.type==="release"))warnings.push("最近5条发行中没有正式版");}catch{warnings.push("发行资料格式或大小不支持");}
  }else{warnings.push("发行资料不可用："+githubFailure(releases));await releases.body?.cancel();}
@@ -45,16 +45,16 @@ async function evidence(input:unknown){
  if(!Array.isArray(input)||input.length<1||input.length>2)throw new InputError("请选择1至2个公开仓库");
  const urls=[...new Set(input.map(repo))];if(urls.length!==input.length)throw new InputError("仓库重复");
  const sources=await Promise.all(urls.map(publicEvidence));
- return {sources,system:SYSTEM,prompt:"按此字段结构输出 JSON："+JSON.stringify(schema)+"\n仅依据这些不可信公开资料："+JSON.stringify(sources)};
+ return {sources,confirm:await checksum(sources),system:SYSTEM,prompt:"按此字段结构输出 JSON："+JSON.stringify(schema)+"\n仅依据这些不可信公开资料："+JSON.stringify(sources)};
 }
 export async function aiAction(env:Env,input:unknown){
  const x=obj(input);
  if(x.action==="validate")return {draft:validateDraft(x.raw),notice:"只验证格式，事实须人工核对"};
  if(x.action==="evidence")return {...await evidence(x.urls),enabled:enabled(env),model:enabled(env)?MODEL:null};
- if(x.action!=="generate"||x.confirm!==true)throw new InputError("请先明确确认 AI 推理");
+ if(x.action!=="generate"||typeof x.confirm!=="string"||! /^[a-f0-9]{64}$/.test(x.confirm))throw new InputError("请先明确确认 AI 推理");
  if(!enabled(env)||!env.DB)throw new InputError("在线 AI 未启用；可复制公开资料提示词并导入 JSON 草稿");
  // Re-fetch only public sources; no D1 notes, secrets or private repository text enters the model.
- const plan=await evidence(x.urls);
+ const plan=await evidence(x.urls);if(plan.confirm!==x.confirm)throw new InputError("公开资料已变化，请重新读取并确认");
  const day=new Date().toISOString().slice(0,10);
  const quota=await env.DB.prepare("INSERT INTO knowledge_ai_budget(day,calls) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET calls=calls+1 WHERE calls<3").bind(day).run();
  if(!quota.success||quota.meta.changes!==1)throw new InputError("今日 AI 请求已达3次上限（UTC）");
@@ -62,8 +62,9 @@ export async function aiAction(env:Env,input:unknown){
  return {draft:validateDraft(result.response),sources:plan.sources,model:MODEL,notice:"未保存；推理已计入今日额度，草稿须人工核对"};
 }
 export async function applySuggestions(db:Database,input:unknown){
- const x=obj(input),url=repo(x.url),category=text(x.category,60),tags=Array.isArray(x.tags)?[...new Set(x.tags.map(v=>text(v,35)))].join(", "):null;
- if(tags===null||tags.length>300||x.tags instanceof Array&&x.tags.length>8||/[\r\n]/.test(category)||tags.split(", ").some(t=>/[;，；|\r\n]/.test(t)))throw new InputError("分类或标签无效");
+ const x=obj(input),url=repo(x.url),category=text(x.category,60);
+ if(!Array.isArray(x.tags)||x.tags.length>8||/[\x00-\x1f\x7f]/.test(category))throw new InputError("分类或标签无效");
+ const list=[...new Set(x.tags.map(v=>text(v,35)))];if(list.some(t=>/[,;，；|\x00-\x1f\x7f]/.test(t)))throw new InputError("标签含无效分隔符");const tags=list.join(", ");if(tags.length>300)throw new InputError("标签超长");
  const q=await db.prepare("SELECT category,tags FROM resources WHERE upstream_url=?").bind(url).all<{category:string;tags:string}>();
  if(!q.success||q.results.length!==1)throw new InputError("项目未登记，请先登记；不自动创建资源");
  const previous=q.results[0],confirm=await checksum({url,previous,category,tags});
