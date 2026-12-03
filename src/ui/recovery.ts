@@ -251,9 +251,9 @@ $("choice-dialog").addEventListener("close",()=>{if(!$("choice-dialog").open)act
 for(const type of ["click","input","change"])document.addEventListener(type,()=>queueMicrotask(syncChoices),true);
 installChoices();
 
-$("home-add").onclick=()=>{showPage("resources");clearEdit();openResource("form");};
+$("home-add").onclick=()=>{clearEdit();resourceView="form";showPage("resources");resourceFrom("form",()=>showPage("home"));};
 $("settings-data-shortcut").onclick=()=>openSettings("backup");$("settings-audit-shortcut").onclick=()=>{openSettings("audit");loadAudit(false);};
-$("home-bulk").onclick=()=>{showPage("resources");openResource("bulk");};$("home-library").onclick=()=>{resourceView="menu";showPage("resources");};$("home-manage").onclick=()=>showPage("manage");$("home-discovery").onclick=openOnlineDiscovery;
+$("home-bulk").onclick=()=>{resourceView="bulk";showPage("resources");resourceFrom("bulk",()=>showPage("home"));};$("home-library").onclick=()=>{resourceView="menu";showPage("resources");};$("home-manage").onclick=()=>showPage("manage");$("home-discovery").onclick=()=>openOnlineDiscovery();
 $("home-tasks").onclick=()=>{homeTasksExpanded=!homeTasksExpanded;renderHomeActivity();};
 renderResource();renderMirrors();renderJobMenu();
 restoreLogin();

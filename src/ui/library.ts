@@ -11,7 +11,7 @@ export const LIBRARY = `async function openLibrary(options={}){
   const btn=(title,fn,cls="")=>{const b=el("button",title,cls);b.type="button";b.onclick=fn;return b;};
   const iconBtn=(title,ic,fn)=>{const b=btn("",fn,"icon-action");b.append(iconNode(ic));b.setAttribute("aria-label",title);b.title=title;return b;};
   const heading=(title,action)=>{const h=el("div",undefined,"section-head");h.append(el("h3",title));if(action)h.append(action);return h;};
-  let busy=false,request=0,offset=0,multi=false,layout="list",subScroll=0;
+  let busy=false,request=0,offset=Number.isSafeInteger(options.offset)?Math.max(0,options.offset):0,multi=false,layout="list",subScroll=0;
   try{const v=localStorage.getItem("repovault-library-layout");if(["list","compact","grid"].includes(v))layout=v;}catch{}
   const subNotice=el("p","","muted");subNotice.setAttribute("role","status");
   const feedback=message=>{notice.textContent=message;subNotice.textContent=message;};
@@ -103,7 +103,14 @@ export const LIBRARY = `async function openLibrary(options={}){
   const filterDetails=el("details",undefined,"library-filter");filterDetails.append(el("summary","高级筛选与排序"),filters);filters.append(cLabel,tLabel,mLabel,sLabel,lLabel,pLabel,bLabel,oLabel,btn("应用筛选",()=>{filterDetails.open=false;load(true);},"primary"),btn("重置筛选",()=>{filterDetails.open=false;reset();}));
   const searchForm=el("form",undefined,"library-search");q.type="search";searchForm.append(q,iconBtn("搜索","search",()=>load(true)),iconBtn("筛选","filter",()=>{filterDetails.open=!filterDetails.open;}));searchForm.onsubmit=e=>{e.preventDefault();load(true);};
   for(const [value,title] of [["","全部"],["star","收藏"],["fork","Fork"],["mirror","镜像"],["snapshot","快照"],["pinned","置顶"]]){const b=btn(title,()=>{m.value=value==="pinned"?"":value;pin.value=value==="pinned"?"yes":"";load(true);},"mode-chip");b.dataset.mode=value;modeBar.append(b);}
-  const tools=el("div",undefined,"library-toolrow");tools.append(btn("＋ 添加",()=>{clearEdit();openResource("form");},"primary"),btn("批量导入",()=>openResource("bulk")),btn("更多",()=>{showSub("资源工具",menuTile("导出资料","download","JSON / CSV / Markdown",()=>openResource("export")),menuTile("独立索引备份","archive","OpenSource Index",()=>openResource("index")),menuTile("分类管理","folder","图标及移动",()=>manage("category")),menuTile("标签管理","tag","颜色及合并",()=>manage("tag")));}));
+  const capture=(tool=false)=>{const filters=Object.fromEntries(params()),scroll=window.scrollY,page=offset;return ()=>{resourceView="library";openLibrary({filters,offset:page,scroll,tools:tool});};};
+  function toolMenu(){const group=el("div",undefined,"panel grouped-links"),dataGroup=el("div",undefined,"panel grouped-links");
+   group.append(compactRow("分类管理","名称、图标与移动",()=>manage("category")),compactRow("标签管理","颜色与合并",()=>manage("tag")));
+   dataGroup.append(compactRow("导出资料","JSON / CSV / Markdown",()=>resourceFrom("export",capture(true))),compactRow("独立索引备份","OpenSource Index 业务快照",()=>resourceFrom("index",capture(true))));
+   showSub("资源工具",el("h3","整理资源","settings-group-heading"),group,el("h3","数据管理","settings-group-heading"),dataGroup);
+  }
+  const tools=el("div",undefined,"library-toolrow");tools.append(btn("＋ 添加",()=>{clearEdit();resourceFrom("form",capture());},"primary"),btn("项目发现",()=>openOnlineDiscovery({back:capture()})),btn("更多",toolMenu));
+  const extra=el("div",undefined,"library-utility");extra.append(btn("批量导入",()=>resourceFrom("bulk",capture()),"text-action"));tools.append(extra);
   toolbar.append(searchForm,modeBar,tools,filterDetails,filterState);
   const catGrid=el("div",undefined,"category-grid"),tagGrid=el("div",undefined,"library-chips");
   const categories=[...data.categories].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
@@ -111,7 +118,7 @@ export const LIBRARY = `async function openLibrary(options={}){
   if(!categories.length)catGrid.append(btn("＋ 新建分类",()=>editCategory()));
   for(const x of [...data.tags].sort((a,b)=>b.count-a.count).slice(0,8))tagGrid.append(btn(x.name,()=>{t.value=x.name;load(true);},"library-chip lib-"+x.color));
   if(!data.tags.length)tagGrid.append(el("span","暂无标签","muted"));
-  catalog.append(heading("我的分类",btn("管理分类",()=>manage("category"),"text-action")),catGrid,heading("常用标签",btn("管理标签",()=>manage("tag"),"text-action")),tagGrid);
+  const browseGroups=el("details",undefined,"library-organize");browseGroups.append(el("summary","分类与标签"),heading("我的分类",btn("管理分类",()=>manage("category"),"text-action")),catGrid,heading("常用标签",btn("管理标签",()=>manage("tag"),"text-action")),tagGrid);catalog.append(browseGroups);
   const listActions=el("div",undefined,"list-actions"),toggle=btn("选择",()=>{multi=!multi;toggle.textContent=multi?"取消选择":"选择";selectionBar.hidden=!multi;clearSelection();load();},"text-action"),view=iconBtn("切换列表显示","grid",()=>{layout=layout==="list"?"compact":layout==="compact"?"grid":"list";try{localStorage.setItem("repovault-library-layout",layout);}catch{}load();});
   listActions.append(toggle,view);const listHead=heading("全部资源",listActions);
   const [destLabel,dest]=input("移动到分类（留空保留）","父级 / 子级"),[opLabel,op]=select("标签操作",[["keep","保留"],["add","添加"],["remove","移除"],["replace","替换（空值清除）"]]),[tagsLabel,tagValues]=input("标签（逗号分隔）");
@@ -139,7 +146,7 @@ export const LIBRARY = `async function openLibrary(options={}){
   }
   selectionBar.append(status,btn("批量编辑",batchEdit,"primary"),btn("更多操作",selectedAction),btn("清除",()=>{clearSelection();load();}));
   browse.append(toolbar,catalog,listHead,selectionBar,notice,preview,list,pager);
-  await load(true);if(active()&&options.message)feedback(options.message);if(active()&&options.detail)detailView(options.detail);
+  await load(false);if(active()&&options.tools)toolMenu();if(active()&&Number.isFinite(options.scroll))window.scrollTo(0,options.scroll);if(active()&&options.message)feedback(options.message);if(active()&&options.detail)detailView(options.detail);
  }catch(e){if(active()){const b=el("button","重试");b.onclick=()=>openLibrary();root.replaceChildren(el("p",e.message),b);}}
 }
 
