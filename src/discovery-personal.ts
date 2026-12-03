@@ -9,7 +9,7 @@ function owner(v:unknown){if(typeof v!=="string"||! /^[A-Za-z0-9][A-Za-z0-9-]{0,
 function query(v:unknown){
  if(typeof v!=="string"||v.length>1000)throw new InputError("搜索条件无效");
  const p=new URLSearchParams(v),allowed=new Set(["q","language","topic","owner","stars","since","sort","preset","category","seed"]);
- for(const k of p.keys())if(!allowed.has(k)||p.getAll(k).length!==1)throw new InputError("搜索条件无效");
+ p.forEach((_v,k)=>{if(!allowed.has(k)||p.getAll(k).length!==1)throw new InputError("搜索条件无效");});
  const plan=discoveryPreset(p);
  if(plan.kind==="similar")normalize({url:p.get("seed"),mode:"star"});else discoveryQuery(plan.p);
  p.sort();return p.toString();
