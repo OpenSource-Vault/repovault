@@ -39,3 +39,13 @@ test("one main entry per global action and grouped management tools",()=>{
  assert.ok(!JS.includes('btn("项目发现",()=>openOnlineDiscovery'));assert.ok(!JS.includes('btn("更多",toolMenu'));
  assert.equal((JS.match(/menuTile\("独立索引备份"/g)||[]).length,1);
 });
+
+test("shared design system and separated automation destinations preserve task controls",()=>{
+ assert.ok(HTML.includes('app-disclosure home-org-stats'));assert.ok(HTML.includes('app-disclosure home-org-browse'));
+ assert.ok(CSS.includes("align-items:center;justify-content:center;text-align:center"));
+ assert.ok(CSS.includes(".app-disclosure>summary::-webkit-details-marker"));
+ assert.ok(JS.includes('const views={home,single:form,batch:batchForm,control:list,notifications}'));
+ for(const name of ["单项备份","批量备份","任务控制","站内通知"])assert.ok(JS.includes(name));
+ for(const action of ['action:"pause"','action:"resume"','action:"skip"','action:"reconcile"','action:"restoreSkipped"'])assert.ok(JS.includes(action));
+ assert.ok(!JS.includes('el("h3","持久任务队列")'));
+});

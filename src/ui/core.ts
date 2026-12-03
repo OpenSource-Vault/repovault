@@ -143,7 +143,7 @@ async function saveResource(){
   }catch(e){if(session===sessionEpoch)$("registry-notice").textContent=e.message;}
   finally{if(session===sessionEpoch){saving=false;$("register").disabled=false;}}
 }
-$("register").onclick=saveResource;$("registry-refresh").onclick=()=>resourceView==="library"?(resourceOwner==="manage"?$("library-panel").querySelector("[data-taxonomy-refresh]")?.click():openLibrary()):resourceView==="discovery"?openOnlineDiscovery({refresh:true}):loadRegistry();$("registry-more").onclick=()=>loadRegistry(true);
+$("register").onclick=saveResource;$("registry-refresh").onclick=()=>resourceView==="library"?(resourceOwner==="manage"?$("library-panel").querySelector("[data-taxonomy-refresh]")?.click():openLibrary()):resourceView==="discovery"?openOnlineDiscovery({refresh:true}):resourceView==="automation"?automationRefresh?.():loadRegistry();$("registry-more").onclick=()=>loadRegistry(true);
 
 async function exportRegistry(format){
   if(!authenticated)return;
@@ -268,7 +268,7 @@ let currentPage="home",discoveryReturn=null,resourceReturn=null,settingsReturn="
 function syncMainNav(){const page=currentPage==="resources"?resourceOwner:["mirrors","jobs"].includes(currentPage)?"manage":currentPage;for(const b of $("bottom-nav").querySelectorAll("button[data-page]")){if(b.dataset.page===page)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");}}
 function managedResource(view,setup){resourceOwner="manage";resourceView=view;showPage("resources",{skipLibrary:true});resourceFrom(view,()=>showPage("manage"),setup);}
 function managedTaxonomy(kind){resourceOwner="manage";resourceView="library";showPage("resources",{skipLibrary:true});resourceReturn=()=>showPage("manage");openLibrary({taxonomy:kind});}
-function returnResource(){if(resourceView==="discovery"&&discoveryReturn){const back=discoveryReturn;discoveryReturn=null;back();return;}if(resourceReturn){const back=resourceReturn;resourceReturn=null;back();return;}clearEdit();resourceOwner="resources";resourceView="menu";showPage("resources");}
+function returnResource(){if(resourceView==="automation"&&automationBack?.())return;if(resourceView==="discovery"&&discoveryReturn){const back=discoveryReturn;discoveryReturn=null;back();return;}if(resourceReturn){const back=resourceReturn;resourceReturn=null;back();return;}clearEdit();resourceOwner="resources";resourceView="menu";showPage("resources");}
 function resourceFrom(view,back,setup){resourceReturn=back;openResource(view);if(setup)setup();}
 function showPage(page,options={}){
  closeChoice();
@@ -333,7 +333,7 @@ async function renderDashboardLibrary(){
   const [data,rows]=await Promise.all([jobRequest("/api/library"),jobRequest("/api/library/search?sort=newest")]);if(!valid())return;
   const grid=el("div",undefined,"dashboard-metrics");
   for(const [title,value,ic] of [["已登记资源",data.total,"library"],["分类",data.categories.length,"folder"],["标签",data.tags.length,"tag"]]){
-   const tile=el("div",undefined,"dashboard-metric");tile.append(iconNode(ic),el("span",title,"muted"),el("strong",String(value)));grid.append(tile);
+   const tile=el("div",undefined,"dashboard-metric");tile.append(iconNode(ic),el("strong",String(value)),el("span",title,"muted"));grid.append(tile);
   }
   summary.replaceChildren(grid);
   const head=el("div",undefined,"section-head");head.append(el("h3","最近收藏"));recent.replaceChildren(head);
