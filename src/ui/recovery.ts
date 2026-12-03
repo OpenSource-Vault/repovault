@@ -251,8 +251,43 @@ $("settings-data-shortcut").onclick=()=>openSettings("backup");$("settings-audit
 $("home-discovery").onclick=()=>openOnlineDiscovery();
 $("home-tasks").onclick=()=>{homeTasksExpanded=!homeTasksExpanded;renderHomeActivity();};
 renderResource();renderMirrors();renderJobMenu();
-restoreLogin();
+let installEvent=null;
+const standaloneQuery=window.matchMedia("(display-mode: standalone)");
+function updateAppMode(){
+ const standalone=standaloneQuery.matches||navigator.standalone===true;
+ $("app-mode").textContent=standalone?"当前以独立 App 窗口运行":"当前以浏览器网页运行";
+ $("app-install").hidden=standalone||!installEvent;
+ document.documentElement.classList.toggle("app-standalone",standalone);
+}
+standaloneQuery.addEventListener?.("change",updateAppMode);
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installEvent=e;updateAppMode();});
+window.addEventListener("appinstalled",()=>{installEvent=null;updateAppMode();$("app-install-notice").textContent="浏览器已报告安装完成。";});
+$("app-install").onclick=async()=>{
+ const event=installEvent;if(!event)return;installEvent=null;updateAppMode();
+ try{await event.prompt();const choice=await event.userChoice;$("app-install-notice").textContent=choice.outcome==="accepted"?"已接受安装请求":"已取消安装";}
+ catch{$("app-install-notice").textContent="当前无法安装，可使用浏览器菜单。";}
+};
+$("app-version-check").onclick=async()=>{
+ const session=sessionEpoch,button=$("app-version-check"),notice=$("app-version-result");button.disabled=true;notice.textContent="核对服务版本…";
+ try{const response=await transport("/app-info"),data=await response.json();if(session!==sessionEpoch||!authenticated)return;
+ if(!response.ok||data.service!=="repovault"||typeof data.version!=="string"||!Number.isInteger(data.apiRevision))throw Error("版本响应无法验证");
+ notice.textContent="服务器 "+data.version+" · API r"+data.apiRevision+(data.version==="1.3.2-rc.1"?" · 与当前网页一致":" · 版本不同，请保存工作后重新打开网页");
+ }catch(e){if(session===sessionEpoch)notice.textContent=e.message;}finally{button.disabled=false;}
+};
+function keyboardState(){
+ const viewport=window.visualViewport;
+ const keyboard=Boolean(viewport&&viewport.scale===1&&window.innerHeight-viewport.height>150&&document.activeElement?.matches("input,textarea,[contenteditable=true]"));
+ document.documentElement.classList.toggle("keyboard-open",keyboard);
+}
+window.visualViewport?.addEventListener("resize",keyboardState);
+document.addEventListener("focusin",keyboardState);
+document.addEventListener("focusout",()=>requestAnimationFrame(keyboardState));
+window.addEventListener("resize",keyboardState);
+$("connection-retry").onclick=()=>restoreLogin();
+window.addEventListener("offline",()=>connectionStatus("offline"));
+window.addEventListener("online",()=>{connectionStatus("checking");restoreLogin();});
 window.addEventListener("pageshow",e=>{if(e.persisted)restoreLogin();});
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&authenticated)restoreLogin();});
-if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("/sw.js").catch(()=>{});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")restoreLogin();});
+updateAppMode();restoreLogin();
+if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("/sw.js").catch(()=>{$("app-install-notice").textContent="离线启动保护暂不可用；仍可在线访问。";});
 `;
