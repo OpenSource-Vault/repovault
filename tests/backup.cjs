@@ -621,3 +621,16 @@ test("personal discovery endpoint rejects unauthorized and cross-origin requests
  assert.equal((await worker.fetch(new Request(url,{method:"POST",headers:{Authorization:"Bearer "+env.REPOVAULT_ACCESS_KEY,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),env)).status,403);
  assert.equal((await worker.fetch(new Request(url,{headers:{Authorization:"Bearer "+env.REPOVAULT_ACCESS_KEY}}),env)).status,200);
 });
+
+test("public version and PWA asset contract match the release package without private data",async()=>{
+ const version=JSON.parse(fs.readFileSync(path.join(__dirname,"../package.json"),"utf8")).version;
+ const health=await worker.fetch(new Request("https://example.test/health"),{});
+ assert.equal(health.status,200);assert.deepEqual(await health.json(),{service:"repovault",version});
+ for(const [route,contentType] of [["/","text/html"],["/app.js","text/javascript"],["/style.css","text/css"],["/manifest.webmanifest","application/manifest+json"],["/sw.js","text/javascript"]]){
+  const r=await worker.fetch(new Request("https://example.test"+route),{});
+  assert.equal(r.status,200);assert.ok(r.headers.get("content-type").startsWith(contentType));assert.equal(r.headers.get("cache-control"),"no-store");
+  assert.equal(r.headers.get("x-content-type-options"),"nosniff");assert.equal(r.headers.get("x-frame-options"),"DENY");
+  assert.match(r.headers.get("content-security-policy"),/frame-ancestors 'none'/);
+  const body=await r.text();if(route==="/")assert.ok(body.includes(version+" · 发布候选"));
+ }
+});
