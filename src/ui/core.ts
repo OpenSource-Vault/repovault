@@ -126,7 +126,7 @@ async function loadRegistry(append=false){
     const data=await res.json();if(g!==registryGeneration||session!==sessionEpoch||!authenticated)return;
     if(!res.ok)throw Error(res.status===503?"数据库尚未配置":"无法读取登记记录");
     if(!append)registryRows=[];registryRows.push(...data.resources);
-    nextOffset=data.nextOffset;renderResource();renderMirrors();
+    nextOffset=data.nextOffset;if(resourceView!=="automation")renderResource();renderMirrors();
     $("registry-notice").textContent=registryRows.length?"":"尚未登记资源";renderDashboardLibrary();
   }catch(e){if(g===registryGeneration&&session===sessionEpoch)$("registry-notice").textContent=e.message;}
 }

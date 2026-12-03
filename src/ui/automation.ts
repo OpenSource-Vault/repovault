@@ -7,7 +7,7 @@ async function openAutomation(){
  root.replaceChildren();
  const notice=el("p","正在读取备份状态…","muted"),form=el("div",undefined,"panel library-controls backup-form"),list=el("div"),status=el("p","","muted"),notifications=el("div"),home=el("div",undefined,"backup-home"),batchForm=el("div",undefined,"panel library-controls backup-form");
  const state=el("section",undefined,"panel backup-overview");state.append(el("h3","运行状态"),status,notice);notice.setAttribute("role","status");root.append(state,home,form,batchForm,list,notifications);
- let view="home",openedTasks=new Set();
+ let view="home",openedTasks=new Set(),historyExpanded=false,batchExpanded=false;
  const views={home,single:form,batch:batchForm,control:list,notifications};
  const viewTitles={home:"自动化备份",single:"单项备份",batch:"批量备份",control:"任务控制",notifications:"站内通知"};
  function displayView(next){if(!active())return;view=next;for(const [key,node] of Object.entries(views))node.hidden=key!==view;$("resource-title").textContent=viewTitles[view];$("resource-back").textContent=view==="home"?"‹ 返回管理":"‹ 返回自动化备份";window.scrollTo(0,0);}
@@ -69,8 +69,8 @@ async function openAutomation(){
   eventLink.querySelector("small").textContent=(data.events||[]).filter(e=>!e.read_at).length+" 未读";
   if(attention.length)notice.textContent+=" · "+attention.length+" 项需人工留意";
   list.replaceChildren(el("h3","任务控制","section-label"),el("p","已授权项目按入队顺序推进；队首暂停或受阻时，后续不会抢跑。此处仅管理任务，不删除历史。","muted"));
-  const history=el("details",undefined,"app-disclosure"),historyBody=el("div");history.append(el("summary","已完成与跳过 · "+data.items.filter(q=>q.skipped||q.state==="completed").length),historyBody);
-  const batchHistory=el("details",undefined,"app-disclosure");batchHistory.append(el("summary","批次摘要 · "+(data.batches||[]).length));
+  const history=el("details",undefined,"app-disclosure"),historyBody=el("div");history.append(el("summary","已完成与跳过 · "+data.items.filter(q=>q.skipped||q.state==="completed").length),historyBody);history.open=historyExpanded;history.ontoggle=()=>{if(history.isConnected)historyExpanded=history.open;};
+  const batchHistory=el("details",undefined,"app-disclosure");batchHistory.append(el("summary","批次摘要 · "+(data.batches||[]).length));batchHistory.open=batchExpanded;batchHistory.ontoggle=()=>{if(batchHistory.isConnected)batchExpanded=batchHistory.open;};
   const queueHead=data.items.find(q=>q.id===data.serialHead);
   const movable=data.items.filter(q=>!q.skipped&&q.phase==="validate"&&["ready","paused"].includes(q.state)&&!q.job_id&&!q.lock_id&&(data.policies||[]).some(p=>p.queue_id===q.id&&p.background));
   for(const b of data.batches||[]){const group=el("article",undefined,"repo");group.append(el("strong","批次 "+b.batch_id.slice(0,8)),el("p","完成 "+b.completed+" / "+b.total+" · 跳过 "+b.skipped+" · 未结束 "+(b.total-b.completed-b.skipped),"muted"));batchHistory.append(group);}
@@ -78,7 +78,7 @@ async function openAutomation(){
   for(const q of data.items){
    const card=el("div",undefined,"task-detail"),phase={validate:"克隆验证",target:"准备私有仓库",mirror:"正式镜像",catalog:"确认发行范围",archive:"发行归档",done:"本次流程结束"}[q.phase]||q.phase;
    const state=q.skipped?"已跳过":({ready:"待推进",waiting:"等待核对",retry:"待续备",blocked:"需人工核对",completed:"本次流程完成",paused:"暂停"}[q.state]||q.state);
-   const wrapper=el("details",undefined,"app-disclosure task-disclosure"),head=el("summary"),label=el("span",undefined,"task-summary");label.append(el("strong",q.source),el("small",(queueHead?.id===q.id?"队首 · ":"")+phase+" · "+state));head.append(label);wrapper.append(head,card);wrapper.open=openedTasks.has(q.id);wrapper.ontoggle=()=>{if(wrapper.open)openedTasks.add(q.id);else openedTasks.delete(q.id);};const parent=q.skipped||q.state==="completed"?historyBody:list;
+   const wrapper=el("details",undefined,"app-disclosure task-disclosure"),head=el("summary"),label=el("span",undefined,"task-summary");label.append(el("strong",q.source),el("small",(queueHead?.id===q.id?"队首 · ":"")+phase+" · "+state));head.append(label);wrapper.append(head,card);wrapper.open=openedTasks.has(q.id);wrapper.ontoggle=()=>{if(!wrapper.isConnected)return;if(wrapper.open)openedTasks.add(q.id);else openedTasks.delete(q.id);};const parent=q.skipped||q.state==="completed"?historyBody:list;
    card.append(el("p",queueHead?.id===q.id?"串行队首":queueHead&&q.state!=="completed"?"等待队首结束":"", "muted"),el("p",phase+" · "+state,"muted"),el("p",q.detail||"已登记，等待首次执行"),el("p","目标："+q.target,"muted"));
    if(q.batch_id)card.append(el("p","批次："+q.batch_id.slice(0,8),"muted"));
    if(q.skipped){
@@ -134,7 +134,7 @@ async function openAutomation(){
   const p=await jobRequest("/api/automation",{...body,action:"preview"});if(!active())return;
   if(!await askAction("确认首次自动备份","将登记镜像项目 "+p.source+"，创建或复用私有目标 "+p.target+"，按所选策略执行真实 GitHub Actions（有配额消耗）。不强推、不删除旧备份。")||!active())return;
   const q=await jobRequest("/api/automation",{...body,action:"enqueue",confirm:p.target,accept:true});if(!active())return;
-  selected=q.id;running=true;await render();displayView("control");openedTasks.add(q.id);await render();pump();
+  selected=q.id;running=true;openedTasks.add(q.id);await render();displayView("control");pump();
  }),"primary"));
  const stop=btn("停止本页自动推进",()=>{running=false;stop.hidden=true;notice.textContent="本页推进已停止；已提交的远端任务不取消。";});state.append(stop);stop.hidden=true;
 
