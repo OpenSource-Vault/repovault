@@ -1,3 +1,4 @@
+import {maintenanceReport} from "./maintenance";
 import {backupOverview,recoveryPlan,recoverySubmit,recoveryEvidence} from "./advanced-backup";
 import {knowledgeList,knowledgeDetail,knowledgeAction,knowledgeExport} from "./knowledge";
 import {aiAction,aiCapabilities,applySuggestions} from "./ai-assist";
@@ -193,6 +194,15 @@ const worker = {
         if(!result)return json({error:"访问密钥错误"},401);
         return Response.json({authenticated:true,...result.session},{headers:{...headers,"Set-Cookie":result.cookie}});
       }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"会话服务异常，请重试"},503);}
+    }
+    if (path === "/api/maintenance") {
+      if(request.method!=="GET")return json({error:"Method not allowed"},405);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
+      const q=new URL(request.url).searchParams,scope=q.get("scope");
+      let extra=false;q.forEach((_value,key)=>{if(key!=="scope")extra=true;});
+      if((scope!=="status"&&scope!=="recovery")||q.getAll("scope").length!==1||extra)return json({error:"请选择有效的只读检查范围"},400);
+      try{return json(await maintenanceReport(env,scope));}
+      catch{return json({error:"维护报告未生成，请手动重试"},503);}
     }
     if (path === "/api/diagnostics") {
       if (request.method !== "GET") return json({error:"Method not allowed"},405);
