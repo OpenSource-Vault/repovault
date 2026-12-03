@@ -1,5 +1,8 @@
 # RepoVault
 
+> **开发冻结 · 2026-12-03**：v2.0.0-rc.1 已发行并部署，iOS RC3 已发行。当前暂停新增功能，保留原有站点、数据、授权与任务。下次从 [冻结状态、完成度与恢复开发路线](docs/FREEZE-STATUS.md) 开始；历史计划不是当前进度。正式稳定版仍待真实验收。
+
+
 **私人 GitHub 资源管理与独立备份中心** · v2.0.0 最终封存候选
 
 [生产网站](https://repovault.abyssinian-pulsar.workers.dev/) · [源码发行](https://github.com/OpenSource-Vault/repovault/releases) · [iOS 工程](ios/README.md) · [最终交接](docs/FINAL-HANDOVER-2.0.md)
