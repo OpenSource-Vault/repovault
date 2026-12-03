@@ -803,3 +803,40 @@ test("AI JSON batch import preserves existing preview and all-or-nothing validat
  const saved=await bulkRegister(db,{text,mode:"star"});assert.equal(saved.inserted,2);
  assert.equal((await bulkRegister(db,{text,mode:"star"})).inserted,0);
 });
+
+
+test("advanced backup budgets count all selected bytes before reuse and isolate local quota",async t=>{
+ const {db}=fixture(t),{assessBatch,backupOverview}=require(path.join(out,"advanced-backup.js"));
+ const asset=(id,size,digest=null)=>({id,name:"file-"+id,size,digest});
+ const a=assessBatch([{id:1,tag:"v1",assets:[asset(1,10),asset(2,20,"a".repeat(64))]}]);assert.equal(a.bytes,30);assert.equal(a.assets,2);assert.equal(a.unknownDigest,1);assert.equal(a.withinBudget,true);
+ assert.equal(assessBatch([{id:1,tag:"v1",assets:[asset(1,536870913)]}]).withinBudget,false);
+ assert.equal(assessBatch([{id:1,tag:"v1",assets:Array.from({length:9},(_,i)=>asset(i+1,536870912))}]).withinBudget,false);
+ assert.equal(assessBatch([{id:1,tag:"v1",assets:Array.from({length:201},(_,i)=>asset(i+1,1))}]).withinBudget,false);
+ const o=await backupOverview(db);assert.equal(o.used,0);assert.equal(o.automaticRemaining,10);assert.match(o.note,/不是 GitHub/);
+});
+test("recovery preflight refuses stale scope, paused queue and unconfirmed historical evidence",async t=>{
+ const {db,raw}=fixture(t),{targetFor}=require(path.join(out,"jobs.js")),{recoveryPlan,recoverySubmit,recoveryEvidence}=require(path.join(out,"advanced-backup.js"));
+ const source="example/a",target=await targetFor(source),secret="sample-long-github-token-1234567890",env={DB:db,GITHUB_MIRROR_ADMIN_TOKEN:secret,GITHUB_ACTIONS_TOKEN:secret};
+ await register(db,{url:"https://github.com/"+source,mode:"mirror"});
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,conclusion) VALUES(?,?,?,?,1,'completed','success')").run("mirror-evidence",1,source,target);
+ const remote="https://api.github.com/repos/OpenSource-Vault/"+target,base="https://api.github.com/repos/OpenSource-Vault/vault-sync";let size=100,dispatch=0,wrong=false;
+ const saved=global.fetch;t.after(()=>global.fetch=saved);
+ global.fetch=async(url,opts)=>{
+  assert.equal(opts.redirect,"manual");if(opts.method==="POST"){dispatch++;throw Error("no remote dispatch expected");}
+  if(url===remote)return Response.json({id:123,full_name:"OpenSource-Vault/"+target,private:true,fork:false,archived:false,disabled:false,description:"RepoVault source: "+source});
+  if(url===remote+"/actions/permissions")return Response.json({enabled:false});
+  if(url==="https://api.github.com/repos/"+source+"/releases/7")return Response.json({id:7,draft:false,tag_name:"v7"});
+  if(url==="https://api.github.com/repos/"+source+"/releases/7/assets?per_page=20&page=1")return Response.json([{id:8,name:"file",size,digest:"sha256:"+"a".repeat(64)}]);
+  if(url===base+"/actions/runs/123")return Response.json({id:123,display_title:wrong?"RepoVault attachment recovery":"RepoVault recovery release "+source+" "+target+" repovault-archive-1-1-r7",event:"workflow_dispatch",head_branch:"main",repository:{full_name:"OpenSource-Vault/vault-sync"},path:".github/workflows/release-recovery.yml",status:"completed",conclusion:"success",run_attempt:1,head_sha:"a".repeat(40),updated_at:"2026-12-03T00:00:00Z"});
+  if(url===base+"/actions/runs/123/attempts/1/jobs?per_page=20")return Response.json({total_count:1,jobs:[{conclusion:"success",steps:[{name:"Test recovery safeguards",conclusion:"success"},{name:"Restore from private archive and verify every byte",conclusion:"success"}]}]});
+  throw Error("Unexpected "+url);
+ };
+ const p=await recoveryPlan(env,{resourceId:1,ids:[7]});assert.equal(p.stats.bytes,100);assert.equal(p.stats.withinBudget,true);
+ size=101;await assert.rejects(()=>recoverySubmit(env,{resourceId:1,ids:[7],confirm:p.confirm}),/范围或摘要已变化/);assert.equal(dispatch,0);
+ const proof=await recoveryEvidence(env,1,"release",123,"repovault-archive-1-1-r7");assert.equal(proof.state,"workflow_passed");wrong=true;await assert.rejects(()=>recoveryEvidence(env,1,"release",123,"repovault-archive-1-1-r7"),/范围不匹配/);
+ const n=Math.floor(Date.now()/1000);raw.prepare("INSERT INTO automation_queue(id,resource_id,source,target,strategy,retry_limit,phase,state,created_at,updated_at) VALUES(?,?,?,?, 'full',0,'archive','paused',?,?)").run("paused",1,source,target,n,n);
+ await assert.rejects(()=>recoveryPlan(env,{resourceId:1,ids:[7]}),/暂停或阻塞/);assert.equal(dispatch,0);
+ const auth={DB:db,REPOVAULT_ACCESS_KEY:"test-advanced-backup-secret-1234567890"};
+ assert.equal((await worker.fetch(new Request("https://example.test/api/backup-overview"),auth)).status,401);
+ const bad=await worker.fetch(new Request("https://example.test/api/recovery-submit",{method:"POST",headers:{Authorization:"Bearer "+auth.REPOVAULT_ACCESS_KEY,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),auth);assert.equal(bad.status,403);
+});
