@@ -277,3 +277,8 @@ B阶段135项回归及双浏览器通过，PR #20 已合并。C/D：0016 增加�
 ## v1.3.0 · App 化单入口精修
 
 首页只保留项目发现作为主动功能入口，资源库负责添加/批量导入/全库筛选，移除资源库项目发现及更多。管理页四个默认折叠分组：按保存方式管理、任务记录、核验与恢复、资源工具。资源工具统一承载分类管理、标签管理、导出资料、独立索引备份。管理主入口保留自动化备份、发行归档、监控与同步；独立镜像在按保存方式管理，恢复验证在代码任务详情。移除重复的索引核验按钮、账户内数据/日志重复项及首页添加等快捷按钮；保留项目详情的上下文操作和帮助文档指路。底部导航跟随实际所属模块，管理分类/标签嵌套返回上一级，回到管理时保留折叠状态；首页发现返回首页。无数据库、定时器、权限或备份策略变更。实际 iOS App 封装及真机验收仍未完成。
+
+
+## v1.3 · 统一 App 设计系统
+
+参考官方 Apple HIG（https://developer.apple.com/design/human-interface-guidelines/layout 与 lists-and-tables、tab-bars）、Google Material 3（https://developer.android.com/design/ui/mobile/guides/components/material-overview）、GitHub Primer（https://primer.style/product/ui-patterns/progressive-disclosure/）、Microsoft Fluent 2（https://fluent2.microsoft.design/components/web/react/core/accordion/usage/）。采用有限主导航、渐进披露、统一右侧 chevron、明确的任务入口和状态反馈。不复制品牌视觉资产。统一设计变量、卡片圆角、行高、层级、移动触控；首页三个指标等宽居中，组织统计为单面板2×2，桌面4列，浏览组织仓库和管理共享折叠样式。自动化首页只显示运行摘要与四个入口：单项备份（手动启动首次自动流程）、批量备份、任务控制、通知。单项与批量各自独立页面、高级选项折叠。取消首页直接展示持久队列；任务控制页按单项展开，完成/跳过收纳，暂停、恢复、安全跳过、核对、周期授权及所有后端约束保留，不删除任何记录，不中止已提交任务。新建备份后显示任务控制或返回概览。实际手机与原生封装仍待验收。
