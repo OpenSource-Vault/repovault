@@ -19,7 +19,7 @@ async function openAutomation(){
  for(const [v,n] of [["code","仅代码镜像"],["latest","代码＋最新正式发行版"],["full","代码＋全部发行版（有限额）"],["once","一次性代码＋发行快照"]]){const o=el("option",n);o.value=v;strategy.append(o);}
  const retries=el("select");retries.setAttribute("aria-label","归档失败重试上限");
  for(let i=0;i<=2;i++){const o=el("option",String(i)+" 次");o.value=String(i);retries.append(o);}retries.value="2";
- let busy=false,running=false,selected="";
+ let busy=false,running=false,selected="",readSeq=0;
  const safe=async(fn)=>{if(busy||!active())return;busy=true;try{await fn();}catch(e){if(active())notice.textContent=e.message;}finally{busy=false;}};
  const singleExtra=el("details",undefined,"form-disclosure"),singleSummary=el("summary","高级选项"),singleFields=el("div",undefined,"library-controls");
  singleFields.append(el("label","归档失败重试次数"),retries);singleExtra.append(singleSummary,singleFields);
@@ -60,7 +60,7 @@ async function openAutomation(){
   bulkStatus.textContent="预览不会创建仓库或触发 Actions。";
  }),"primary"),bulkStatus,preview);
  async function render(){
-  const data=await jobRequest("/api/automation");if(!active())return;
+  const seq=++readSeq;const data=await jobRequest("/api/automation");if(!active()||seq!==readSeq)return;
   notice.textContent=data.configured?"连接已配置（实际权限以执行核验为准）":"需要现有 Actions、镜像管理与只读令牌";
   status.textContent="滚动24小时自动提交 "+data.dispatches+"/"+data.limit+" · 后台调度"+(data.scheduled?"已启用":"未启用");
   stop.hidden=!running;

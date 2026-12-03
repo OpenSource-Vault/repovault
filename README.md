@@ -6,7 +6,7 @@
 
 **把分散的 GitHub 收藏整理成自己的长期资源库，把重要项目保存为可独立恢复的备份。**
 
-![Version](https://img.shields.io/badge/version-1.2.6--rc.1-536f62?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.3.0--rc.1-536f62?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-F38020?style=flat-square)
 ![GitHub Actions](https://img.shields.io/badge/GitHub-Actions-24292f?style=flat-square)
@@ -16,9 +16,9 @@
 
 </div>
 
-> **v1.2.6-rc.1 · 发行仓库专项维护候选**
+> **v1.3.0-rc.1 · 项目发现与 App 化界面候选**
 >
-> 130项回归、42项执行器测试及双浏览器检查通过；实际原名 IPA 上传和新旧格式独立字节恢复通过。正式稳定源码版仍为 v1.2.5，真实设备和发行优先周期未验收。详见 [本版验收](docs/ACCEPTANCE-1.2.6.md)。
+> 项目发现、个人关注及记录、单入口设计、单项/批量备份分层已合并。PR #23 140项回归与6组浏览器检查通过，生产构建成功。最新体验修复见 [App 验收清单](docs/APP-READINESS.md)，正式稳定版仍为 v1.2.5，候选 GitHub Release 仍为 v1.2.6-rc.1；真实 iPhone 验收未完成。
 
 ---
 

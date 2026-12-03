@@ -1,4 +1,4 @@
-export const DISCOVERY = `let onlineDiscoveryEpoch=0;
+export const DISCOVERY = `let onlineDiscoveryEpoch=0,onlineDiscoveryRefresh=null;
 function openOnlineDiscovery(options={}){
  if(!authenticated)return;
  if(!options.refresh){const origin=currentPage;discoveryReturn=typeof options.back==="function"?options.back:()=>{if(origin==="resources"){resourceView="menu";showPage("resources");}else showPage(origin);};}
@@ -15,14 +15,16 @@ function openOnlineDiscovery(options={}){
  const submit=el("button","搜索 GitHub","primary");submit.type="submit";form.append(keyword,submit,filter,sort);
  let request=0,busy=false,last=null,current=[],selected=new Map();
  const button=(title,fn,cls="")=>{const b=el("button",title,cls);b.type="button";b.onclick=fn;return b;};
- let section="explore",recordHistory=false,personalBusy=false,searching=false;
+ let section="explore",recordHistory=false,personalBusy=false,searching=false,personalRead=0;
+ status.setAttribute("role","status");
+ onlineDiscoveryRefresh=()=>{if(!active()||busy||searching||personalBusy)return;if(section!=="explore")return renderPersonal();if(last)return run(last.page,last.params);status.textContent="请输入关键词或选择探索主题。";};
  const tabButtons=[];
  const switchSection=kind=>{if(busy||personalBusy||searching)return;section=kind;main.hidden=kind!=="explore";personal.hidden=kind==="explore";for(const b of tabButtons)b.setAttribute("aria-pressed",String(b.dataset.section===kind));if(kind!=="explore")renderPersonal();};
  for(const [key,title] of [["explore","探索"],["follow","关注"],["records","记录"]]){const b=button(title,()=>switchSection(key));b.dataset.section=key;b.setAttribute("aria-pressed",String(key==="explore"));tabButtons.push(b);navigation.append(b);}
  async function personalMutation(body,refresh=true){if(personalBusy||!active())return;personalBusy=true;try{const r=await jobRequest("/api/discovery/personal",body);if(!active())return;if(refresh)await renderPersonal();else status.textContent="已保存个人发现记录";return r;}catch(e){if(active()){if(section==="explore")status.textContent=e.message;else personal.prepend(el("p",e.message,"muted"));}}finally{personalBusy=false;}}
  async function renderPersonal(){
-  const view=section;personal.replaceChildren(el("p","读取个人记录…","muted"));
-  try{const d=await jobRequest("/api/discovery/personal");if(!active()||view!==section)return;personal.replaceChildren();
+  const view=section,seq=++personalRead;personal.replaceChildren(el("p","读取个人记录…","loading-state"));
+  try{const d=await jobRequest("/api/discovery/personal");if(!active()||view!==section||seq!==personalRead)return;personal.replaceChildren();
    if(view==="follow"){
     const box=el("section",undefined,"panel discovery-form"),account=el("input");account.placeholder="GitHub 用户或组织名称";account.setAttribute("aria-label","关注对象");
     box.append(el("h3","我的关注"),account,button("添加关注",()=>personalMutation({action:"follow",owner:account.value}),"primary"),el("p","手动检查最近20个公开项目；首次建立基线，之后显示进入列表或推送时间变化。不会自动推送或备份。","muted"));personal.append(box);
@@ -40,18 +42,18 @@ function openOnlineDiscovery(options={}){
      if(!group.children.length)group.append(el("p","暂无记录","muted"));personal.append(group);
     }
    }
-  }catch(e){if(active()&&view===section)personal.replaceChildren(el("p",e.message,"muted"));}
+  }catch(e){if(active()&&view===section&&seq===personalRead)personal.replaceChildren(el("p",e.message,"muted"),button("重试",renderPersonal));}
  }
  const tabs=el("div",undefined,"discovery-tabs"),topics=el("div",undefined,"discovery-tabs");const topicDetails=el("details");topicDetails.append(el("summary","按主题探索"),topics);shortcuts.append(tabs,topicDetails);
- function explore(p){if(busy||!active())return;selected.clear();updateSelection();run(1,new URLSearchParams(p));}
+ function explore(p){if(busy||searching||!active())return;selected.clear();updateSelection();run(1,new URLSearchParams(p));}
  tabs.append(button("近期活跃热门",()=>explore({preset:"popular"})),button("90天新项目",()=>explore({preset:"emerging"})));
  for(const [v,label] of [["ios","iOS"],["android","Android"],["reading","阅读"],["ai","AI 工具"],["web","Web"],["tools","开发工具"],["network","网络"],["selfhost","自托管"]])topics.append(button(label,()=>explore({preset:"category",category:v})));
- const saveSearch=button("收藏当前搜索",()=>{if(last&&!busy)personalMutation({action:"save",query:last.params.toString(),title:last.params.get("q")||basis.textContent},false);},"text-action");saveSearch.hidden=true;form.append(saveSearch);
+ const saveSearch=button("收藏当前搜索",()=>{if(last&&!busy&&!searching&&!saveSearch.hidden)personalMutation({action:"save",query:last.params.toString(),title:last.params.get("q")||basis.textContent},false);},"text-action");saveSearch.hidden=true;form.append(saveSearch);
  const selection=el("p","已选择 0 个项目","muted"),mode=el("select");mode.setAttribute("aria-label","登记方式");
  for(const [v,t] of [["star","仅收藏"],["fork","Fork 计划"],["mirror","镜像计划"],["snapshot","快照计划"]]){const o=el("option",t);o.value=v;mode.append(o);}
  const category=el("input");category.placeholder="分类（默认 other）";category.maxLength=60;category.setAttribute("aria-label","收藏分类");
  const save=button("预览并登记所选项目",async()=>{
-  if(busy||!selected.size||!active())return;
+  if(busy||searching||!selected.size||!active())return;
   busy=true;save.disabled=true;
   try{
    const payload={urls:[...selected.keys()],mode:mode.value,category:category.value.trim()||"other",limit:100};
@@ -64,7 +66,7 @@ function openOnlineDiscovery(options={}){
    renderDashboardLibrary();
   }catch(e){if(active())status.textContent=e.message;}finally{busy=false;if(active())updateSelection();}
  },"primary");
- const updateSelection=()=>{selection.textContent="已选择 "+selected.size+" 个项目（最多100个，可跨页）";save.disabled=busy||!selected.size;actions.hidden=!selected.size;};
+ const updateSelection=()=>{selection.textContent="已选择 "+selected.size+" 个项目（最多100个，可跨页）";save.disabled=busy||searching||!selected.size;actions.hidden=!selected.size;};
  actions.append(selection,mode,category,save,button("清空选择",()=>{if(busy)return;selected.clear();updateSelection();for(const c of results.querySelectorAll('input[type="checkbox"]'))c.checked=false;}));updateSelection();
  function render(data){
   current=data.items;results.replaceChildren();pager.replaceChildren();basis.textContent=data.basis||"普通搜索 · GitHub 返回的公开项目";
@@ -82,10 +84,10 @@ function openOnlineDiscovery(options={}){
   updateSelection();
  }
  async function run(page,params){
-  if(!active()||busy&&page!==last?.page)return;
-  const seq=++request;searching=true;basis.textContent="";last={page,params:new URLSearchParams(params)};const q=new URLSearchParams(params);q.set("page",String(page));status.textContent="正在查询 GitHub…";results.replaceChildren();pager.replaceChildren();submit.disabled=true;
-  try{const response=await apiFetch("/api/discovery?"+q.toString(),{cache:"no-store"}),data=await response.json();if(!response.ok)throw Error((data.error||"搜索失败")+(data.retryAt?" · 建议重试时间 "+new Date(data.retryAt*1000).toLocaleString():""));if(active()&&seq===request){render(data);saveSearch.hidden=false;if(recordHistory)await personalMutation({action:"history",query:last.params.toString(),title:last.params.get("q")||basis.textContent},false);}}catch(e){if(active()&&seq===request)status.textContent=e.message;}finally{if(active()&&seq===request){submit.disabled=false;searching=false;}}
+  if(!active()||searching||busy&&page!==last?.page)return;
+  const seq=++request;searching=true;saveSearch.hidden=true;results.setAttribute("aria-busy","true");updateSelection();basis.textContent="";last={page,params:new URLSearchParams(params)};const q=new URLSearchParams(params);q.set("page",String(page));status.textContent="正在查询 GitHub…";results.replaceChildren();pager.replaceChildren();submit.disabled=true;
+  try{const response=await apiFetch("/api/discovery?"+q.toString(),{cache:"no-store"}),data=await response.json();if(!response.ok)throw Error((data.error||"搜索失败")+(data.retryAt?" · 建议重试时间 "+new Date(data.retryAt*1000).toLocaleString():""));if(active()&&seq===request){render(data);saveSearch.hidden=false;if(recordHistory)await personalMutation({action:"history",query:last.params.toString(),title:last.params.get("q")||basis.textContent},false);}}catch(e){if(active()&&seq===request){status.textContent=e.message;results.replaceChildren(button("重试搜索",()=>run(page,params)));}}finally{if(active()&&seq===request){submit.disabled=false;searching=false;results.setAttribute("aria-busy","false");updateSelection();}}
  }
- form.onsubmit=e=>{e.preventDefault();if(busy)return;selected.clear();updateSelection();const p=new URLSearchParams();for(const i of [keyword,language,topic,owner,stars,since,sort])if(i.value.trim())p.set(i.name,i.value.trim());run(1,p);};
+ form.onsubmit=e=>{e.preventDefault();if(busy||searching)return;selected.clear();updateSelection();const p=new URLSearchParams();for(const i of [keyword,language,topic,owner,stars,since,sort])if(i.value.trim())p.set(i.name,i.value.trim());run(1,p);};
 }
 `;
