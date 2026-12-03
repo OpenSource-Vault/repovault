@@ -103,7 +103,7 @@ $("connect").onclick=connect;
 $("key").onkeydown=e=>{if(e.key==="Enter")connect();};
 $("refresh").onclick=load;
 $("search").oninput=()=>{homePage=0;render();};$("filter").onchange=()=>{homePage=0;render();};
-$("logout").onclick=logout;$("session-change").onclick=logout;
+$("logout").onclick=logout;
 let registryGeneration=0, nextOffset=null, saving=false, editingId=null, registryRows=[];
 function clearEdit(){ $("resource-extra").open=false;editingId=null;$("source").disabled=false;$("register").textContent="保存登记";$("cancel-edit").hidden=true;$("resource-status").value="registered";$("resource-status").disabled=true;for(const id of ["source","category","tags","notes"])$(id).value="";$("mode").value="star";}
 function editResource(r){if(saving)return;editingId=r.id;openResource("form");$("resource-extra").open=true;$("source").value=r.upstream_url;$("source").disabled=true;$("mode").value=r.mode;$("category").value=r.category;$("tags").value=r.tags;$("notes").value=r.notes;$("resource-status").disabled=false;$("resource-status").value=r.status;$("register").textContent="保存修改";$("cancel-edit").hidden=false;$("source").scrollIntoView({block:"center"});}
@@ -306,7 +306,6 @@ function renderResource(){
  $("automation-panel").hidden=resourceView!=="automation";
  if(resourceView!=="automation")$("automation-panel").replaceChildren();
  if(resourceView==="menu"){
-  return;
   return;
  }
  $("library-panel").hidden=resourceView!=="library";

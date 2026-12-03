@@ -53,7 +53,7 @@ try{
   await page.getByRole("button",{name:"‹ 返回资源库",exact:true}).click();
   await page.getByRole("button",{name:"取消选择",exact:true}).click();await page.locator(".library-item").waitFor();
   await page.locator(".library-item").click();await page.getByRole("heading",{name:"资源详情",exact:true}).waitFor();
-  await page.getByRole("button",{name:"识别仓库类型",exact:true}).click();await page.getByRole("heading",{name:"可见源码 / 工程文件",exact:true}).waitFor();
+  await page.getByRole("button",{name:"编辑资料 / 暂停管理",exact:true}).click();await page.getByRole("heading",{name:"编辑资源",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回上一页",exact:true}).click();await page.getByRole("heading",{name:"资源详情",exact:true}).waitFor();await page.getByRole("button",{name:"识别仓库类型",exact:true}).click();await page.getByRole("heading",{name:"可见源码 / 工程文件",exact:true}).waitFor();
   await page.getByRole("button",{name:"‹ 返回资源库",exact:true}).click();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"horizontal overflow "+width);
   await page.locator('button[data-page="manage"]').click();await page.getByRole("heading",{name:"备份与管理",exact:true}).waitFor();
