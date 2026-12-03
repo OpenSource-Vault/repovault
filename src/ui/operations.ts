@@ -1,12 +1,17 @@
 export const OPERATIONS = `function resourceCard(r,mirror,back){
  const card=el("article",undefined,"repo detail-card"),link=el("a","打开 GitHub 原始仓库 ›"),hero=el("div",undefined,"detail-hero"),mark=el("span",undefined,"resource-mark"),body=el("div");mark.append(iconNode("folder"));body.append(el("h2",r.upstream_url.replace("https://github.com/","")),el("p",modeLabel(r.mode)+" · "+(r.status==="paused"?"已暂停":"已登记"),"muted"));hero.append(mark,body);card.append(hero);
  link.href=r.upstream_url;link.target="_blank";link.rel="noopener noreferrer";
- const info=el("section",undefined,"detail-section");info.append(el("h3","分类与标签"),el("p",r.category),el("p",r.tags||"无标签","muted"),el("h3","个人备注"),el("p",r.notes||"无备注"));card.append(link,info);
+ const info=el("section",undefined,"detail-group"),classification=el("div",undefined,"detail-group-row"),notes=el("div",undefined,"detail-group-row"),tags=el("div",undefined,"detail-tags");
+ classification.append(el("h3","分类与标签"),el("p",r.category||"未分类"));
+ for(const tag of String(r.tags||"").split(",").map(s=>s.trim()).filter(Boolean))tags.append(el("span",tag,"tag"));
+ if(!tags.children.length)tags.append(el("span","无标签","muted"));
+ classification.append(tags);notes.append(el("h3","个人备注"),el("p",r.notes||"无备注","detail-note"));info.append(classification,notes);card.append(link,info);
  const detailBack=()=>{if(back){back();return;}if(mirror){showPage("mirrors");return;}resourceOwner="resources";resourceView="menu";showPage("resources");};
  const openContext=(view,setup)=>{if(mirror)resourceOwner="manage";resourceView=view;showPage("resources",{skipLibrary:true});resourceFrom(view,detailBack,setup);};
  const edit=el("button","编辑资料 / 暂停管理");edit.onclick=()=>openContext("form",()=>editResource(r));card.append(edit);
- const metadata=el("div",undefined,"archive-picker");metadata.append(el("h3","项目资料"),el("p","从公开 GitHub 读取","muted"));
- const read=el("button","获取 / 更新项目资料");read.onclick=()=>readMetadata(r,metadata);card.append(metadata,read);
+ const metadataGroup=el("section",undefined,"detail-group project-metadata-group"),metadataHead=el("div",undefined,"detail-group-row"),metadata=el("div",undefined,"detail-metadata-body");
+ metadataHead.append(el("h3","项目资料"),metadata);metadata.append(el("p","从公开 GitHub 读取","muted"));
+ const read=el("button","获取 / 更新项目资料"),readRow=el("div",undefined,"detail-group-row detail-group-action");read.onclick=()=>readMetadata(r,metadata);readRow.append(read);metadataGroup.append(metadataHead,readRow);card.append(metadataGroup);
  if(r.checked_at)showMetadata(r,metadata);else loadCachedMetadata(r,metadata);
  const identity=el("section",undefined,"panel"),inspectKind=el("button","识别仓库类型");identity.append(el("h3","仓库类型与公开范围"),el("p","按默认分支文件树和发行信息核对，不根据名称猜测。","muted"),inspectKind);card.append(identity);
  inspectKind.onclick=async()=>{if(!authenticated||inspectKind.disabled)return;const session=sessionEpoch;inspectKind.disabled=true;try{const d=await jobRequest("/api/resources/"+r.id+"/identity");if(session!==sessionEpoch||!identity.isConnected||!authenticated)return;identity.replaceChildren(el("h3",({release_only:"软件发行仓库",source_visible:"可见源码 / 工程文件",documentation:"文档资料仓库",unknown:"待核实"})[d.kind]||"待核实"),el("p",d.reason),el("p","默认分支文件 "+d.fileCount+" · 源码或工程文件 "+d.sourceFiles,"muted"));if(d.sha)identity.append(el("p",d.branch+" · "+d.sha.slice(0,12),"muted"));if(d.latest)identity.append(el("p","最近发行："+d.latest.tag+" · "+d.latest.assets+" 个附件"));identity.append(inspectKind);if(d.kind==="release_only")identity.append(el("p","镜像不会恢复未公开的开发源码；发行附件覆盖率需单独核验。","muted"));}catch(e){if(session===sessionEpoch&&identity.isConnected)identity.append(el("p",e.message,"muted"));}finally{inspectKind.disabled=false;}};
@@ -21,7 +26,7 @@ export const OPERATIONS = `function resourceCard(r,mirror,back){
 }
 let managementBusy=false,discoverEpoch=0,globalSearchOpen=false,searchDetailBack=null,searchOrigin=null,searchScroll=0;
 function showMetadata(m,box){
- box.replaceChildren(el("strong","项目资料"),el("p",m.description||"暂无公开描述"),el("p",(m.language||"未知语言")+" · ★ "+m.stars+" · "+(m.license||"许可证未识别"),"muted"),el("p",m.topics||"无公开主题","muted"),el("p","建议分类："+m.suggested_category+"（不会覆盖原分类）","muted"));
+ box.replaceChildren(el("p",m.description||"暂无公开描述"),el("p",(m.language||"未知语言")+" · ★ "+m.stars+" · "+(m.license||"许可证未识别"),"muted"),el("p",m.topics||"无公开主题","muted"),el("p","建议分类："+m.suggested_category+"（不会覆盖原分类）","muted"));
 }
 async function loadCachedMetadata(r,box){
  const session=sessionEpoch;
