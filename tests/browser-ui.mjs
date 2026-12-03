@@ -17,7 +17,7 @@ const server=createServer((req,res)=>{
  if(url.pathname==="/api/session"&&redirectSession){res.writeHead(302,{location:"/access-login"});res.end();return;}
  if(url.pathname==="/access-login"){redirectFollowed++;return response("Access login","text/html");}
  if(url.pathname==="/api/session")return response({duration_days:7,expires_at:1900000000});
- if(url.pathname==="/app-info")return response({service:"repovault",version:"1.5.0-rc.1",apiRevision:1,minimumClientApiRevision:1,authentication:"same-origin-session",privateOfflineCache:false});
+ if(url.pathname==="/app-info")return response({service:"repovault",version:"1.6.0-rc.1",apiRevision:1,minimumClientApiRevision:1,authentication:"same-origin-session",privateOfflineCache:false});
  if(url.pathname==="/api/knowledge")return response({items:[note],nextOffset:null,limits:{notes:100,revisions:30}});
  if(url.pathname==="/api/knowledge/detail")return response({note,history:[note,{...note,revision:1,body:"历史内容"}]});
  if(url.pathname==="/api/repositories")return response({repositories:[]});
@@ -102,7 +102,7 @@ try{
   assert.equal(await page.locator("#app-install").isVisible(),false);
   await page.locator("#settings-back").click();await page.locator("#related-open").click();
   await page.locator("#app-version-check").click();
-  await page.getByText("服务器 1.5.0-rc.1 · API r1 · 与当前网页一致",{exact:true}).waitFor();
+  await page.getByText("服务器 1.6.0-rc.1 · API r1 · 与当前网页一致",{exact:true}).waitFor();
   redirectSession=true;
   await page.evaluate(()=>window.dispatchEvent(new Event("online")));
   await page.getByText("访问验证未完成。请通过原网站登录，未自动重发任何请求。",{exact:true}).waitFor();
