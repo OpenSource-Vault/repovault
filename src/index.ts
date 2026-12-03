@@ -1,3 +1,5 @@
+import {knowledgeList,knowledgeDetail,knowledgeAction,knowledgeExport} from "./knowledge";
+import {aiAction,aiCapabilities,applySuggestions} from "./ai-assist";
 import { RELEASE_VERSION } from "./version";
 import {personalList,personalAction} from "./discovery-personal";
 import {discoverPublic,DiscoveryError} from "./discovery";
@@ -21,7 +23,7 @@ import { inspectTarget, prepareTarget, TargetError } from "./targets";
 import { monitorStatus, configureMonitor, checkNow, scheduledMonitor } from "./monitor";
 import { listArchives, submitArchive, refreshArchive, releaseCatalog, archiveProjects } from "./archives";
 
-interface Env { REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string; MONITOR_SCHEDULER_ENABLED?: string; GITHUB_STAR_TOKEN?: string; GITHUB_INDEX_TOKEN?: string; AUTOMATION_SCHEDULER_ENABLED?: string; BARK_DEVICE_KEY?: string; MONTHLY_CATALOG_ENABLED?: string }
+interface Env { AI_ASSIST_ENABLED?:string; AI?:{run(model:string,input:unknown):Promise<unknown>}; REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string; MONITOR_SCHEDULER_ENABLED?: string; GITHUB_STAR_TOKEN?: string; GITHUB_INDEX_TOKEN?: string; AUTOMATION_SCHEDULER_ENABLED?: string; BARK_DEVICE_KEY?: string; MONTHLY_CATALOG_ENABLED?: string }
 
 const headers = {
   "Cache-Control": "no-store",
@@ -45,6 +47,20 @@ const worker = {
     if(path.startsWith("/api/")&&request.method!=="GET"){
       const origin=request.headers.get("Origin");
       if((origin!==null&&!sameOrigin(request))||(!request.headers.has("Authorization")&&!sameOrigin(request)))return json({error:"Forbidden origin"},403);
+    }
+    if(["/api/knowledge","/api/knowledge/detail","/api/knowledge/export","/api/ai-assist","/api/ai-assist/apply"].includes(path)){
+      const methods=path==="/api/knowledge"||path==="/api/ai-assist"?["GET","POST"]:path==="/api/ai-assist/apply"?["POST"]:["GET"];
+      if(!methods.includes(request.method))return json({error:"Method not allowed"},405);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
+      if(!env.DB)return json({error:"Database not configured"},503);
+      const q=new URL(request.url).searchParams;
+      try{
+        if(path==="/api/knowledge")return json(request.method==="GET"?await knowledgeList(env.DB,q):await knowledgeAction(env.DB,await readInput(request,1200000)));
+        if(path==="/api/knowledge/detail")return json(await knowledgeDetail(env.DB,q.get("id")));
+        if(path==="/api/knowledge/export")return json(await knowledgeExport(env.DB,q));
+        if(path==="/api/ai-assist/apply")return json(await applySuggestions(env.DB,await readInput(request,4096)));
+        return json(request.method==="GET"?aiCapabilities(env):await aiAction(env,await readInput(request,64000)));
+      }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"知识库或 AI 请求未确认，请重新核对，不要重复提交"},502);}
     }
     if(path==="/api/discovery/personal"){
       if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);

@@ -6,4 +6,5 @@ import {OPERATIONS} from "./ui/operations";
 import {RECOVERY} from "./ui/recovery";
 import {AUTOMATION} from "./ui/automation";
 import {DISCOVERY} from "./ui/discovery";
-export const JS = CORE + LIBRARY + OPERATIONS + AUTOMATION + DISCOVERY + RECOVERY;
+import {KNOWLEDGE} from "./ui/knowledge";
+export const JS = CORE + LIBRARY + OPERATIONS + AUTOMATION + DISCOVERY + KNOWLEDGE + RECOVERY;

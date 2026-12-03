@@ -65,19 +65,38 @@ export function parseImportLine(line:string,defaults:Record<string,unknown>){
  }
  return normalize(item);
 }
+function parseStructuredBatch(raw:string){
+ const text=raw.trim().replace(/^\x60{3}json\s*/i,"").replace(/\s*\x60{3}$/,"").trim();
+ if(!text.startsWith("["))return null;
+ let rows:unknown;try{rows=JSON.parse(text);}catch{throw new InputError("AI JSON 数组格式无效，请修正后再预览");}
+ if(!Array.isArray(rows))throw new InputError("AI JSON 必须为数组");
+ return rows;
+}
+function parseStructuredItem(raw:unknown,defaults:Record<string,unknown>){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))throw new InputError("每个 JSON 项目必须是对象");
+ const x=raw as Record<string,unknown>,keys:Record<string,string>={url:"url",链接:"url",category:"category",分类:"category",tags:"tags",标签:"tags",mode:"mode",方式:"mode",notes:"notes",备注:"notes"};
+ const item:Record<string,unknown>={mode:defaults.mode??"star",category:defaults.category??"other",tags:"",notes:""},seen=new Set<string>();
+ for(const [key,value] of Object.entries(x)){
+  const k=Object.hasOwn(keys,key)?keys[key]:null;if(!k||seen.has(k))throw new InputError("未知或重复 JSON 字段");seen.add(k);
+  if(k==="tags"&&Array.isArray(value)){if(value.length>30||value.some(t=>typeof t!=="string"||/[,;，；|]/.test(t)))throw new InputError("JSON 标签无效");item.tags=value.join(", ");}
+  else {if(typeof value!=="string")throw new InputError("JSON 字段必须为文字");item[k]=k==="url"?importUrl(value):k==="mode"?(aliases[value]||value.toLowerCase()):k==="tags"?value.replace(/[|｜，]/g,","):value;}
+ }
+ return normalize(item);
+}
 export async function bulkRegister(db:Database,input:unknown){
  if(!input||typeof input!=="object"||Array.isArray(input))throw new InputError("Invalid batch");
  const x=input as Record<string,unknown>,limit=x.limit??BULK_MAX;
  if(typeof limit!=="number"||!Number.isSafeInteger(limit)||limit<1||limit>BULK_MAX)throw new InputError("单次上限可选1至1000");
- const parsed=typeof x.text==="string"?splitImportText(x.text):null;
- const rows=parsed?parsed.rows:Array.isArray(x.urls)?x.urls.map((row,index)=>({row,index:index+1})):null;
- const warnings=parsed?.warnings??[];
+ const structured=typeof x.text==="string"?parseStructuredBatch(x.text):null;
+ const parsed=typeof x.text==="string"&&!structured?splitImportText(x.text):null;
+ const rows=structured?structured.map((row,index)=>({row,index:index+1})):parsed?parsed.rows:Array.isArray(x.urls)?x.urls.map((row,index)=>({row,index:index+1})):null;
+ const warnings=structured?[{index:1,message:"已识别 AI JSON 数组，请核对预览"}]:parsed?.warnings??[];
  if(!rows||rows.length>limit)throw new InputError("本次输入须为1至"+limit+"条；可调整上限或分批导入");
  if(!rows.length)return {inserted:0,duplicates:0,invalid:[{index:1,error:"未找到可导入的 GitHub 仓库"}],warnings,accepted:false};
  const valid=new Map<string,ReturnType<typeof normalize>>(),invalid:{index:number;error:string}[]=[];
  for(const {index,row} of rows){
   try{
-   const item=typeof x.text==="string"?parseImportLine(row,x):normalize({url:row,mode:x.mode,category:x.category});
+   const item=structured?parseStructuredItem(row,x):typeof x.text==="string"?parseImportLine(row,x):normalize({url:row,mode:x.mode,category:x.category});
    const old=valid.get(item.url);
    if(old&&JSON.stringify(old)!==JSON.stringify(item))throw new InputError("同一链接有不同分类或标签，请合并为一条");
    if(!old)valid.set(item.url,item);
