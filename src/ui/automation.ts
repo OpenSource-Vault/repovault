@@ -68,7 +68,7 @@ async function openAutomation(){
   taskLink.querySelector("small").textContent=pending.length+" 待处理 · "+attention.length+" 需留意";
   eventLink.querySelector("small").textContent=(data.events||[]).filter(e=>!e.read_at).length+" 未读";
   if(attention.length)notice.textContent+=" · "+attention.length+" 项需人工留意";
-  list.replaceChildren(el("h3","任务控制","section-label"),el("p","已授权项目按入队顺序推进；队首暂停或受阻时，后续不会抢跑。此处仅管理任务，不删除历史。","muted"));
+  list.replaceChildren(el("h3","任务控制","section-label"),el("p","已授权项目按顺序推进；受阻任务可移出队列或删除。删除仅移除任务，不删除仓库、归档或操作凭据。","muted"));
   const history=el("details",undefined,"app-disclosure"),historyBody=el("div");history.append(el("summary","已完成与跳过 · "+data.items.filter(q=>q.skipped||q.state==="completed").length),historyBody);history.open=historyExpanded;history.ontoggle=()=>{if(history.isConnected)historyExpanded=history.open;};
   const batchHistory=el("details",undefined,"app-disclosure");batchHistory.append(el("summary","批次摘要 · "+(data.batches||[]).length));batchHistory.open=batchExpanded;batchHistory.ontoggle=()=>{if(batchHistory.isConnected)batchExpanded=batchHistory.open;};
   const queueHead=data.items.find(q=>q.id===data.serialHead);
@@ -81,6 +81,8 @@ async function openAutomation(){
    const wrapper=el("details",undefined,"app-disclosure task-disclosure"),head=el("summary"),label=el("span",undefined,"task-summary");label.append(el("strong",q.source),el("small",(queueHead?.id===q.id?"队首 · ":"")+phase+" · "+state));head.append(label);wrapper.append(head,card);wrapper.open=openedTasks.has(q.id);wrapper.ontoggle=()=>{if(!wrapper.isConnected)return;if(wrapper.open)openedTasks.add(q.id);else openedTasks.delete(q.id);};const parent=q.skipped||q.state==="completed"?historyBody:list;
    card.append(el("p",queueHead?.id===q.id?"串行队首":queueHead&&q.state!=="completed"?"等待队首结束":"", "muted"),el("p",phase+" · "+state,"muted"),el("p",q.detail||"已登记，等待首次执行"),el("p","目标："+q.target,"muted"));
    if(q.batch_id)card.append(el("p","批次："+q.batch_id.slice(0,8),"muted"));
+   if(q.job_id)card.append(el("p","工作流请求："+q.job_id,"muted"));
+   if(!q.lock_id)card.append(btn("删除任务",()=>safe(async()=>{if(!await askAction("删除任务","仅从任务列表移除并停止后续自动推进；仓库、发行归档和请求记录保留。已提交的远端工作流不会被取消，未确认的同一仓库请求仍需核对。")||!active())return;await jobRequest("/api/automation",{action:"delete",id:q.id,confirm:q.target,accept:true});if(selected===q.id)running=false;await render();})));
    if(q.skipped){
     card.append(btn("恢复已跳过任务",()=>safe(async()=>{if(!await askAction("恢复任务","当前串行队列结束后才可恢复；原失败仍需核对，不会盲目重发。")||!active())return;await jobRequest("/api/automation",{action:"restoreSkipped",id:q.id,confirm:q.target});await render();})));
     parent.append(wrapper);continue;
@@ -90,7 +92,7 @@ async function openAutomation(){
     if(pos>=0&&neighbor)card.append(btn(label,()=>safe(async()=>{await jobRequest("/api/automation",{action:"reorder",id:q.id,otherId:neighbor.id,confirm:q.target});await render();})));
    }
    if(!q.lock_id&&(pos>=0||q.state==="blocked"))card.append(btn("安全跳过",()=>safe(async()=>{if(!await askAction("确认跳过","仅允许未开始或已确认结束且失败的任务。保留原任务和备份，不将其标记为成功。")||!active())return;await jobRequest("/api/automation",{action:"skip",id:q.id,confirm:q.target,accept:true});running=false;await render();})));
-   if(q.job_id)card.append(el("p","工作流请求："+q.job_id,"muted"));
+   if(q.state==="blocked"&&!q.lock_id)card.append(btn("移出队列（不等待核对）",()=>safe(async()=>{if(!await askAction("移出受阻任务","保留原请求及备份，不标为成功，不取消可能已提交的工作流；允许后续其他仓库继续执行。")||!active())return;await jobRequest("/api/automation",{action:"detach",id:q.id,confirm:q.target,accept:true});if(selected===q.id)running=false;await render();})));
    if(q.lock_id)card.append(el("p","存在未结束的请求锁；超时后仅允许核对，不重复发送。","muted"));
    if(["ready","waiting","retry"].includes(q.state)&&!q.lock_id&&(!queueHead||queueHead.id===q.id))card.append(btn("继续自动流程",()=>{selected=q.id;running=true;pump();},"primary"),btn("暂停",()=>safe(async()=>{running=false;await jobRequest("/api/automation",{action:"pause",id:q.id});await render();})));
    if(q.next_at>Date.now()/1000)card.append(el("p","下次可检查："+new Date(q.next_at*1000).toLocaleString()+"（非保证提交时间）","muted"));

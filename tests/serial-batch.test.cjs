@@ -10,10 +10,10 @@ function load(path,deps={}){
 function setup(){
  const sqlite=new DatabaseSync(':memory:');
  sqlite.exec("CREATE TABLE resources (id INTEGER PRIMARY KEY, upstream_url TEXT UNIQUE COLLATE NOCASE,mode TEXT,category TEXT,tags TEXT,notes TEXT,status TEXT DEFAULT 'registered'); CREATE TABLE mirror_monitor(resource_id INTEGER,mode TEXT); CREATE TABLE mirror_jobs(id TEXT,state TEXT,run_id INTEGER,conclusion TEXT); CREATE TABLE archive_jobs(id TEXT,state TEXT,run_id INTEGER,conclusion TEXT);");
- for(const path of ['migrations/0012_automation.sql','migrations/0013_automation_policies.sql','migrations/0014_queue_management.sql'])sqlite.exec(fs.readFileSync(path,'utf8'));
+ for(const path of ['migrations/0012_automation.sql','migrations/0013_automation_policies.sql','migrations/0014_queue_management.sql','migrations/0018_queue_delete.sql'])sqlite.exec(fs.readFileSync(path,'utf8'));
  const db={prepare(sql){return {bind(...args){return {async all(){return {success:true,results:sqlite.prepare(sql).all(...args)};},async run(){return {success:true,meta:sqlite.prepare(sql).run(...args)};}};}};},async batch(statements){sqlite.exec('BEGIN');try{const r=[];for(const s of statements)r.push(await s.run());sqlite.exec('COMMIT');return r;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
  const resources=load('src/resources.ts');
- const api=load('src/automation.ts',{'./resources':resources,'./jobs':{targetFor:async s=>'mirror-'+s.replace('/','-')},'./targets':{},'./archives':{},'./automation-support':{processEvent:async()=>({state:'idle'})}});
+ const api=load('src/automation.ts',{'./resources':resources,'./jobs':{targetFor:async s=>'mirror-'+s.replace('/','-')},'./targets':{},'./archives':{},'./automation-support':{processEvent:async()=>({state:'idle'}),listEvents:async()=>[],barkKey:()=>false}});
  const env={DB:db,GITHUB_ACTIONS_TOKEN:'test',GITHUB_MIRROR_ADMIN_TOKEN:'test',GITHUB_READ_TOKEN:'test',GITHUB_INDEX_TOKEN:'test',AUTOMATION_SCHEDULER_ENABLED:'true'};
  const base={urls:['https://github.com/owner/a','https://github.com/owner/b','https://github.com/OWNER/A.git'],strategy:'latest',retryLimit:2,background:true,indexSync:true,interval:86400};
  return {sqlite,api,env,base};
@@ -93,5 +93,47 @@ test('safe skip preserves evidence, reordering is limited to untouched entries, 
  await api.automationAction(env,{action:'restoreSkipped',id:b.id,confirm:b.target});
  assert.equal(sqlite.prepare("SELECT state,batch_result FROM automation_queue WHERE id=?").get(b.id).state,'blocked');
  assert.equal(sqlite.prepare("SELECT batch_result FROM automation_queue WHERE id=?").get(b.id).batch_result,'skipped');
+ sqlite.close();
+});
+
+test('blocked unknown archive can be detached without losing its durable request; later queue head is released',async()=>{
+ const {sqlite,api,env,base}=setup();
+ const p=await api.automationAction(env,{...base,action:'batchPreview'});
+ const {items:[a,b]}=await api.automationAction(env,{...base,action:'batchEnqueue',accept:true,confirm:p.items.map(x=>x.target)});
+ sqlite.prepare("UPDATE automation_queue SET phase='archive',state='blocked',job_id='unknown-archive' WHERE id=?").run(a.id);
+ sqlite.prepare("INSERT INTO automation_attempts VALUES ('unknown-archive',?,?)").run(a.id,Math.floor(Date.now()/1000));
+ await assert.rejects(api.automationAction(env,{action:'skip',id:a.id,confirm:a.target,accept:true}),/未知结果/);
+ await assert.rejects(api.automationAction(env,{action:'detach',id:a.id,confirm:a.target}),/确认/);
+ sqlite.prepare("UPDATE automation_queue SET lock_id='active' WHERE id=?").run(a.id);
+ await assert.rejects(api.automationAction(env,{action:'detach',id:a.id,confirm:a.target,accept:true}),/执行锁/);
+ sqlite.prepare("UPDATE automation_queue SET lock_id='' WHERE id=?").run(a.id);
+ const detached=await api.automationAction(env,{action:'detach',id:a.id,confirm:a.target,accept:true});
+ assert.equal(detached.skipped,1);assert.equal(detached.state,'blocked');assert.equal(detached.job_id,'unknown-archive');
+ assert.equal((await api.automationList(env)).serialHead,b.id);
+ assert.equal((await api.automationList(env)).dispatches,1);
+ await api.automationAction(env,{action:'delete',id:a.id,confirm:a.target,accept:true});
+ assert.equal((await api.automationList(env)).items.some(q=>q.id===a.id),false);
+ assert.equal(sqlite.prepare("SELECT job_id FROM automation_queue WHERE id=?").get(a.id).job_id,'unknown-archive');
+ assert.equal(sqlite.prepare("SELECT background FROM automation_policies WHERE queue_id=?").get(a.id).background,0);
+ assert.equal((await api.automationList(env)).dispatches,1);
+ await assert.rejects(api.automationAction(env,{action:'restoreSkipped',id:a.id,confirm:a.target}),/已删除/);
+ await assert.rejects(api.automationAction(env,{...base,urls:[base.urls[0]],action:'batchPreview'}),/未结束/);
+ sqlite.close();
+});
+test('delete untouched queued task allows new task for same resource, preserves batch ledger and never steals locks',async()=>{
+ const {sqlite,api,env,base}=setup();
+ const p=await api.automationAction(env,{...base,action:'batchPreview'});
+ const {items:[a,b]}=await api.automationAction(env,{...base,action:'batchEnqueue',accept:true,confirm:p.items.map(x=>x.target)});
+ await assert.rejects(api.automationAction(env,{action:'delete',id:a.id,confirm:a.target}),/确认/);
+ sqlite.prepare("UPDATE automation_queue SET lock_id='active' WHERE id=?").run(a.id);
+ await assert.rejects(api.automationAction(env,{action:'delete',id:a.id,confirm:a.target,accept:true}),/正在执行/);
+ sqlite.prepare("UPDATE automation_queue SET lock_id='' WHERE id=?").run(a.id);
+ await api.automationAction(env,{action:'delete',id:a.id,confirm:a.target,accept:true});
+ assert.equal((await api.automationList(env)).serialHead,b.id);
+ assert.equal(sqlite.prepare("SELECT batch_result FROM automation_queue WHERE id=?").get(a.id).batch_result,'skipped');
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM resources").get().n,2);
+ const next=await api.automationAction(env,{...base,urls:[base.urls[0]],action:'batchPreview'});
+ await api.automationAction(env,{...base,urls:[base.urls[0]],action:'batchEnqueue',accept:true,confirm:next.items.map(x=>x.target)});
+ assert.equal((await api.automationList(env)).items.length,2);
  sqlite.close();
 });
