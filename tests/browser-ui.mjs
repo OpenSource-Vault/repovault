@@ -14,6 +14,7 @@ const server=createServer((req,res)=>{
  if(url.pathname==="/app.js")return response(JS,"text/javascript; charset=utf-8");
  if(url.pathname==="/style.css")return response(CSS,"text/css; charset=utf-8");
  if(url.pathname==="/api/session")return response({duration_days:7,expires_at:1900000000});
+ if(url.pathname==="/app-info")return response({service:"repovault",version:"1.3.2-rc.1",apiRevision:1,minimumClientApiRevision:1,authentication:"same-origin-session",privateOfflineCache:false});
  if(url.pathname==="/api/repositories")return response({repositories:[]});
  if(url.pathname==="/api/resources")return response({resources:[row],nextOffset:null});
  if(url.pathname==="/api/automation")return response({items:[{id:"q1",source:"example/paused",target:"mirror-example-paused",state:"paused",phase:"validate",strategy:"latest",detail:"测试暂停",next_at:0},{id:"q2",source:"example/done",target:"mirror-example-done",state:"completed",phase:"done",strategy:"code",detail:"测试完成",next_at:0}],serialHead:"q1",dispatches:0,limit:10,configured:true,scheduled:false,policies:[{queue_id:"q1",background:1,interval_sec:0}],events:[],indexConfigured:false,barkConfigured:false});
@@ -81,6 +82,28 @@ try{
   await page.getByRole("button",{name:/单项备份/}).click();await page.getByRole("heading",{name:"新建首次备份",exact:true}).waitFor();assert.equal(await page.getByRole("textbox",{name:"批量仓库地址"}).count(),0);await page.getByRole("button",{name:"‹ 返回自动化备份",exact:true}).click();await page.getByRole("button",{name:/批量备份/}).click();await page.getByRole("heading",{name:"批量串行备份",exact:true}).waitFor();await page.getByRole("textbox",{name:"批量仓库地址"}).waitFor();await page.getByRole("button",{name:"‹ 返回自动化备份",exact:true}).click();await page.getByRole("button",{name:/任务控制/}).click();await page.getByText("example/paused",{exact:true}).waitFor();assert.equal(await page.getByRole("button",{name:"恢复队列",exact:true}).count(),0);await page.locator(".task-disclosure").filter({hasText:"example/paused"}).locator("summary").first().click();await page.getByRole("button",{name:"恢复队列",exact:true}).waitFor();assert.equal(await page.getByText("example/done",{exact:true}).isVisible(),false,"completed history must stay hidden in both engines");await page.getByText("已完成与跳过 · 1",{exact:true}).click();await page.getByText("example/done",{exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回自动化备份",exact:true}).click();await page.getByRole("button",{name:/站内通知/}).click();await page.getByText("暂无通知",{exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回自动化备份",exact:true}).click();await page.getByRole("button",{name:"‹ 返回管理",exact:true}).click();await page.getByRole("heading",{name:"备份与管理",exact:true}).waitFor();
   await page.locator('button[data-page="settings"]').click();await page.locator("#settings-data-shortcut").waitFor();await page.locator("#settings-data-shortcut").click();await page.getByRole("heading",{name:"数据备份与恢复",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回设置",exact:true}).click();await page.locator("#settings-data-shortcut").waitFor();
   await page.locator("#help-open").click();await page.locator("#help-search").waitFor();
+  await page.locator("#settings-back").click();
+  await page.locator("#appearance-open").click();
+  await page.getByText("当前以浏览器网页运行",{exact:true}).waitFor();
+  assert.equal(await page.locator("#app-install").isVisible(),false);
+  await page.locator("#settings-back").click();await page.locator("#related-open").click();
+  await page.locator("#app-version-check").click();
+  await page.getByText("服务器 1.3.2-rc.1 · API r1 · 与当前网页一致",{exact:true}).waitFor();
+  await page.route("**/api/session",route=>route.fulfill({status:302,headers:{location:"/access-login"}}));
+  await page.evaluate(()=>window.dispatchEvent(new Event("online")));
+  await page.getByText("访问验证未完成。请通过原网站登录，未自动重发任何请求。",{exact:true}).waitFor();
+  assert.equal(await page.locator("#related-panel").isVisible(),true);
+  await page.unroute("**/api/session");
+  await page.locator("#connection-retry").click();
+  await page.locator("#connection-banner").waitFor({state:"hidden"});
+  await page.evaluate(()=>{Object.defineProperty(navigator,"onLine",{value:false,configurable:true});window.dispatchEvent(new Event("offline"));});
+  await page.locator("#connection-banner").waitFor();
+  const result=await page.evaluate(async()=>{try{await transport("/api/catalog/refresh",{method:"POST",body:"{}"});return "unexpected";}catch(e){return e.message;}});
+  assert.equal(result,"当前离线，未发送请求");
+  await page.evaluate(()=>{delete navigator.onLine;window.dispatchEvent(new Event("online"));});
+  await page.locator("#connection-banner").waitFor({state:"hidden"});
+  assert.equal(await page.locator("#related-panel").isVisible(),true);
+  if(width<800){await page.setViewportSize({width:844,height:390});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"landscape horizontal overflow");}
   assert.deepEqual(errors,[]);await context.close();
   console.log("Browser smoke passed: "+width+"x"+height+" "+scheme);
  }
