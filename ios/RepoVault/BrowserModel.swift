@@ -216,12 +216,14 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     }
 }
 
+@MainActor
 struct WebContainer: UIViewRepresentable {
     @ObservedObject var browser: BrowserModel
     func makeUIView(context: Context) -> WKWebView { browser.start(); return browser.webView }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
+@MainActor
 struct FileShareView: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> UIActivityViewController {
