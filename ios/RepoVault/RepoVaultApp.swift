@@ -1,0 +1,109 @@
+import SwiftUI
+
+@main
+struct RepoVaultApp: App {
+    var body: some Scene {
+        WindowGroup { RootView() }
+    }
+}
+
+struct RootView: View {
+    @StateObject private var browser = BrowserModel()
+    @Environment(\.scenePhase) private var phase
+    @State private var reloadConfirmation = false
+    @State private var about = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button { browser.back() } label: {
+                    Image(systemName: "chevron.left").frame(width: 40, height: 44)
+                }
+                .disabled(!browser.canGoBack)
+                .accessibilityLabel("返回网页历史")
+                Spacer()
+                VStack(spacing: 2) {
+                    Text("RepoVault").font(.headline)
+                    Text(browser.onAccessPage ? "访问验证" : "私有资源库")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                Spacer()
+                Menu {
+                    Button { reloadConfirmation = true } label: { Label("重新打开首页", systemImage: "arrow.clockwise") }
+                    Button { browser.openInSafari() } label: { Label("在 Safari 打开原站", systemImage: "safari") }
+                    Button { about = true } label: { Label("关于 App", systemImage: "info.circle") }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("App 菜单")
+            }
+            .padding(.horizontal, 8)
+            .background(.bar)
+            if browser.loading {
+                ProgressView(value: max(0.02, min(browser.progress, 1)))
+                    .progressViewStyle(.linear)
+                    .accessibilityLabel("正在连接")
+            } else {
+                Divider()
+            }
+            WebContainer(browser: browser)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if browser.downloadBusy {
+                HStack {
+                    ProgressView()
+                    Text("正在准备私人导出文件…").font(.caption)
+                    Spacer()
+                }
+                .padding(10).background(.bar)
+            }
+        }
+        .background(Color(uiColor: .systemBackground))
+        .tint(Color(red: 0.20, green: 0.48, blue: 0.42))
+        .overlay {
+            if phase != .active {
+                VStack(spacing: 12) {
+                    Image(systemName: "lock.shield").font(.largeTitle)
+                    Text("RepoVault").font(.headline)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(uiColor: .systemBackground))
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+            }
+        }
+        .alert(item: $browser.notice) { n in
+            Alert(title: Text(n.title), message: Text(n.message), dismissButton: .default(Text("好")))
+        }
+        .confirmationDialog("重新打开首页", isPresented: $reloadConfirmation, titleVisibility: .visible) {
+            Button("重新打开", role: .destructive) { browser.reloadHome() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("未保存的网页编辑可能丢失。仅重新打开本站首页，不自动重发任何写请求。")
+        }
+        .sheet(item: $browser.sharedFile, onDismiss: browser.finishSharing) { file in
+            FileShareView(url: file.url)
+        }
+        .sheet(isPresented: $about) {
+            NavigationStack {
+                List {
+                    Section("原生容器") {
+                        LabeledContent("App", value: "RepoVault")
+                        LabeledContent("版本", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.7.0")
+                        LabeledContent("接口协议", value: "r1 · 同源网页会话")
+                    }
+                    Section("安全与隐私") {
+                        Text("使用原站登录，不将访问密钥写入 App 配置、Keychain 或日志。WebKit 管理正常会话 Cookie。")
+                        Text("私人文件只在明确导出时暂存，分享后清理。后台服务器备份由现有服务运行。")
+                        Text("如 Access 登录提供方不支持内置 WebView，可用 Safari 正常访问。App 与 Safari 的 Cookie 不自动互通。")
+                    }
+                    Section("原站") {
+                        Button("在 Safari 打开原站") { browser.openInSafari() }
+                    }
+                }
+                .navigationTitle("关于 RepoVault")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { about = false } } }
+            }
+        }
+    }
+}
