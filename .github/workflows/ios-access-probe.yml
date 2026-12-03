@@ -28,7 +28,9 @@ jobs:
             if(req.isNavigationRequest()){
               report(req.url());
               const u=new URL(req.url());
-              if(![new URL(origin).hostname,team,'dash.cloudflare.com'].includes(u.hostname)){
+              let challengeFrame=false; try { challengeFrame=!!req.frame().parentFrame(); } catch {}
+              const challenge=challengeFrame&&u.hostname==='challenges.cloudflare.com'&&u.pathname.startsWith('/cdn-cgi/challenge-platform/');
+              if(![new URL(origin).hostname,team,'dash.cloudflare.com'].includes(u.hostname)&&!challenge){
                 await route.abort();return;
               }
             }
@@ -42,7 +44,7 @@ jobs:
             await page.waitForTimeout(5000);
             report(page.url());
             const current=new URL(page.url());
-            if(current.hostname!=='dash.cloudflare.com'||!['/login','/oauth2/auth'].includes(current.pathname)||!seen.has('dash.cloudflare.com oauth-entry')) throw Error('Expected Cloudflare credential screen not reached');
+            if(current.hostname!=='dash.cloudflare.com'||current.pathname!=='/login'||!seen.has('dash.cloudflare.com oauth-entry')) throw Error('Expected Cloudflare credential screen not reached');
             console.log('PASS: real anonymous Access OAuth credential screen reached; no credentials entered.');
           }catch{console.log('Probe failed before credentials; check host trace above.');process.exitCode=1;}
           finally { await browser.close(); }
