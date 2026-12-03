@@ -791,3 +791,15 @@ test("knowledge routes require authentication and reject cross-origin mutations"
  const good=await worker.fetch(new Request("https://example.test/api/knowledge",{headers:auth}),env);assert.equal(good.status,200);assert.deepEqual((await good.json()).items,[]);
  const ai=await worker.fetch(new Request("https://example.test/api/ai-assist",{headers:auth}),env);assert.equal(ai.status,200);assert.equal((await ai.json()).enabled,false);
 });
+
+
+test("AI JSON batch import preserves existing preview and all-or-nothing validation",async t=>{
+ const {db,raw}=fixture(t),{bulkRegister}=require(path.join(out,"management.js"));
+ const text=JSON.stringify([{url:"https://github.com/example/a",category:"开发",tags:["Swift","iOS"],mode:"收藏",notes:"用途"},{链接:"https://github.com/example/b",分类:"工具",标签:"CLI"}]);
+ const p=await bulkRegister(db,{text,mode:"star",preview:true});assert.equal(p.add,2);assert.equal(p.items[0].tags,"Swift, iOS");
+ assert.equal(raw.prepare("SELECT COUNT(*) n FROM resources").get().n,0);
+ const invalid=await bulkRegister(db,{text:JSON.stringify([{url:"https://github.com/example/c"},{url:"https://github.com/example/d",command:"execute"}]),mode:"star"});
+ assert.equal(invalid.accepted,false);assert.equal(invalid.invalid[0].index,2);
+ const saved=await bulkRegister(db,{text,mode:"star"});assert.equal(saved.inserted,2);
+ assert.equal((await bulkRegister(db,{text,mode:"star"})).inserted,0);
+});
