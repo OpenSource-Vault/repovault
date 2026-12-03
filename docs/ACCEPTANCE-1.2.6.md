@@ -16,3 +16,22 @@
 - [ ] 网站登录后打开 hongguo 详情，识别仓库类型、原始发行说明及下载地址，检查 Git/发行覆盖、手机端显示。
 - [ ] 在授权的已完成镜像项目上核验发行优先周期，单纯代码变化不触发镜像；不修改其他项目策略。
 - [ ] 精确提交的 CI、生产部署与真实验收通过后，正式发布 v1.2.6；不覆盖旧标签。之后启动 v1.3.0 搜索/筛选/收藏首批。
+
+
+## 2026-12-03 · 实际原名归档与独立恢复通过（SGT）
+
+- [PR #17](https://github.com/OpenSource-Vault/repovault/pull/17) 最终头 dfae33bafe7d2bfc39c67614e7c10e675233ac02：[130/130 回归](https://github.com/OpenSource-Vault/repovault/actions/runs/46641628973)、[Chromium/WebKit 六组检查](https://github.com/OpenSource-Vault/repovault/actions/runs/46641629089) 通过，含仓库类型点击和 Git 引用覆盖模拟。初次两个测试依赖问题已修正。非生产分支 Workers 预览因缺 previews 配置失败，不绑定生产库绕过。
+- 已合并 435df697b6e73467ad66ab8ed0a1aee6b2efaed3；生产 build 8c2205e8-ae49-485a-a508-03d6360bdb3b 成功，版本 057d0852-2e74-4b32-a255-b22fefb8e2d6 回读 100% 流量。
+- [真实原名归档工作流](https://github.com/OpenSource-Vault/vault-sync/actions/runs/46654465250) 成功：v1.3.38-72 的 Hongguo-1.3.38-72-unsigned.ipa，8,360,794 字节，SHA-256 95d6ebeeb0a3cbbccdf87290bd84ae0f1e93fa0f9566bf32a947a289a005bae9 与上游一致。新命名已实际写入，不仅是模拟。
+- [独立恢复验收](https://github.com/OpenSource-Vault/vault-sync/actions/runs/47039158337) 通过：42项 Python 测试；从私有目标下载清单和附件、验证远端身份、还原并重新校验全部实际字节，不联系上游。旧 .bin 快照 repovault-archive-46635209903-1-r463252131 恢复 8,421,856 字节；新原名 .ipa 快照 repovault-archive-46654465250-1-r462391526 恢复 8,360,794 字节；总计16,782,650 字节。两份清单摘要分别为 325bd251ea655507607e3d9eaf23a9d56e8683e5d6354d3cf2401b3790030f91、d0d5891ce4d3e8a4ce11332d927c03c8cd281ef72ab100083dc392da049054a4。一次性验收分支 acceptance/v1.2.6-hongguo-recovery，提交 ad170634a5e4fae5e4d8135add3adf2bc2eeb140；仅只读恢复，未合并其触发器到 main。
+- 当前上游已增长到34个发行版本、35个附件，3个元数据匹配，32个未找到当前匹配副本；不能把两个实际恢复样本当作全量备份。自动额度已恢复为0/10，hongguo 队列仍为暂停，后面 orange-cloud 待处理。所有现有周期/发行优先授权保持不变；没有额外提交上传任务、绕开队首或增加付费服务。
+- 实际设备 Safari/PWA 及已授权项目的发行优先真实定期周期仍未验收。发行优先的代码变化/发行变化测试已通过；不为测试擅自更改生产授权。可发行明确标记的源码候选 v1.2.6-rc.1，正式稳定版仍按既有门槛；v1.3.0 尚未开始。
+
+## 最新门槛（覆盖上面的历史清单）
+
+- [x] 130项回归、双浏览器与生产部署。
+- [x] 真实安全原名上传及上游摘要匹配。
+- [x] 旧 .bin / 新 .ipa 实际独立恢复。
+- [ ] 用户设备登录后核对仓库类型、发行说明、下载和覆盖页。
+- [ ] 已授权发行优先策略的实际定期检查；不自动转换用户策略。
+- [ ] 正式稳定版发行；v1.3.0 启动。

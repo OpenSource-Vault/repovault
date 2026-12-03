@@ -6,7 +6,7 @@
 
 **把分散的 GitHub 收藏整理成自己的长期资源库，把重要项目保存为可独立恢复的备份。**
 
-![Version](https://img.shields.io/badge/version-1.2.5-536f62?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.2.6--rc.1-536f62?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-F38020?style=flat-square)
 ![GitHub Actions](https://img.shields.io/badge/GitHub-Actions-24292f?style=flat-square)
@@ -16,9 +16,9 @@
 
 </div>
 
-> **v1.2.5 · 正式发行准备（Release 尚待实际发布）**
+> **v1.2.6-rc.1 · 发行仓库专项维护候选**
 >
-> 批量串行备份、队列排序与安全跳过、批次通知、月度 Markdown 索引及定期归档核验均已合并并通过对应阶段 CI。最终候选已通过124项回归测试及浏览器 CI 并合并；实际生产部署、真实多仓库后台、缺失补备、跨月更新、真机及正式发行仍待验收。详见 [综合验收](docs/ACCEPTANCE-1.2.5.md) · [实际操作验收指南](docs/SMOKE-TEST-1.2.5.md)。
+> 130项回归、42项执行器测试及双浏览器检查通过；实际原名 IPA 上传和新旧格式独立字节恢复通过。正式稳定源码版仍为 v1.2.5，真实设备和发行优先周期未验收。详见 [本版验收](docs/ACCEPTANCE-1.2.6.md)。
 
 ---
 
@@ -29,7 +29,7 @@
 | 管理端 · Workers + D1 | 执行端 · Git + Python + Actions | 档案端 · JSON + Node.js |
 | 收藏、搜索、任务与状态 | 镜像、发行归档与独立恢复 | 业务快照、比较与恢复 |
 
-[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.2.5.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/ACCEPTANCE-1.1.0.md)
+[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.2.6-rc.1.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/ACCEPTANCE-1.2.6.md)
 
 ## 目录
 
@@ -80,10 +80,10 @@ RepoVault 是 OpenSource-Vault 体系中的私有 Web 管理端，采用移动�
 | 保存方式 | 本地星标收藏、Fork 登记、独立 Git 镜像、历史快照计划 |
 | 镜像备份 | 克隆验证、私有目标准备、显式推送、实际执行步骤核对 |
 | 上游检查 | 分支与标签引用比较、手动同步、保留目标独有引用 |
-| 发行文件 | 全部 / 最新正式版 / 指定版本或附件、分批归档、SHA-256 清单 |
+| 发行文件 | 全部 / 最新正式版 / 指定版本或附件、原名兼容、原始发行说明、分批归档与 SHA-256 清单 |
 | 任务管理 | 工作流提交、运行对账、失败与部分成功提示、归档索引 |
 | 数据安全 | JSON 业务备份、校验与非覆盖式恢复、操作日志 |
-| 个性化 | 多主题、自定义配色、可选登录期限、PWA、39 项帮助问答 |
+| 个性化 | 多主题、自定义配色、可选登录期限、PWA、43 项帮助问答 |
 
 ### 四种保存方式
 
