@@ -5,6 +5,7 @@ import {chromium,webkit} from "playwright";
 const {HTML,JS,CSS}=ui;
 const row={id:1,upstream_url:"https://github.com/example/project",mode:"star",category:"开发 / iOS",tags:"Swift, AI",notes:"测试备注",status:"registered",created_at:"2026-11-30 00:00:00",language:"Swift",stars:5,checked_at:"2026-11-30",description:"Example project",license:"MIT",topics:"ios",suggested_category:"iOS",pinned:0,backed_up:0};
 const state={total:1,categories:[{name:"开发 / iOS",count:1,icon:"📱"}],tags:[{name:"Swift",count:1,color:"blue"},{name:"AI",count:1,color:"teal"}],icons:["📁","📱","🛠️"],colors:["gray","teal","blue"]};
+const note={id:"12345678-1234-4123-8123-123456789abc",revision:2,title:"测试知识笔记",body:"Markdown 原文",resource_url:row.upstream_url,kind:"guide",state:"reading",favorite:1,related:[],updated_at:"2026-12-03T00:00:00.000Z"};
 let writes=0,redirectSession=false,redirectFollowed=0;
 const server=createServer((req,res)=>{
  const url=new URL(req.url,"http://localhost");
@@ -16,7 +17,9 @@ const server=createServer((req,res)=>{
  if(url.pathname==="/api/session"&&redirectSession){res.writeHead(302,{location:"/access-login"});res.end();return;}
  if(url.pathname==="/access-login"){redirectFollowed++;return response("Access login","text/html");}
  if(url.pathname==="/api/session")return response({duration_days:7,expires_at:1900000000});
- if(url.pathname==="/app-info")return response({service:"repovault",version:"1.3.2-rc.1",apiRevision:1,minimumClientApiRevision:1,authentication:"same-origin-session",privateOfflineCache:false});
+ if(url.pathname==="/app-info")return response({service:"repovault",version:"1.5.0-rc.1",apiRevision:1,minimumClientApiRevision:1,authentication:"same-origin-session",privateOfflineCache:false});
+ if(url.pathname==="/api/knowledge")return response({items:[note],nextOffset:null,limits:{notes:100,revisions:30}});
+ if(url.pathname==="/api/knowledge/detail")return response({note,history:[note,{...note,revision:1,body:"历史内容"}]});
  if(url.pathname==="/api/repositories")return response({repositories:[]});
  if(url.pathname==="/api/resources")return response({resources:[row],nextOffset:null});
  if(url.pathname==="/api/automation")return response({items:[{id:"q1",source:"example/paused",target:"mirror-example-paused",state:"paused",phase:"validate",strategy:"latest",detail:"测试暂停",next_at:0},{id:"q2",source:"example/done",target:"mirror-example-done",state:"completed",phase:"done",strategy:"code",detail:"测试完成",next_at:0}],serialHead:"q1",dispatches:0,limit:10,configured:true,scheduled:false,policies:[{queue_id:"q1",background:1,interval_sec:0}],events:[],indexConfigured:false,barkConfigured:false});
@@ -50,6 +53,15 @@ try{
   await page.locator("#home-discovery").click();await page.getByRole("heading",{name:"项目发现",exact:true}).waitFor();await page.getByRole("button",{name:"近期活跃热门",exact:true}).click();await page.getByText("近期活跃热门 · 按累计星标排序",{exact:true}).waitFor();await page.getByText("项目预览",{exact:true}).click();await page.getByRole("button",{name:"查找相似项目",exact:true}).click();await page.getByText("共同主题 ios",{exact:true}).waitFor();await page.getByRole("searchbox",{name:"GitHub 项目关键词"}).fill("swift");await page.getByRole("button",{name:"搜索 GitHub",exact:true}).click();await page.getByText("example/discovery",{exact:true}).waitFor();await page.locator("#registry-refresh").click();await page.getByText("example/discovery",{exact:true}).waitFor();assert.equal(await page.getByRole("searchbox",{name:"GitHub 项目关键词"}).inputValue(),"swift");await page.getByRole("searchbox",{name:"GitHub 项目关键词"}).fill("failure");await page.getByRole("button",{name:"搜索 GitHub",exact:true}).click();await page.getByText("模拟搜索不可用",{exact:true}).waitFor();assert.equal(await page.getByRole("button",{name:"收藏当前搜索",exact:true}).isVisible(),false);await page.getByRole("button",{name:"重试搜索",exact:true}).click();await page.getByText("模拟搜索不可用",{exact:true}).waitFor();await page.getByRole("searchbox",{name:"GitHub 项目关键词"}).fill("swift");await page.getByRole("button",{name:"搜索 GitHub",exact:true}).click();await page.getByText("example/discovery",{exact:true}).waitFor();await page.getByRole("checkbox",{name:"选择 example/discovery"}).check();await page.getByText("已选择 1 个项目（最多100个，可跨页）").waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.getByRole("button",{name:"关注",exact:true}).click();await page.getByRole("heading",{name:"我的关注",exact:true}).waitFor();await page.getByRole("button",{name:"记录",exact:true}).click();await page.getByRole("heading",{name:"收藏的搜索",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回上一页",exact:true}).click();await page.locator("#page-home").waitFor();await page.locator('button[data-page="resources"]').click();await page.locator(".library-item").waitFor();assert.equal(await page.locator("#page-resources").getByRole("button",{name:"项目发现",exact:true}).count(),0);assert.equal(await page.getByRole("button",{name:"更多",exact:true}).count(),0);await page.getByRole("searchbox",{name:"搜索资源"}).fill("example");await page.getByRole("button",{name:"搜索",exact:true}).click();await page.locator(".library-item").waitFor();await page.getByRole("button",{name:"＋ 添加",exact:true}).click();await page.getByRole("heading",{name:"添加资源",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回上一页",exact:true}).click();await page.locator(".library-item").waitFor();assert.equal(await page.getByRole("searchbox",{name:"搜索资源"}).inputValue(),"example");await page.locator("#registry-refresh").click();await page.locator(".library-item").waitFor();assert.equal(await page.getByRole("searchbox",{name:"搜索资源"}).inputValue(),"example");await page.getByText("分类与标签",{exact:true}).click();
   assert.equal(await page.locator(".category-tile").count(),1);
   assert.equal(await page.locator(".library-subpage").isVisible(),false);
+  await page.getByRole("button",{name:"个人知识库 / AI 助手",exact:true}).click();await page.getByRole("heading",{name:"个人知识库",exact:true}).waitFor();
+  await page.getByText("测试知识笔记",{exact:true}).waitFor();await page.getByRole("button",{name:"打开笔记",exact:true}).click();await page.getByText("Markdown 原文",{exact:true}).waitFor();
+  await page.getByText("版本历史 · 2 个版本",{exact:true}).click();await page.getByText(/v1 · 2026/).click();await page.getByText("历史内容",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"编辑笔记",exact:true}).click();await page.getByLabel("Markdown 内容",{exact:true}).fill("未保存");
+  await page.getByRole("button",{name:"‹ 返回知识库",exact:true}).click();await page.getByRole("heading",{name:"放弃修改",exact:true}).waitFor();await page.locator("#action-ok").click();
+  await page.getByRole("button",{name:"AI 资料整理",exact:true}).click();await page.getByLabel("公开 GitHub 仓库",{exact:true}).waitFor();assert.equal(await page.getByRole("button",{name:"在线 AI 生成（需已启用）",exact:true}).isEnabled(),false);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"knowledge mobile layout overflow");
+  await page.getByRole("button",{name:"‹ 返回资源库",exact:true}).click();await page.locator(".library-item").waitFor();
+
   await page.getByRole("button",{name:"项目索引",exact:true}).click();
   await page.getByRole("heading",{name:"项目分类与镜像索引",exact:true}).waitFor();
   await page.getByText("Catalog sample",{exact:true}).waitFor();
@@ -90,7 +102,7 @@ try{
   assert.equal(await page.locator("#app-install").isVisible(),false);
   await page.locator("#settings-back").click();await page.locator("#related-open").click();
   await page.locator("#app-version-check").click();
-  await page.getByText("服务器 1.3.2-rc.1 · API r1 · 与当前网页一致",{exact:true}).waitFor();
+  await page.getByText("服务器 1.5.0-rc.1 · API r1 · 与当前网页一致",{exact:true}).waitFor();
   redirectSession=true;
   await page.evaluate(()=>window.dispatchEvent(new Event("online")));
   await page.getByText("访问验证未完成。请通过原网站登录，未自动重发任何请求。",{exact:true}).waitFor();
