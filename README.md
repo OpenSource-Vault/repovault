@@ -469,3 +469,7 @@ v1.4/1.5 联合候选已合并、完成0017迁移、生产部署及发行；149�
 ## v1.7.0 · iPhone / iPad 原生容器候选
 
 v1.6.0-rc.1 已发行、151 项源码与六组双浏览器验收、生产构建及部署核对完成。原生容器位于 `ios/`，SwiftUI + WKWebView 复用现有生产业务，iOS/iPadOS 16+；明确站点/Access 域、外链系统浏览器、WebKit 会话、返回/原生菜单、临时私人文件与分享、后台隐私遮罩。独立 Swift 安全策略测试与 Xcode simulator/device 编译、未签名 IPA 和 SHA-256 工作流。App 发行标签独立，不改后端版本、Access、DB、任务或权限。真实登录、真机签名/安装、文件分享、物理设备验收待验证；不创建开发者证书、订阅或上架。详见 [iOS 工程](ios/README.md) 与 [验收](docs/ACCEPTANCE-1.7.0.md)。
+
+### iOS 发行与验收
+
+[RC2 IPA（未签名）](https://github.com/OpenSource-Vault/repovault/releases/tag/v1.7.0-ios-rc.2) 已正式发行，RC3 增加离线提示、隐私诊断及导出回调隔离。后端仍独立部署；真实账号/MFA、真机导出与会话恢复尚待验证。请以 [iOS 说明](ios/README.md) 和 [验收记录](docs/ACCEPTANCE-1.7.0.md) 为准，不将预发行误认为稳定版。

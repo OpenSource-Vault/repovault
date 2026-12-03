@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import WebKit
+import Network
 
 // NavigationPolicy is shared with the standalone Swift test package.
 struct ExportedFile: Identifiable {
@@ -22,6 +23,12 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     @Published var sharedFile: ExportedFile?
     @Published var onAccessPage = false
     @Published var downloadBusy = false
+    @Published var offline = false
+    @Published private(set) var diagnostics: [String] = []
+    private let networkMonitor = NWPathMonitor()
+    private let networkQueue = DispatchQueue(label: "RepoVault.network")
+    private var expectedExportURL: URL?
+    private var started = false
     private var authActive = false
     private var downloadGeneration = 0
     private var observations: [NSKeyValueObservation] = []
@@ -37,7 +44,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         configuration.websiteDataStore = .default()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        configuration.applicationNameForUserAgent = "RepoVaultIOS/1.7.0-rc.2"
+        configuration.applicationNameForUserAgent = "RepoVaultIOS/1.7.0-rc.3"
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
         try? FileManager.default.removeItem(at: exportRoot)
@@ -49,6 +56,15 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         webView.scrollView.backgroundColor = .systemBackground
         // The native safe area is respected by the wrapper; the web app manages its own tabs.
         webView.scrollView.contentInsetAdjustmentBehavior = .never
+        networkMonitor.pathUpdateHandler = { [weak self] path in
+            let isOffline = path.status != .satisfied
+            Task { @MainActor in
+                guard let self, self.offline != isOffline else { return }
+                self.offline = isOffline
+                self.record(isOffline ? "网络离线" : "网络恢复")
+            }
+        }
+        networkMonitor.start(queue: networkQueue)
         observations = [
             webView.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
                 let value = view.estimatedProgress
@@ -60,14 +76,33 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         ]
     }
 
+    deinit { networkMonitor.cancel() }
+
+    private func record(_ event: String, url: URL? = nil) {
+        let entry = NavigationPolicy.diagnosticLine(event: event, url: url)
+        if diagnostics.last != entry { diagnostics.append(entry) }
+        if diagnostics.count > 30 { diagnostics.removeFirst(diagnostics.count - 30) }
+    }
+
+    func copyDiagnostics() {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "3"
+        let report = (["RepoVault 1.7.0 (build " + version + ")", offline ? "网络：离线" : "网络：可用（不保证服务可达）"] + diagnostics).joined(separator: "\n")
+        UIPasteboard.general.setItems([["public.utf8-plain-text": report]],
+                                    options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+    }
+
     func start() {
-        guard webView.url == nil else { return }
+        guard !started else { return }
+        started = true
+        record("启动")
         openHome()
     }
     func openHome() {
+        guard !offline else { warn("网络已断开", "请联网后手动重新打开首页。不会自动提交请求。"); return }
         authActive = false
         onAccessPage = false
         canGoBack = false
+        progress = 0
         loading = true
         webView.load(URLRequest(url: NavigationPolicy.site, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
     }
@@ -86,6 +121,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         notice = BrowserNotice(title: title, message: message)
     }
     private func navigationProblem(_ url: URL?) {
+        record("跳转拦截", url: url)
         let host = NavigationPolicy.diagnosticHost(url)
         warn("已阻止不受信任的跳转", "目标域名：\(host)。若选择的登录提供方不支持 App 内登录，可在 Safari 访问原站；Safari 不会自动共享会话。请将域名反馈给开发者，不要提供账号、密码或完整登录链接。")
     }
@@ -99,7 +135,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         let userLink = action.navigationType == .linkActivated
         let policy = NavigationPolicy.decide(url: url, source: source, userLink: userLink,
                                              mainFrame: main, downloadRequested: action.shouldPerformDownload,
-                                             authActive: authActive, sourceMainFrame: action.sourceFrame.isMainFrame)
+                                             authActive: authActive, sourceMainFrame: action.sourceFrame.isMainFrame, method: action.request.httpMethod ?? "GET")
         switch policy {
         case .inside:
             if main && NavigationPolicy.isAccess(url) {
@@ -124,6 +160,8 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
                 decisionHandler(.cancel)
                 warn("导出正在处理", "请先完成或取消当前文件分享。")
             } else {
+                expectedExportURL = url
+                record("导出开始")
                 downloadBusy = true
                 loading = false
                 downloadGeneration += 1
@@ -134,6 +172,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
                     guard let self, self.downloadGeneration == generation,
                           self.downloadBusy, self.pendingDownload == nil else { return }
                     self.clearDownload()
+                    self.record("导出失败")
                     self.warn("导出未启动", "请手动重试导出。没有自动重新请求。")
                 }
             }
@@ -154,14 +193,15 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         if response.isForMainFrame {
             if NavigationPolicy.isAccess(url) { authActive = true }
             onAccessPage = NavigationPolicy.isAuthPage(url)
+            if onAccessPage { record("访问验证", url: url) }
         }
         decisionHandler(.allow)
     }
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { loading = true }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { loading = true; progress = 0; canGoBack = false }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loading = false
         onAccessPage = webView.url.map(NavigationPolicy.isAuthPage) ?? false
-        if webView.url.map(NavigationPolicy.isBusinessPage) == true { authActive = false }
+        if webView.url.map(NavigationPolicy.isBusinessPage) == true { authActive = false; record("原站页面", url: webView.url) }
         refreshBack()
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -172,16 +212,22 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         loading = false
         let e = error as NSError
         if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
+        record("连接失败")
         // Do not show raw request URLs or error bodies; they may contain session parameters.
         warn("连接未完成", "请检查网络或访问验证。不会自动重复任何写操作。可返回当前网页或手动重新打开首页。")
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         loading = false
+        authActive = false
+        canGoBack = false
+        cancelDownload()
+        record("网页进程停止")
         warn("网页进程已停止", "请手动重新打开首页并核对任务状态。不会自动重新提交。")
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        guard downloadBusy, pendingDownload == nil else { download.cancel { _ in }; return }
+        guard downloadBusy, pendingDownload == nil,
+              NavigationPolicy.matchesPendingExport(expected: expectedExportURL, actual: navigationAction.request.url) else { download.cancel { _ in }; return }
         pendingDownload = download
         download.delegate = self
     }
@@ -189,6 +235,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
         guard pendingDownload === download else { completionHandler(nil); return }
         guard let url = response.url,
+              NavigationPolicy.matchesPendingExport(expected: expectedExportURL, actual: url),
               NavigationPolicy.canExport(url: url, filename: suggestedFilename,
                                          size: response.expectedContentLength, mime: response.mimeType) else {
             completionHandler(nil)
@@ -230,8 +277,10 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: file.path)
             sharedDirectory = file.deletingLastPathComponent()
             destination = nil
+            expectedExportURL = nil
             pendingDownload = nil
             downloadBusy = false
+            record("导出完成")
             sharedFile = ExportedFile(url: file)
         } catch {
             clearDownload()
@@ -241,17 +290,23 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         if pendingDownload === download {
             clearDownload()
+            record("导出失败")
             warn("导出未完成", "未保存文件。请手动重试，不会自动续传。")
         }
     }
     func cancelDownload() {
         guard downloadBusy else { return }
         let old = pendingDownload
+        let folder = destination?.deletingLastPathComponent()
         clearDownload()
-        old?.cancel { _ in }
+        old?.cancel { _ in
+            if let folder { try? FileManager.default.removeItem(at: folder) }
+        }
+        record("导出取消")
     }
     private func clearDownload() {
         downloadGeneration += 1
+        expectedExportURL = nil
         if let destination { try? FileManager.default.removeItem(at: destination.deletingLastPathComponent()) }
         destination = nil
         pendingDownload = nil

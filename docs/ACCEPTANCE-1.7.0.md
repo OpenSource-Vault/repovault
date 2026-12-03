@@ -16,3 +16,19 @@ PR #29 精确头 315e421a0c453154257123dfa1786698ebdc1d14：151/151 回归、Chr
 ## RC2 · 实机反馈及修复（2026-12-03）
 
 用户已签名安装 RC1，但 Cloudflare 登录被原生白名单阻断。只读核对现有 IdP 为 Cloudflare 且 restrict_to_account_members=true；实际匿名探测 [47067741195](https://github.com/OpenSource-Vault/repovault/actions/runs/47067741195) 确认站点 → Access 登录 → dash.cloudflare.com/oauth2/auth → /login → challenges.cloudflare.com Turnstile iframe。没有输入凭据、修改 Access policy、关闭 HTTPS 或改变后端。RC2 仅认证阶段允许官方登录路径与验证码子框架，业务页面不继承认证白名单，不允许外部 IdP/任意 dashboard 页面。错误仅提示域名；增加身份链路及导出 MIME 回归、取消导出与超时、回退不进入登录历史。新 build 2、新 RC2 标签及 SHA256。匿名测试到凭据页面不代表完成真实登录；实际账号/MFA、退出及文件分享须真机验证。
+
+## RC2 发行确认及 RC3 收尾
+
+RC2 [正式发行](https://github.com/OpenSource-Vault/repovault/releases/tag/v1.7.0-ios-rc.2) 已完成。PR #31 最终头 04f54b06ac151fb2a943d690f8dc0da19e7b4822 四组 CI 成功，Swift 6/6；合并 cf7937b0edfb36f9704bf2f8f4e2349d7499265f，[main 发行](https://github.com/OpenSource-Vault/repovault/actions/runs/47068905885) 编译、校验、发布成功。
+
+RC3 增加本机诊断（仅内存、最多30条固定事件及域名、主动复制、5分钟有效）、原生离线提示、精确绑定 Blob 下载及隔离旧回调、仅正常业务页面用户主动 GET 外链，业务页面标签不冒充已登录。保留原站会话验证，不修改 Access 配置、不增加凭据存储或自动重新提交。RC3 的实际 CI 和发行以 Actions 为准。
+
+### 真实设备验收（RC2/RC3 待用户确认）
+
+- [ ] 用原签名方式覆盖安装，确认构建编号；保留本地会话，切勿先清空应用。
+- [ ] Cloudflare 账号登录、Turnstile、需要时 MFA、Access 回调、原站管理密钥登录、会话过期与退出。
+- [ ] 前后台和断网恢复；不自动重放写操作；关于页诊断不含完整 URL/凭据。
+- [ ] iPhone/iPad 浅深色、旋转及键盘、四导航入口、外链、返回；JSON/CSV/Markdown 导出与分享、取消后重新导出。
+- [ ] 真实服务器备份与独立恢复必须使用明确授权的项目；首次月度目录刷新需到实际月份验证。
+
+未通过的物理测试不得标作成功。正式稳定源码仍保留 v1.2.5，iOS RC2/RC3 为预发行；不凭自动化测试宣布 v2.0.0 稳定版。

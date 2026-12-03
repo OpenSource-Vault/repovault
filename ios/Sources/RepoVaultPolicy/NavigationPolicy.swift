@@ -53,7 +53,28 @@ public enum NavigationPolicy {
     }
 
     public static func isBusinessPage(_ url: URL) -> Bool {
-        isSite(url) && !url.path.hasPrefix("/cdn-cgi/access/")
+        guard isSite(url), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        return !parts.path.hasPrefix("/cdn-cgi/") && !parts.path.hasPrefix("/api/") &&
+            parts.path != "/app-info" && parts.path != "/health"
+    }
+
+    public static func mayOpenExternal(_ url: URL, source: URL?, method: String, userLink: Bool, authActive: Bool) -> Bool {
+        userLink && !authActive && method.uppercased() == "GET" &&
+            source.map(isBusinessPage) == true && isHTTPS(url) &&
+            !isAccess(url) && url.host?.lowercased() != identityHost &&
+            url.host?.lowercased() != challengeHost
+    }
+
+    // WKDownload callbacks can arrive after the user cancelled or a start timed out.
+    public static func matchesPendingExport(expected: URL?, actual: URL?) -> Bool {
+        guard let expected, let actual else { return false }
+        return isSiteBlob(expected) && isSiteBlob(actual) && expected == actual
+    }
+
+    public static func diagnosticLine(event: String, url: URL? = nil) -> String {
+        let allowed = ["启动", "网络离线", "网络恢复", "访问验证", "原站页面", "连接失败", "跳转拦截", "导出开始", "导出完成", "导出取消", "导出失败", "网页进程停止"]
+        let safe = allowed.contains(event) ? event : "状态变更"
+        return url == nil ? safe : safe + " · " + diagnosticHost(url)
     }
 
     // Only a short origin hostname is suitable for a user-facing diagnostic.
@@ -74,9 +95,9 @@ public enum NavigationPolicy {
     }
 
     public static func decide(url: URL, source: URL?, userLink: Bool, mainFrame: Bool,
-                              downloadRequested: Bool, authActive: Bool = false, sourceMainFrame: Bool = true) -> Decision {
+                              downloadRequested: Bool, authActive: Bool = false, sourceMainFrame: Bool = true, method: String = "GET") -> Decision {
         if downloadRequested {
-            return mainFrame && sourceMainFrame && source.map(isSite) == true && isSiteBlob(url) ? .download : .reject
+            return mainFrame && sourceMainFrame && !authActive && source.map(isBusinessPage) == true && isSiteBlob(url) && method.uppercased() == "GET" ? .download : .reject
         }
         if !mainFrame {
             // WebKit may create an empty frame before loading Turnstile.
@@ -87,7 +108,7 @@ public enum NavigationPolicy {
         if isIdentity(url) && authActive && source.map({ isTrustedPage($0) || isIdentity($0) }) == true {
             return .inside
         }
-        if userLink && source.map(isSite) == true && isHTTPS(url) && !authActive {
+        if mayOpenExternal(url, source: source, method: method, userLink: userLink, authActive: authActive) {
             return .external
         }
         return .reject
