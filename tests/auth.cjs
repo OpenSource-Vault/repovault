@@ -5,7 +5,7 @@ const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const {execFileSync}=require("node:child_process");
 const out=fs.mkdtempSync(path.join(os.tmpdir(),"repovault-auth-"));
 execFileSync(process.execPath,[require.resolve("typescript/bin/tsc"),"--project","tsconfig.json","--noEmit","false","--module","commonjs","--moduleResolution","node","--outDir",out],{cwd:path.resolve(__dirname,"..")});
-const {createSession,readSession,authorized,revokeSession,sameOrigin}=require(path.join(out,"auth.js"));
+const {createSession,readSession,authorized,revokeSession,sameOrigin,matchesKey,configuredKey}=require(path.join(out,"auth.js"));
 const worker=require(path.join(out,"index.js")).default;
 process.on("exit",()=>fs.rmSync(out,{recursive:true,force:true}));
 const secret="example-only-very-long-secret-1234567890";
@@ -56,4 +56,31 @@ test("cookie mutations and login reject missing or foreign Origin",async t=>{
  const mutate=await worker.fetch(new Request(url+"/api/resources",{method:"POST",headers:{Cookie:cookie,"Content-Type":"application/json"},body:"{}"}),env);assert.equal(mutate.status,403);
  const logout=await worker.fetch(new Request(url+"/api/session",{method:"DELETE",headers:{Cookie:cookie,Origin:url}}),env);assert.equal(logout.status,200);assert.match(logout.headers.get("Set-Cookie"),/Max-Age=0/);
  const invalid=await worker.fetch(new Request(url+"/api/configuration",{headers:{Cookie:cookie}}),env);assert.equal(invalid.status,401);
+});
+
+test("access key boundaries and bearer limit agree",async()=>{
+ assert.equal(configuredKey("a".repeat(31)),false);assert.equal(configuredKey("a".repeat(32)),true);
+ const max="a".repeat(1017);
+ assert.equal(configuredKey(max),true);assert.equal(await matchesKey(max,max),true);
+ assert.equal(await authorized(req("",{Authorization:"Bearer "+max}),max),true);
+ assert.equal(configuredKey("a".repeat(1018)),false);assert.equal(await matchesKey(max+"b",max+"b"),false);
+});
+test("all-session revocation requires same-origin current session, exact confirmation and current key",async t=>{
+ const {db,raw}=fixture(t),env={DB:db,REPOVAULT_ACCESS_KEY:secret},endpoint=url+"/api/session/revoke-all";
+ const a=await createSession(req(),db,secret,{key:secret,days:7}),b=await createSession(req(),db,secret,{key:secret,days:30});
+ const cookie=a.cookie.split(";")[0],other=b.cookie.split(";")[0];
+ const post=(headers,body)=>worker.fetch(new Request(endpoint,{method:"POST",headers:{"Content-Type":"application/json",Origin:url,...headers},body:JSON.stringify(body)}),env);
+ const body={key:secret,confirm:"revoke-all-sessions"};
+ assert.equal((await post({Authorization:"Bearer "+secret},body)).status,401);
+ assert.equal((await post({Cookie:cookie,Origin:"https://evil.example"},body)).status,403);
+ assert.equal((await post({Cookie:cookie},{...body,key:"wrong"})).status,401);
+ assert.equal((await post({Cookie:cookie},{...body,confirm:"no"})).status,400);
+ assert.equal(raw.prepare("SELECT COUNT(*) n FROM login_sessions").get().n,2);
+ const res=await post({Cookie:cookie},body);assert.equal(res.status,200);
+ assert.match(res.headers.get("Set-Cookie"),/Max-Age=0/);assert.equal(res.headers.get("cache-control"),"no-store");
+ assert.equal((await res.json()).revoked,true);
+ assert.equal(await authorized(req(cookie),secret,db),false);
+ assert.equal(await authorized(req(other),secret,db),false);
+ assert.equal(raw.prepare("SELECT COUNT(*) n FROM login_sessions").get().n,0);
+ assert.equal(await authorized(req("",{Authorization:"Bearer "+secret}),secret,db),true);
 });
