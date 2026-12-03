@@ -20,7 +20,8 @@ jobs:
           const page=await browser.newPage({userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1'});
           const origin='https://repovault.abyssinian-pulsar.workers.dev/';
           const team='rapid-rain-15a9.cloudflareaccess.com';
-          const report=(raw)=>{try{const u=new URL(raw);if(u.protocol==='https:') console.log('navigation host:',u.hostname,'path:',u.pathname.replace(/[0-9a-f]{20,}/gi,'[redacted]').slice(0,180));}catch{}};
+          const seen=new Set();
+          const report=(raw)=>{try{const u=new URL(raw);if(u.protocol==='https:'){const kind=u.pathname==='/oauth2/auth'?'oauth-entry':u.pathname==='/login'?'credential-page':u.pathname.startsWith('/cdn-cgi/access/login')?'access-login':u.pathname.startsWith('/cdn-cgi/challenge-platform/')?'challenge':'other';seen.add(u.hostname+' '+kind);console.log('navigation host:',u.hostname,'kind:',kind);}}catch{}};
           // Only record origins/paths; no query strings, cookies, credentials or bodies.
           await page.context().route('**/*',async route=>{
             const req=route.request();
@@ -40,7 +41,9 @@ jobs:
             await button.first().click({timeout:15000});
             await page.waitForTimeout(5000);
             report(page.url());
-            console.log('At Cloudflare credential screen:',new URL(page.url()).hostname==='dash.cloudflare.com');
-          }catch(e){console.log('Probe stopped before credentials; check host trace above.');}
-          await browser.close();
+            const current=new URL(page.url());
+            if(current.hostname!=='dash.cloudflare.com'||!['/login','/oauth2/auth'].includes(current.pathname)||!seen.has('dash.cloudflare.com oauth-entry')) throw Error('Expected Cloudflare credential screen not reached');
+            console.log('PASS: real anonymous Access OAuth credential screen reached; no credentials entered.');
+          }catch{console.log('Probe failed before credentials; check host trace above.');process.exitCode=1;}
+          finally { await browser.close(); }
           JS
