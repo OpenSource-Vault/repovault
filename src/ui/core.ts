@@ -323,6 +323,7 @@ function showPage(page,options={}){
   if(!pages.includes(page))return;
   if(globalSearchOpen)closeGlobalSearch(false);
   if(page!=="resources"){clearIndexPreview();if(currentPage==="resources"){libraryEpoch++;onlineDiscoveryEpoch++;automationEpoch++;libraryRefresh=null;onlineDiscoveryRefresh=null;automationRefresh=null;automationBack=null;for(const id of ["library-panel","online-discovery-panel","automation-panel"])$(id).replaceChildren();resourceView="menu";}}
+  if(currentPage==="settings"&&page!=="settings"){$("revoke-key").value="";$("revoke-notice").textContent="";$("session-security").open=false;clearMaintenance();}
   currentPage=page;
   for(const name of pages)$("page-"+name).hidden=name!==page;
   syncMainNav();
