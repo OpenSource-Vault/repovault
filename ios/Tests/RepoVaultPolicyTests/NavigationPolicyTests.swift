@@ -73,4 +73,32 @@ final class NavigationPolicyTests: XCTestCase {
         XCTAssertFalse(NavigationPolicy.canExport(url: blob, filename: "repovault-note-123.md", size: 128, mime: "text/html; charset=utf-8"))
         XCTAssertEqual(NavigationPolicy.decide(url: blob, source: site, userLink: true, mainFrame: true, downloadRequested: true, sourceMainFrame: false), .reject)
     }
+
+    func testExternalOnlyExplicitBusinessGET() {
+        let external = url("https://github.com/owner/project")
+        let auth = url("https://dash.cloudflare.com/login")
+        XCTAssertEqual(NavigationPolicy.decide(url: external, source: site, userLink: true, mainFrame: true, downloadRequested: false, method: "POST"), .reject)
+        XCTAssertEqual(NavigationPolicy.decide(url: external, source: url(site.absoluteString+"api/session"), userLink: true, mainFrame: true, downloadRequested: false), .reject)
+        XCTAssertEqual(NavigationPolicy.decide(url: auth, source: site, userLink: true, mainFrame: true, downloadRequested: false), .reject)
+        XCTAssertFalse(NavigationPolicy.isBusinessPage(url(site.absoluteString+"cdn-cgi/access/callback")))
+        XCTAssertFalse(NavigationPolicy.isBusinessPage(url(site.absoluteString+"app-info")))
+    }
+    func testLateExportCallbackAndAuthenticationIsolation() {
+        let first = url("blob:"+site.absoluteString+"first")
+        let second = url("blob:"+site.absoluteString+"second")
+        XCTAssertTrue(NavigationPolicy.matchesPendingExport(expected: first, actual: first))
+        XCTAssertFalse(NavigationPolicy.matchesPendingExport(expected: second, actual: first))
+        XCTAssertFalse(NavigationPolicy.matchesPendingExport(expected: nil, actual: first))
+        XCTAssertFalse(NavigationPolicy.matchesPendingExport(expected: site, actual: site))
+        XCTAssertEqual(NavigationPolicy.decide(url: first, source: site, userLink: false, mainFrame: true, downloadRequested: true, authActive: true), .reject)
+    }
+    func testDiagnosticDoesNotDiscloseSensitiveURLParts() {
+        let sensitive = url("https://user:pass@dash.cloudflare.com/login/private?token=secret#cookie")
+        let line = NavigationPolicy.diagnosticLine(event: "跳转拦截", url: sensitive)
+        XCTAssertEqual(line, "跳转拦截 · dash.cloudflare.com")
+        for value in ["user","pass","private","token","secret","cookie"] {
+            XCTAssertFalse(line.contains(value))
+        }
+        XCTAssertEqual(NavigationPolicy.diagnosticLine(event: "secret input"), "状态变更")
+    }
 }
