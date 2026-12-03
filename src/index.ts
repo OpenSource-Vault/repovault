@@ -5,7 +5,7 @@ import {automationList,automationAction,scheduledAutomation} from "./automation"
 import {libraryState,libraryMutation,searchLibrary} from "./library";
 import { syncStatus, checkSync, trackedSync, releaseWatchProjects, checkRelease, acknowledgeRelease } from "./sync-status";
 import { inventoryPage, inventoryProjects, referenceCoverage } from "./inventory";
-import { indexConnection, indexHistory, indexDetail, indexCompare, indexRestore, saveInventory, monthlyCatalog } from "./index-sync";
+import { indexConnection, indexHistory, indexDetail, indexCompare, indexRestore, saveInventory, monthlyCatalog, catalogPreview, catalogDownload, catalogHistory, catalogApply } from "./index-sync";
 import { exportBackup, indexSnapshot, previewRestore, restoreBackup, auditEvent, auditRoute, listAudit } from "./backup";
 import { listOrganizationRepositories, GitHubReadError } from "./github";
 import { bulkRegister, cachedMetadata, fetchMetadata, searchResources, operationStatus, operate } from "./management";
@@ -92,6 +92,19 @@ const worker = {
         if(path==="/api/inventory")return json(await inventoryPage(env,Number(q.get("id")),Number(q.get("page")||1),q.get("presentation")==="1"));
         return json(await saveInventory(env,await readInput(request,4096)));
       }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"备份清单核验失败，不能认定文件缺失"},502);}
+    }
+    if(["/api/catalog","/api/catalog/export","/api/catalog/history","/api/catalog/refresh"].includes(path)){
+      const write=path==="/api/catalog/refresh";
+      if(request.method!==(write?"POST":"GET"))return json({error:"Method not allowed"},405);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
+      if(!env.DB)return json({error:"Database not configured"},503);
+      const q=new URL(request.url).searchParams;
+      try{
+        if(path==="/api/catalog")return json(await catalogPreview(env));
+        if(path==="/api/catalog/export")return json(await catalogDownload(env,q));
+        if(path==="/api/catalog/history")return json(await catalogHistory(env,Number(q.get("page")||1)));
+        return json(await catalogApply(env,await readInput(request,4096)));
+      }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"目录请求未确认，请核对连接和历史后重试"},502);}
     }
     if(["/api/index-history","/api/index-detail","/api/index-compare","/api/index-restore"].includes(path)){
       const write=path==="/api/index-restore";
