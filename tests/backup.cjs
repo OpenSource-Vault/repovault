@@ -544,3 +544,27 @@ test("read-only reference coverage compares branches and tags without counting a
  const r=await referenceCoverage(env,1);assert.equal(r.state,"different");assert.deepEqual(r.branches,{total:2,matched:1,missing:1,changed:0,preserved:0});assert.deepEqual(r.tags,{total:1,matched:0,missing:0,changed:1,preserved:1});
  fail=true;assert.equal((await referenceCoverage(env,1)).state,"unknown");
 });
+
+test("public discovery validates structured queries and rejects qualifier injection",()=>{
+ const {discoveryQuery}=require(path.join(out,"discovery.js"));
+ const p=discoveryQuery(new URLSearchParams({q:"epub reader",language:"Swift",topic:"ios",stars:"10",since:"2026-11-01",sort:"updated",page:"2"}));
+ assert.match(p.params.get("q"),/is:public/);assert.match(p.params.get("q"),/language:"Swift"/);assert.match(p.params.get("q"),/stars:>=10/);assert.equal(p.params.get("page"),"2");
+ for(const input of [{q:"is:private"},{q:"foo OR bar"},{q:"foo -bar"},{topic:"ios is:private"},{q:"x",page:"51"},{q:"x",since:"2026-02-31"},{q:"x",sort:"constructor"},{}])assert.throws(()=>discoveryQuery(new URLSearchParams(input)));
+});
+test("discovery public results only, existing registration preserved, pagination and rate limits",async t=>{
+ const {db,raw}=fixture(t);await register(db,{url:"https://github.com/example/public",mode:"mirror",notes:"keep"});
+ const {discoverPublic}=require(path.join(out,"discovery.js"));const old=global.fetch;t.after(()=>global.fetch=old);let calls=0,limited=false;
+ const repo={full_name:"Example/Public",private:false,visibility:"public",archived:false,stargazers_count:55,description:"Example",language:"Swift",topics:["ios"]};
+ global.fetch=async(url,opt)=>{calls++;assert.equal(new URL(url).pathname,"/search/repositories");assert.match(new URL(url).searchParams.get("q"),/is:public/);assert.equal(opt.redirect,"manual");
+ if(limited||calls===1)return new Response(null,{status:403,headers:{"X-RateLimit-Remaining":"0","Retry-After":"30"}});
+ assert.ok(opt.headers.Authorization);return Response.json({total_count:1200,incomplete_results:false,items:[repo,{...repo,full_name:"Private/Secret",private:true},{...repo,full_name:"Bad/Archived",archived:true},repo]});};
+ const result=await discoverPublic(db,new URLSearchParams({q:"swift"}),"read-token-123456789012345");
+ assert.equal(result.items.length,1);assert.equal(result.items[0].existing,true);assert.equal(result.items[0].mode,"mirror");assert.equal(result.nextPage,2);assert.equal(result.incomplete,true);assert.equal(raw.prepare("SELECT notes FROM resources").get().notes,"keep");
+ limited=true;await assert.rejects(discoverPublic(db,new URLSearchParams({q:"swift"})),e=>e.status===429&&e.retryAt>0);
+});
+test("discovery endpoint authorization and empty result without resource mutations",async t=>{
+ const {db,raw}=fixture(t),url="https://example.test/api/discovery?q=swift",env={DB:db,REPOVAULT_ACCESS_KEY:"sample-very-long-access-key-1234567890"};
+ assert.equal((await worker.fetch(new Request(url),env)).status,401);
+ const old=global.fetch;t.after(()=>global.fetch=old);global.fetch=async()=>Response.json({total_count:0,incomplete_results:false,items:[]});
+ const r=await worker.fetch(new Request(url,{headers:{Authorization:"Bearer "+env.REPOVAULT_ACCESS_KEY}}),env);assert.equal(r.status,200);assert.deepEqual((await r.json()).items,[]);assert.equal(raw.prepare("SELECT count(*) n FROM resources").get().n,0);
+});
