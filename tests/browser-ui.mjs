@@ -10,6 +10,7 @@ let writes=0,redirectSession=false,redirectFollowed=0;
 const server=createServer((req,res)=>{
  const url=new URL(req.url,"http://localhost");
  const response=(body,type="application/json")=>{res.writeHead(200,{"content-type":type});res.end(type==="application/json"?JSON.stringify(body):body);};
+ if(req.method==="POST"&&url.pathname==="/api/recovery-plan")return response({target:"mirror-example-covered",confirm:"a".repeat(64),versions:[{id:7,tag:"v7",assets:[{id:8},{id:9}]}],stats:{versions:1,assets:2,bytes:100,unknownDigest:0,oversized:[],withinBudget:true}});
  if(req.method!=="GET"){writes++;res.writeHead(403);res.end("{}");return;}
  if(url.pathname==="/")return response(HTML,"text/html; charset=utf-8");
  if(url.pathname==="/app.js")return response(JS,"text/javascript; charset=utf-8");
@@ -17,7 +18,7 @@ const server=createServer((req,res)=>{
  if(url.pathname==="/api/session"&&redirectSession){res.writeHead(302,{location:"/access-login"});res.end();return;}
  if(url.pathname==="/access-login"){redirectFollowed++;return response("Access login","text/html");}
  if(url.pathname==="/api/session")return response({duration_days:7,expires_at:1900000000});
- if(url.pathname==="/app-info")return response({service:"repovault",version:"1.5.0-rc.1",apiRevision:1,minimumClientApiRevision:1,authentication:"same-origin-session",privateOfflineCache:false});
+ if(url.pathname==="/app-info")return response({service:"repovault",version:"1.6.0-rc.1",apiRevision:1,minimumClientApiRevision:1,authentication:"same-origin-session",privateOfflineCache:false});
  if(url.pathname==="/api/knowledge")return response({items:[note],nextOffset:null,limits:{notes:100,revisions:30}});
  if(url.pathname==="/api/knowledge/detail")return response({note,history:[note,{...note,revision:1,body:"历史内容"}]});
  if(url.pathname==="/api/repositories")return response({repositories:[]});
@@ -33,6 +34,17 @@ const server=createServer((req,res)=>{
  if(url.pathname==="/api/library/search"||url.pathname==="/api/resources/search")return response({resources:[row],nextOffset:null});
  if(url.pathname==="/api/jobs")return response({jobs:[]});
  if(url.pathname==="/api/archives")return response({jobs:[]});
+ if(url.pathname==="/api/inventory-projects")return response({projects:[{resource_id:1,source:"example/covered",target:"mirror-example-covered"}],nextOffset:null});
+ if(url.pathname==="/api/backup-overview")return response({used:2,automaticLimit:10,automaticRemaining:8,active:1,paused:1,blocked:0,archiveActive:0,mirrorActive:0,failedArchives:1,limits:{selectedVersions:8,selectedAssets:200},note:"本地额度，不是账户账单"});
+ if(url.pathname==="/api/inventory")return response({body:{source:"example/covered",target:"mirror-example-covered",repositoryId:22,code:{state:"default_ref_verified",defaultBranch:"main",sha:"a".repeat(40)},records:[{id:21,state:"metadata_verified",kind:"snapshot",assets:[{release_id:7,asset_id:8,size:50,sha256:"a".repeat(64),archive_release_id:21,archive_asset_id:32,url:"https://github.com/OpenSource-Vault/mirror-example-covered/releases/tag/repovault-archive-1-1-r7"}]}],nextPage:null,limitReached:false}});
+ if(url.pathname==="/api/archive-catalog/1"){
+  if(url.searchParams.get("release")==="7")return response({source:"example/covered",release:7,assets:[{id:8,name:"matched.ipa",size:50,digest:"a".repeat(64)},{id:9,name:"missing.ipa",size:50,digest:"b".repeat(64)}],next:null});
+  if(url.searchParams.get("release")==="10")return response({source:"example/covered",release:10,assets:[{id:11,name:"unknown.ipa",size:100,digest:null}],next:null});
+  return response({source:"example/covered",releases:[{id:7,tag:"v7"},{id:10,tag:"v10"}],next:null});
+ }
+ if(url.pathname==="/api/reference-coverage")return response({source:"example/covered",target:"mirror-example-covered",repositoryId:22,state:"unknown"});
+ if(url.pathname==="/api/recovery-evidence")return response({state:"workflow_passed",note:"历史恢复步骤通过，不代表当前完整性",checkedAt:"2026-12-03T00:00:00Z",attempt:1,url:"https://github.com/OpenSource-Vault/vault-sync/actions/runs/123"});
+
  if(url.pathname.endsWith("/operations"))return response({operations:[]});
  if(url.pathname.endsWith("/identity"))return response({kind:"source_visible",reason:"发现源码或工程文件",fileCount:5,sourceFiles:3,sha:"a".repeat(40),branch:"main",latest:null});
  if(url.pathname.endsWith("/metadata"))return response({metadata:row});
@@ -81,7 +93,18 @@ try{
   assert.equal(await page.locator(".library-filter").isVisible(),false);
   await page.getByRole("button",{name:"筛选",exact:true}).click();assert.equal(await page.locator(".library-filter").isVisible(),true);
   await page.getByRole("button",{name:"应用筛选",exact:true}).click();await page.locator(".library-item").waitFor();
-  await page.locator('button[data-page="manage"]').click();await page.getByText("资源工具",{exact:true}).click();assert.equal(await page.locator("#manage-resource-tools>button").count(),4);await page.getByRole("button",{name:/分类管理/}).click();await page.getByRole("heading",{name:"管理分类",exact:true}).waitFor();assert.equal(await page.locator('button[data-page="manage"]').getAttribute("aria-current"),"page");await page.getByRole("button",{name:"编辑",exact:true}).click();await page.getByRole("heading",{name:"编辑分类",exact:true}).waitFor();assert.equal(await page.locator(".icon-picker button").count(),3);await page.getByRole("button",{name:"删除分类并迁移资源",exact:true}).click();await page.getByRole("heading",{name:"删除分类",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回上一级",exact:true}).click();await page.getByRole("heading",{name:"编辑分类",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回上一级",exact:true}).click();await page.getByRole("button",{name:"‹ 返回管理",exact:true}).click();await page.getByRole("heading",{name:"备份与管理",exact:true}).waitFor();await page.getByRole("button",{name:/标签管理/}).click();await page.getByRole("heading",{name:"管理标签",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回管理",exact:true}).click();await page.getByText("核验与恢复",{exact:true}).click();await page.locator("#manage-tools").waitFor();await page.getByRole("button",{name:/导出资料/}).click();await page.getByRole("heading",{name:"导出资料",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回上一页",exact:true}).click();await page.locator('button[data-page="resources"]').click();await page.locator(".library-item").waitFor();
+  await page.locator('button[data-page="manage"]').click();await page.getByText("资源工具",{exact:true}).click();assert.equal(await page.locator("#manage-resource-tools>button").count(),4);await page.getByRole("button",{name:/分类管理/}).click();await page.getByRole("heading",{name:"管理分类",exact:true}).waitFor();assert.equal(await page.locator('button[data-page="manage"]').getAttribute("aria-current"),"page");await page.getByRole("button",{name:"编辑",exact:true}).click();await page.getByRole("heading",{name:"编辑分类",exact:true}).waitFor();assert.equal(await page.locator(".icon-picker button").count(),3);await page.getByRole("button",{name:"删除分类并迁移资源",exact:true}).click();await page.getByRole("heading",{name:"删除分类",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回上一级",exact:true}).click();await page.getByRole("heading",{name:"编辑分类",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回上一级",exact:true}).click();await page.getByRole("button",{name:"‹ 返回管理",exact:true}).click();await page.getByRole("heading",{name:"备份与管理",exact:true}).waitFor();await page.getByRole("button",{name:/标签管理/}).click();await page.getByRole("heading",{name:"管理标签",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回管理",exact:true}).click();await page.getByText("核验与恢复",{exact:true}).click();await page.locator("#manage-tools").waitFor();
+  await page.getByRole("button",{name:/项目备份完整性/}).click();await page.getByText("自动提交 2 / 10 · 剩余 8",{exact:true}).waitFor();
+  await page.getByRole("button",{name:/example\/covered/}).click();await page.getByText("附件 1 / 3 已核验 · 33%",{exact:true}).waitFor();
+  await page.getByText("未找到匹配 1 · 待核验 1",{exact:true}).waitFor();
+  assert.equal(await page.getByLabel("续备 v10",{exact:true}).count(),0);
+  await page.getByRole("button",{name:"选择前8个明确未匹配版本",exact:true}).click();await page.getByRole("button",{name:"预检续备范围（1）",exact:true}).click();
+  await page.getByRole("heading",{name:"续备范围预检",exact:true}).waitFor();await page.getByRole("button",{name:"确认提交此批续备",exact:true}).click();await page.getByRole("heading",{name:"确认续备",exact:true}).waitFor();await page.locator("#action-cancel").click();
+  await page.getByRole("button",{name:"独立恢复验证 ›",exact:true}).click();await page.getByLabel("恢复运行编号",{exact:true}).fill("123");await page.getByRole("button",{name:"核对历史恢复运行",exact:true}).click();await page.getByText("指定历史恢复工作流已通过",{exact:true}).waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"recovery mobile overflow");
+  await page.getByRole("button",{name:"‹ 返回上一页",exact:true}).click();await page.getByRole("heading",{name:"备份与管理",exact:true}).waitFor();
+  if(!await page.locator("#manage-tools").isVisible())await page.getByText("核验与恢复",{exact:true}).click();
+  await page.getByRole("button",{name:/导出资料/}).click();await page.getByRole("heading",{name:"导出资料",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回上一页",exact:true}).click();await page.locator('button[data-page="resources"]').click();await page.locator(".library-item").waitFor();
   await page.getByRole("button",{name:"选择",exact:true}).click();await page.locator(".library-row input[type=checkbox]").check();
   await page.getByRole("button",{name:"更多操作",exact:true}).click();await page.getByRole("button",{name:"全部置顶",exact:true}).waitFor();await page.getByRole("button",{name:"导出 CSV",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回资源库",exact:true}).click();
   await page.getByRole("button",{name:"批量编辑",exact:true}).click();await page.getByRole("heading",{name:"批量编辑",exact:true}).waitFor();
@@ -102,7 +125,7 @@ try{
   assert.equal(await page.locator("#app-install").isVisible(),false);
   await page.locator("#settings-back").click();await page.locator("#related-open").click();
   await page.locator("#app-version-check").click();
-  await page.getByText("服务器 1.5.0-rc.1 · API r1 · 与当前网页一致",{exact:true}).waitFor();
+  await page.getByText("服务器 1.6.0-rc.1 · API r1 · 与当前网页一致",{exact:true}).waitFor();
   redirectSession=true;
   await page.evaluate(()=>window.dispatchEvent(new Event("online")));
   await page.getByText("访问验证未完成。请通过原网站登录，未自动重发任何请求。",{exact:true}).waitFor();

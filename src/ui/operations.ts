@@ -457,7 +457,7 @@ function clearIndexPreview(){
 
 
 function summarizeCoverage(releases,records,complete){
- const index=new Map(),objects=new Map();
+ const index=new Map(),objects=new Map(),content=new Map();
  for(const r of records){
   if(r.state!=="metadata_verified"||r.kind!=="snapshot")continue;
   for(const a of r.assets){
@@ -465,10 +465,10 @@ function summarizeCoverage(releases,records,complete){
    if(!index.has(key))index.set(key,[]);
    index.get(key).push(a);
    const object=a.archive_release_id+":"+a.archive_asset_id;
-   if(!objects.has(object))objects.set(object,a.size);
+   if(!objects.has(object))objects.set(object,a.size);const digest=a.sha256+":"+a.size;if(!content.has(digest))content.set(digest,a.size);
   }
  }
- const counts={verified:0,unmatched:0,unknown:0,total:0,bytes:0,verifiedBytes:0,remoteBytes:[...objects.values()].reduce((a,b)=>a+b,0),remoteCopies:objects.size,complete:0,partial:0,unconfirmed:0,noAssets:0};
+ const counts={verified:0,unmatched:0,unknown:0,total:0,bytes:0,verifiedBytes:0,remoteBytes:[...objects.values()].reduce((a,b)=>a+b,0),remoteCopies:objects.size,distinctBytes:[...content.values()].reduce((a,b)=>a+b,0),distinctContent:content.size,complete:0,partial:0,unconfirmed:0,noAssets:0};
  const versions=releases.map(r=>{
   const assets=r.assets.map(a=>{
    const matches=index.get(r.id+":"+a.id)||[];
@@ -490,7 +490,9 @@ async function loadCoverageProjects(offset){
  const seq=++coverageEpoch,session=sessionEpoch,valid=()=>seq===coverageEpoch&&session===sessionEpoch&&coverageActive(),list=$("coverage-list"),pager=$("coverage-pager"),notice=$("coverage-notice");
  list.replaceChildren();pager.replaceChildren();notice.textContent="读取已备份项目…";
  try{const d=await jobRequest("/api/inventory-projects?offset="+offset);if(!valid())return;
+ const budget=el("section",undefined,"panel");budget.append(el("h3","运行额度与容量"),el("p","正在读取本地任务额度…","muted"));list.append(budget);
  for(const j of d.projects)list.append(compactRow(j.source,"附件覆盖率与恢复",()=>scanCoverage(j,offset)));
+ jobRequest("/api/backup-overview").then(o=>{if(!valid()||!budget.isConnected)return;budget.replaceChildren(el("h3","运行额度与容量"),el("strong","自动提交 "+o.used+" / "+o.automaticLimit+" · 剩余 "+o.automaticRemaining),el("p","活动 "+o.active+" · 暂停 "+o.paused+" · 阻塞 "+o.blocked),el("p","归档待确认 "+o.archiveActive+" · 镜像待确认 "+o.mirrorActive+" · 历史归档失败 "+o.failedArchives),el("p","续备预检每批至多 "+o.limits.selectedVersions+" 版、"+o.limits.selectedAssets+" 个附件、4 GiB；单文件/单次恢复512 MiB","muted"),el("p",o.note,"muted"));}).catch(e=>{if(valid()&&budget.isConnected)budget.append(el("p",e.message,"muted"));});
  notice.textContent=d.projects.length?"选择项目开始只读扫描":"暂无已确认的代码备份项目";
  if(offset){const b=el("button","上一页");b.onclick=()=>loadCoverageProjects(Math.max(0,offset-12));pager.append(b);}
  if(d.nextOffset!==null){const b=el("button","下一页");b.onclick=()=>loadCoverageProjects(d.nextOffset);pager.append(b);}
@@ -560,16 +562,31 @@ async function scanCoverage(j,offset){
  el("p","未找到匹配 "+c.unmatched+" · 待核验 "+c.unknown),
  el("p","发行版：完整 "+c.complete+" · 部分 "+c.partial+" · 待核验 "+c.unconfirmed+" · 无附件 "+c.noAssets),
  el("p","当前附件容量 "+(c.bytes/1048576).toFixed(2)+" MiB · 已匹配 "+(c.verifiedBytes/1048576).toFixed(2)+" MiB"),
- el("p","已扫描私有附件副本 "+c.remoteCopies+" · "+(c.remoteBytes/1048576).toFixed(2)+" MiB（含不同归档的重复内容）","muted"));
+ el("p","已扫描私有附件副本 "+c.remoteCopies+" · "+(c.remoteBytes/1048576).toFixed(2)+" MiB（含不同归档的重复内容）","muted"),el("p","按 SHA-256 与大小去重 "+c.distinctContent+" 项 · "+(c.distinctBytes/1048576).toFixed(2)+" MiB；非实际计费容量","muted"));
  if(code)list.append(el("p",code.state==="default_ref_verified"?"默认分支 "+code.defaultBranch+" · "+code.sha.slice(0,12):"默认分支待核验","muted"));
  for(const issue of issues)list.append(el("p",issue,"muted"));
- const selected=new Set(),retry=el("button","续备所选版本（0）","primary");retry.disabled=true;
- retry.onclick=()=>{if(valid()&&selected.size)submitRelease(j,0,0,"所选 "+selected.size+" 个待核验/未匹配版本",[...selected]);};list.append(retry);
- const pending=d.versions.filter(v=>v.assets.some(a=>a.state!=="verified")||!v.assetsComplete);
- const auto=el("button","选择前20个待处理版本");auto.disabled=!pending.length;
+ const selected=new Set(),retry=el("button","预检续备范围（0）","primary"),planBox=el("section",undefined,"panel");planBox.hidden=true;retry.disabled=true;
+ let planning=false,planSeq=0;
+ retry.onclick=async()=>{
+  if(!valid()||!selected.size||planning||archiveBusy)return;const ids=[...selected].sort((a,b)=>a-b),seq=++planSeq;planning=true;retry.disabled=true;planBox.hidden=false;planBox.replaceChildren(el("p","正在重新读取所选发行与附件范围…","muted"));
+  try{
+   const p=await jobRequest("/api/recovery-plan",{resourceId:j.resource_id,ids});if(!valid()||seq!==planSeq)return;
+   const s=p.stats;planBox.replaceChildren(el("h3","续备范围预检"),el("p",s.versions+" 版 · "+s.assets+" 个附件 · "+(s.bytes/1048576).toFixed(2)+" MiB"),el("p","上游无 SHA-256："+s.unknownDigest+"；这是复用前容量估算，不是收费金额。", "muted"));
+   for(const v of p.versions)planBox.append(el("p",v.tag+" · "+v.assets.length+" 个附件","muted"));
+   for(const a of s.oversized)planBox.append(el("p","超过512 MiB："+a.name,"muted"));
+   if(!s.withinBudget){planBox.append(el("p","超过本次预检限制；请缩小选择，禁止提交。"));return;}
+   const submit=el("button","确认提交此批续备","primary");submit.onclick=async()=>{
+    if(!valid()||seq!==planSeq||archiveBusy||planning)return;
+    if(!await askAction("确认续备","确认有权备份选定发行版本？目标："+p.target+"；可能消耗 Actions 额度。服务端将再次核对范围，变更时拒绝提交。")||!valid()||seq!==planSeq||archiveBusy||planning)return;
+    archiveBusy=true;submit.disabled=true;try{const result=await jobRequest("/api/recovery-submit",{resourceId:j.resource_id,ids,confirm:p.confirm});if(!valid())return;showPage("jobs");openJobs("archive");await loadArchives();if(session===sessionEpoch)$("archive-notice").textContent="续备任务："+result.state+"；请核对实际执行结果。";}catch(e){if(valid()){planBox.append(el("p",e.message,"muted"));notice.textContent="提交结果需核对；不会自动重试。";}}finally{if(session===sessionEpoch)archiveBusy=false;}
+   };planBox.append(submit);
+  }catch(e){if(valid()&&seq===planSeq)planBox.replaceChildren(el("p",e.message,"muted"));}finally{planning=false;if(valid())retry.disabled=!selected.size;}
+ };list.append(retry,planBox);
+ const pending=d.versions.filter(v=>v.assets.some(a=>a.state==="unmatched")&&v.assetsComplete);
+ const auto=el("button","选择前8个明确未匹配版本");auto.disabled=!pending.length;
  const inputs=new Map();
- function update(){retry.disabled=!selected.size;retry.textContent="续备所选版本（"+selected.size+"）";}
- auto.onclick=()=>{selected.clear();for(const v of pending.slice(0,20))selected.add(v.id);for(const [id,input] of inputs)input.checked=selected.has(id);update();};list.append(auto);
+ function update(){planSeq++;planBox.hidden=true;planBox.replaceChildren();retry.disabled=!selected.size||planning;retry.textContent="预检续备范围（"+selected.size+"）";}
+ auto.onclick=()=>{selected.clear();for(const v of pending.slice(0,8))selected.add(v.id);for(const [id,input] of inputs)input.checked=selected.has(id);update();};list.append(auto,el("p","无摘要、分页不全的版本仅显示待核验，不自动勾选；可用原发行附件入口单独处理。","muted"));
  for(const v of d.versions){
  const card=el("article",undefined,"repo"),details=el("details");
  details.append(el("summary",v.tag+" · "+v.verified+"/"+v.assets.length+" 已核验"+(v.assetsComplete?"":" · 未扫描完整")));
@@ -581,8 +598,8 @@ async function scanCoverage(j,offset){
  }
  if(!v.assets.length)details.append(el("p","无可见附件；不代表发行元数据已经归档。","muted"));
  card.append(details);
- if(pending.includes(v)){const label=el("label"),check=el("input");check.type="checkbox";check.setAttribute("aria-label","续备 "+v.tag);inputs.set(v.id,check);
- check.onchange=()=>{if(check.checked&&selected.size>=20){check.checked=false;notice.textContent="每批最多20个版本";return;}if(check.checked)selected.add(v.id);else selected.delete(v.id);update();};
+ if(v.assetsComplete&&v.assets.some(a=>a.state==="unmatched")){const label=el("label"),check=el("input");check.type="checkbox";check.setAttribute("aria-label","续备 "+v.tag);inputs.set(v.id,check);
+ check.onchange=()=>{if(check.checked&&selected.size>=8){check.checked=false;notice.textContent="续备预检每批最多8个版本";return;}if(check.checked)selected.add(v.id);else selected.delete(v.id);update();};
  label.append(check,el("span"," 选择此版本续备"));card.append(label);}
  list.append(card);
  }
@@ -595,7 +612,10 @@ function renderRecoveryLinks(j,list){
  for(const [name,path] of [["Git 代码独立恢复","recovery-check.yml"],["发行附件实际下载与恢复","release-recovery.yml"]]){
  const a=el("a",name);a.href="https://github.com/OpenSource-Vault/vault-sync/actions/workflows/"+path;a.target="_blank";a.rel="noopener noreferrer";card.append(el("p"),a);
  }
- card.append(el("p","发行恢复另需选择已发布归档 tag；批次索引不是附件备份。实际结果以运行日志为准。","muted"));list.append(card);
+ card.append(el("p","发行恢复另需选择已发布归档 tag；批次索引不是附件备份。实际结果以运行日志为准。","muted"));
+ const type=el("select"),tag=el("input"),run=el("input"),result=el("div");for(const [v,t] of [["git","Git 对象恢复"],["release","发行附件恢复"]]){const o=el("option",t);o.value=v;type.append(o);}type.setAttribute("aria-label","恢复类型");tag.placeholder="repovault-archive-...-r...";tag.setAttribute("aria-label","实际归档 tag");tag.hidden=true;type.onchange=()=>{tag.hidden=type.value!=="release";result.replaceChildren();};run.inputMode="numeric";run.placeholder="GitHub Actions 运行编号";run.setAttribute("aria-label","恢复运行编号");
+ const verify=el("button","核对历史恢复运行");verify.onclick=async()=>{if(verify.disabled||!authenticated)return;const session=sessionEpoch,kind=type.value,rid=run.value.trim(),t=kind==="release"?tag.value.trim():"";verify.disabled=true;result.replaceChildren(el("p","核对指定运行与成功步骤…","muted"));try{const data=await jobRequest("/api/recovery-evidence?"+new URLSearchParams({id:String(j.resource_id),kind,run:rid,tag:t}));if(session!==sessionEpoch||!card.isConnected)return;result.replaceChildren(el("strong",data.state==="workflow_passed"?"指定历史恢复工作流已通过":"恢复尚未通过"),el("p",data.note||data.status+" / "+(data.conclusion||"待确认"),"muted"));if(data.url){const a=el("a","查看运行记录");a.href=data.url;a.target="_blank";a.rel="noopener noreferrer";result.append(a,el("p",data.checkedAt+" · attempt "+data.attempt,"muted"));}}catch(e){if(session===sessionEpoch&&card.isConnected)result.replaceChildren(el("p",e.message,"muted"));}finally{verify.disabled=false;}};
+ card.append(el("h3","历史恢复证据"),el("p","仅新版本带项目范围标识的工作流可自动核对；旧运行请手工查看日志。不会启动任务。","muted"),type,tag,run,verify,result);list.append(card);
 }
 
 function syncStatusActive(){return authenticated&&currentPage==="resources"&&resourceView==="sync-status";}

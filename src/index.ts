@@ -1,3 +1,4 @@
+import {backupOverview,recoveryPlan,recoverySubmit,recoveryEvidence} from "./advanced-backup";
 import {knowledgeList,knowledgeDetail,knowledgeAction,knowledgeExport} from "./knowledge";
 import {aiAction,aiCapabilities,applySuggestions} from "./ai-assist";
 import { RELEASE_VERSION } from "./version";
@@ -47,6 +48,19 @@ const worker = {
     if(path.startsWith("/api/")&&request.method!=="GET"){
       const origin=request.headers.get("Origin");
       if((origin!==null&&!sameOrigin(request))||(!request.headers.has("Authorization")&&!sameOrigin(request)))return json({error:"Forbidden origin"},403);
+    }
+    if(["/api/backup-overview","/api/recovery-plan","/api/recovery-submit","/api/recovery-evidence"].includes(path)){
+      const write=path==="/api/recovery-submit"||path==="/api/recovery-plan";
+      if(request.method!==(write?"POST":"GET"))return json({error:"Method not allowed"},405);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
+      if(!env.DB)return json({error:"Database not configured"},503);
+      const q=new URL(request.url).searchParams;
+      try{
+        if(path==="/api/backup-overview")return json(await backupOverview(env.DB));
+        if(path==="/api/recovery-evidence")return json(await recoveryEvidence(env,Number(q.get("id")),q.get("kind")||"",Number(q.get("run")),q.get("tag")||""));
+        const input=await readInput(request,4096);
+        return path==="/api/recovery-plan"?json(await recoveryPlan(env,input)):json(await recoverySubmit(env,input),202);
+      }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"恢复请求未确认，请核对实际记录，不要重复提交"},502);}
     }
     if(["/api/knowledge","/api/knowledge/detail","/api/knowledge/export","/api/ai-assist","/api/ai-assist/apply"].includes(path)){
       const methods=path==="/api/knowledge"||path==="/api/ai-assist"?["GET","POST"]:path==="/api/ai-assist/apply"?["POST"]:["GET"];

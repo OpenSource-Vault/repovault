@@ -9,7 +9,7 @@ async function write(db:Database,sql:string,...args:(string|number)[]){const q=a
 function headers(token:string){token=token.trim();if(!/^[A-Za-z0-9_-]{20,1024}$/.test(token))throw new InputError("Invalid token format");return {Authorization:"Bearer "+token,Accept:"application/vnd.github+json","Content-Type":"application/json","User-Agent":"RepoVault","X-GitHub-Api-Version":"2022-11-28"};}
 async function get(url:string,token:string){const response=await fetch(url,{headers:headers(token),redirect:"manual",signal:AbortSignal.timeout(15000)});if(!response.ok)throw new InputError("GitHub 查询失败 (HTTP "+response.status+")");return response;}
 export async function listArchives(db:Database){return all<Job>(db,"SELECT * FROM archive_jobs ORDER BY rowid DESC LIMIT 100");}
-export async function submitArchive(env:Env,input:unknown,requestId?:string){
+export async function submitArchive(env:Env,input:unknown,requestId?:string,requireIdleQueue=false){
  const db=env.DB!;
  if(!input||typeof input!=="object"||Array.isArray(input))throw new InputError("Invalid archive request");
  const x=input as {resourceId?:unknown;publish?:unknown;confirm?:unknown;releaseId?:unknown;assetId?:unknown;batchIds?:unknown};
@@ -26,7 +26,7 @@ export async function submitArchive(env:Env,input:unknown,requestId?:string){
  if(!backed.length)throw new InputError("先完成正式 Git 镜像");
  const h=headers(env.GITHUB_ACTIONS_TOKEN),id=requestId??crypto.randomUUID();
  if(!/^[0-9a-f-]{36}$/.test(id))throw new InputError("Invalid request ID");
- const inserted=await write(db,"INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,release_id,asset_id) SELECT ?,id,?,?,?,'dispatching',NULLIF(?,0),NULLIF(?,0) FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=? ON CONFLICT DO NOTHING",id,t.source,t.target,x.publish?1:0,release,asset,x.resourceId,"https://github.com/"+t.source);
+ const inserted=await write(db,"INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,release_id,asset_id) SELECT ?,id,?,?,?,'dispatching',NULLIF(?,0),NULLIF(?,0) FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=?"+(requireIdleQueue?" AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE resource_id=resources.id AND state<>'completed')":"")+" ON CONFLICT DO NOTHING",id,t.source,t.target,x.publish?1:0,release,asset,x.resourceId,"https://github.com/"+t.source);
  if(!inserted)throw new InputError("已有活动归档或资源已变更");
  let state="unknown",runId=0;
  try{

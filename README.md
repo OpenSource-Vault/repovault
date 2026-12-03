@@ -6,7 +6,7 @@
 
 **把分散的 GitHub 收藏整理成自己的长期资源库，把重要项目保存为可独立恢复的备份。**
 
-![Version](https://img.shields.io/badge/version-1.5.0--rc.1-536f62?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.6.0--rc.1-536f62?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-F38020?style=flat-square)
 ![GitHub Actions](https://img.shields.io/badge/GitHub-Actions-24292f?style=flat-square)
@@ -459,3 +459,8 @@ B阶段135项回归及双浏览器通过，PR #20 已合并。C/D：0016 增加�
 ## v1.4.0 + v1.5.0 · AI 与私人知识库联合候选
 
 资源库新增个人知识库 / AI 助手；单一二级入口及资源详情上下文，原四导航不变。公开资料证据、严格 JSON 草稿、人工确认分类标签、JSON 数组批量导入、笔记与版本、关联、收藏阅读、全局搜索、Markdown/JSON 独立导出及非覆盖导入。0017 为独立附加表，不纳入普通业务快照与月度项目索引；须单独备份私人 JSON。在线 AI 默认关闭，明确授权与配置后方可调用，每日3次，不发送私人笔记，不执行远端操作。真实登录、物理设备与模型验收仍保留。详见 [KNOWLEDGE-AI](docs/KNOWLEDGE-AI.md) 及 [ACCEPTANCE-1.5.0](docs/ACCEPTANCE-1.5.0.md)。
+
+
+## v1.6.0 · 高级备份与恢复候选
+
+v1.4/1.5 联合候选已合并、完成0017迁移、生产部署及发行；149项和六组浏览器通过，匿名 HTTP 仍受访问验证限制。v1.6.0 增强覆盖、SHA-256去重容量、续备范围及容量预检、暂停与未知状态保护、滚动额度、历史独立恢复运行证据。无新增迁移、自动任务或收费服务；超大附件/LFS/实际账单、物理设备和真实生产恢复仍待独立验收。详见 [高级备份说明](docs/ADVANCED-BACKUP.md) 与 [验收报告](docs/ACCEPTANCE-1.6.0.md)。
