@@ -1,4 +1,4 @@
-name: Prepare verified queue hotfix bundle
+name: Prepare verified UI hotfix bundle
 on:
   push:
     branches: [main]
@@ -28,9 +28,9 @@ jobs:
           cp dist/index.js /tmp/repovault-bundle/worker.js
           printf '%s\n' "$GITHUB_SHA" > /tmp/repovault-bundle/source-commit.txt
           (cd /tmp/repovault-bundle && sha256sum worker.js > sha256.txt)
-          git switch -c build/queue-hotfix-2.0
+          git switch -c build/grouped-ui-2.0
           mkdir -p deployment-bundle
           cp /tmp/repovault-bundle/* deployment-bundle/
           git add -f deployment-bundle
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'build: verified queue hotfix bundle'
-          git push origin HEAD:refs/heads/build/queue-hotfix-2.0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'build: verified grouped UI hotfix bundle'
+          git push origin HEAD:refs/heads/build/grouped-ui-2.0
