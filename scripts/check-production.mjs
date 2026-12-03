@@ -1,7 +1,7 @@
 // Public read-only deployment check; never accept credentials or redirects.
 import assert from "node:assert/strict";
 const origin="https://repovault.abyssinian-pulsar.workers.dev";
-const version="1.6.0-rc.1";
+const version="1.9.0-rc.1";
 async function get(path){
  const r=await fetch(origin+path,{method:"GET",redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(10000)});
  if(r.status>=300&&r.status<400){await r.body?.cancel();throw Error(path+": redirect (possible Access gate); not verified");}
