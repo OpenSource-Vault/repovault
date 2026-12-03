@@ -199,7 +199,8 @@ const worker = {
       if(request.method!=="GET")return json({error:"Method not allowed"},405);
       if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
       const q=new URL(request.url).searchParams,scope=q.get("scope");
-      if((scope!=="status"&&scope!=="recovery")||q.getAll("scope").length!==1||[...q.keys()].some(k=>k!=="scope"))return json({error:"请选择有效的只读检查范围"},400);
+      let extra=false;q.forEach((_value,key)=>{if(key!=="scope")extra=true;});
+      if((scope!=="status"&&scope!=="recovery")||q.getAll("scope").length!==1||extra)return json({error:"请选择有效的只读检查范围"},400);
       try{return json(await maintenanceReport(env,scope));}
       catch{return json({error:"维护报告未生成，请手动重试"},503);}
     }
