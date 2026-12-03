@@ -29,7 +29,7 @@ async function transport(path,options={}){
   if(epoch===sessionEpoch)connectionStatus("access");
   throw Error(write?"服务响应未确认，请登录后先核对结果":"服务器返回非预期响应，请检查访问验证");
  }
- if(epoch===sessionEpoch)connectionStatus(response.status>=500?"unreachable":"ready");
+ if(epoch===sessionEpoch)connectionStatus(navigator.onLine===false?"offline":response.status>=500?"unreachable":"ready");
  return response;
 }
 
