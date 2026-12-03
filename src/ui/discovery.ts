@@ -15,11 +15,11 @@ function openOnlineDiscovery(options={}){
  const submit=el("button","搜索 GitHub","primary");submit.type="submit";form.append(keyword,submit,filter,sort);
  let request=0,busy=false,last=null,current=[],selected=new Map();
  const button=(title,fn,cls="")=>{const b=el("button",title,cls);b.type="button";b.onclick=fn;return b;};
- let section="explore",recordHistory=false,personalBusy=false;
+ let section="explore",recordHistory=false,personalBusy=false,searching=false;
  const tabButtons=[];
- const switchSection=kind=>{if(busy||personalBusy)return;section=kind;main.hidden=kind!=="explore";personal.hidden=kind==="explore";for(const b of tabButtons)b.setAttribute("aria-pressed",String(b.dataset.section===kind));if(kind!=="explore")renderPersonal();};
+ const switchSection=kind=>{if(busy||personalBusy||searching)return;section=kind;main.hidden=kind!=="explore";personal.hidden=kind==="explore";for(const b of tabButtons)b.setAttribute("aria-pressed",String(b.dataset.section===kind));if(kind!=="explore")renderPersonal();};
  for(const [key,title] of [["explore","探索"],["follow","关注"],["records","记录"]]){const b=button(title,()=>switchSection(key));b.dataset.section=key;b.setAttribute("aria-pressed",String(key==="explore"));tabButtons.push(b);navigation.append(b);}
- async function personalMutation(body,refresh=true){if(personalBusy||!active())return;personalBusy=true;try{const r=await jobRequest("/api/discovery/personal",body);if(!active())return;if(refresh)await renderPersonal();else status.textContent="已保存个人发现记录";return r;}catch(e){if(active())(section==="explore"?status:personal).prepend(el("p",e.message,"muted"));}finally{personalBusy=false;}}
+ async function personalMutation(body,refresh=true){if(personalBusy||!active())return;personalBusy=true;try{const r=await jobRequest("/api/discovery/personal",body);if(!active())return;if(refresh)await renderPersonal();else status.textContent="已保存个人发现记录";return r;}catch(e){if(active()){if(section==="explore")status.textContent=e.message;else personal.prepend(el("p",e.message,"muted"));}}finally{personalBusy=false;}}
  async function renderPersonal(){
   const view=section;personal.replaceChildren(el("p","读取个人记录…","muted"));
   try{const d=await jobRequest("/api/discovery/personal");if(!active()||view!==section)return;personal.replaceChildren();
@@ -83,8 +83,8 @@ function openOnlineDiscovery(options={}){
  }
  async function run(page,params){
   if(!active()||busy&&page!==last?.page)return;
-  const seq=++request;basis.textContent="";last={page,params:new URLSearchParams(params)};const q=new URLSearchParams(params);q.set("page",String(page));status.textContent="正在查询 GitHub…";results.replaceChildren();pager.replaceChildren();submit.disabled=true;
-  try{const response=await apiFetch("/api/discovery?"+q.toString(),{cache:"no-store"}),data=await response.json();if(!response.ok)throw Error((data.error||"搜索失败")+(data.retryAt?" · 建议重试时间 "+new Date(data.retryAt*1000).toLocaleString():""));if(active()&&seq===request){render(data);saveSearch.hidden=false;if(recordHistory)await personalMutation({action:"history",query:last.params.toString(),title:last.params.get("q")||basis.textContent},false);}}catch(e){if(active()&&seq===request)status.textContent=e.message;}finally{if(active()&&seq===request)submit.disabled=false;}
+  const seq=++request;searching=true;basis.textContent="";last={page,params:new URLSearchParams(params)};const q=new URLSearchParams(params);q.set("page",String(page));status.textContent="正在查询 GitHub…";results.replaceChildren();pager.replaceChildren();submit.disabled=true;
+  try{const response=await apiFetch("/api/discovery?"+q.toString(),{cache:"no-store"}),data=await response.json();if(!response.ok)throw Error((data.error||"搜索失败")+(data.retryAt?" · 建议重试时间 "+new Date(data.retryAt*1000).toLocaleString():""));if(active()&&seq===request){render(data);saveSearch.hidden=false;if(recordHistory)await personalMutation({action:"history",query:last.params.toString(),title:last.params.get("q")||basis.textContent},false);}}catch(e){if(active()&&seq===request)status.textContent=e.message;}finally{if(active()&&seq===request){submit.disabled=false;searching=false;}}
  }
  form.onsubmit=e=>{e.preventDefault();if(busy)return;selected.clear();updateSelection();const p=new URLSearchParams();for(const i of [keyword,language,topic,owner,stars,since,sort])if(i.value.trim())p.set(i.name,i.value.trim());run(1,p);};
 }

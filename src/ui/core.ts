@@ -272,7 +272,7 @@ function showPage(page){
  closeChoice();
   if(!pages.includes(page))return;
   if(globalSearchOpen)closeGlobalSearch(false);
-  if(page!=="resources")clearIndexPreview();
+  if(page!=="resources"){clearIndexPreview();if(resourceView==="discovery"){onlineDiscoveryEpoch++;$("online-discovery-panel").replaceChildren();resourceView="menu";}}
   currentPage=page;
   for(const name of pages)$("page-"+name).hidden=name!==page;
   for(const b of $("bottom-nav").querySelectorAll("button[data-page]")){
