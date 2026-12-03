@@ -1,4 +1,4 @@
-# RepoVault iOS · v1.7.0-rc.2 (build 2)
+# RepoVault iOS · v1.7.0-rc.3 (build 3)
 
 Standalone SwiftUI + WKWebView application for iPhone/iPad, iOS/iPadOS 16+. The original server remains the source of truth; native app version and backend release versions are independent. No third-party SDKs or additional service fees are configured. Mac GitHub Actions may consume existing organization quota and can incur charges under account settings.
 
@@ -25,3 +25,7 @@ Native download uses WKDownload and only permits same-site Blob URLs with repova
 ## Acceptance
 
 CI unit tests cover navigation origins, non-HTTPS/credentials, malicious host suffixes, external links vs automatic redirects, frame isolation, Blob scope, file type/name/size. Simulator compilation is not a launched simulator test. Device compilation/package integrity is not signed installation. Real login, Access identity providers, logout, export/share, foreground/privacy, physical devices and keyboard are pending.
+
+## RC3 maintenance
+
+The original web session continues to be managed by WebKit and the existing site's session checks. A native network banner is informational only: it does not prove server reachability and does not automatically reload or retry. The About page includes up to 30 transient diagnostic status entries containing only a predefined event and, where relevant, the hostname. Copy is explicit, device-local, expiring after five minutes. No remote diagnostics upload. Ordinary external links must be explicit business-page GETs; authentication domains are not handed off as external links. Export callbacks must match the exact pending same-origin Blob URL. Full device acceptance is still pending.
