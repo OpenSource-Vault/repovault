@@ -25,7 +25,7 @@ struct RootView: View {
                 Spacer()
                 VStack(spacing: 2) {
                     Text("RepoVault").font(.headline)
-                    Text(browser.onAccessPage ? "访问验证" : "私有资源库")
+                    Text(browser.onAccessPage ? "Cloudflare 安全验证" : "私有资源库")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
@@ -55,6 +55,7 @@ struct RootView: View {
                     ProgressView()
                     Text("正在准备私人导出文件…").font(.caption)
                     Spacer()
+                    Button("取消") { browser.cancelDownload() }.font(.caption)
                 }
                 .padding(10).background(.bar)
             }
@@ -91,12 +92,13 @@ struct RootView: View {
                     Section("原生容器") {
                         LabeledContent("App", value: "RepoVault")
                         LabeledContent("版本", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.7.0")
+                        LabeledContent("构建", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "2")
                         LabeledContent("接口协议", value: "r1 · 同源网页会话")
                     }
                     Section("安全与隐私") {
                         Text("使用原站登录，不将访问密钥写入 App 配置、Keychain 或日志。WebKit 管理正常会话 Cookie。")
                         Text("私人文件只在明确导出时暂存，分享后清理。后台服务器备份由现有服务运行。")
-                        Text("如 Access 登录提供方不支持内置 WebView，可用 Safari 正常访问。App 与 Safari 的 Cookie 不自动互通。")
+                        Text("已支持 Cloudflare 官方 OAuth 登录和安全验证页面。外部身份提供方可能要求系统浏览器；Safari 与 App 的 Cookie 不自动互通。")
                     }
                     Section("原站") {
                         Button("在 Safari 打开原站") { browser.openInSafari() }

@@ -1,0 +1,51 @@
+name: iOS Access anonymous redirect probe
+on:
+  pull_request:
+    paths: ['.github/workflows/ios-access-probe.yml', 'ios/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect login navigation without credentials
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright
+          npx playwright install chromium
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          const browser=await chromium.launch({headless:true});
+          const page=await browser.newPage({userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1'});
+          const origin='https://repovault.abyssinian-pulsar.workers.dev/';
+          const team='rapid-rain-15a9.cloudflareaccess.com';
+          const seen=new Set();
+          const report=(raw)=>{try{const u=new URL(raw);if(u.protocol==='https:'){const kind=u.pathname==='/oauth2/auth'?'oauth-entry':u.pathname==='/login'?'credential-page':u.pathname.startsWith('/cdn-cgi/access/login')?'access-login':u.pathname.startsWith('/cdn-cgi/challenge-platform/')?'challenge':'other';seen.add(u.hostname+' '+kind);console.log('navigation host:',u.hostname,'kind:',kind);}}catch{}};
+          // Only record origins/paths; no query strings, cookies, credentials or bodies.
+          await page.context().route('**/*',async route=>{
+            const req=route.request();
+            if(req.isNavigationRequest()){
+              report(req.url());
+              const u=new URL(req.url());
+              let challengeFrame=false; try { challengeFrame=!!req.frame().parentFrame(); } catch {}
+              const challenge=challengeFrame&&u.hostname==='challenges.cloudflare.com'&&u.pathname.startsWith('/cdn-cgi/challenge-platform/');
+              if(![new URL(origin).hostname,team,'dash.cloudflare.com'].includes(u.hostname)&&!challenge){
+                await route.abort();return;
+              }
+            }
+            await route.continue();
+          });
+          page.on('framenavigated',frame=>report(frame.url()));
+          try{
+            await page.goto(origin,{waitUntil:'domcontentloaded',timeout:30000});
+            const button=page.getByRole('button',{name:'Cloudflare',exact:true}).or(page.getByRole('link',{name:'Cloudflare',exact:true}));
+            await button.first().click({timeout:15000});
+            await page.waitForTimeout(5000);
+            report(page.url());
+            const current=new URL(page.url());
+            if(current.hostname!=='dash.cloudflare.com'||current.pathname!=='/login'||!seen.has('dash.cloudflare.com oauth-entry')) throw Error('Expected Cloudflare credential screen not reached');
+            console.log('PASS: real anonymous Access OAuth credential screen reached; no credentials entered.');
+          }catch{console.log('Probe failed before credentials; check host trace above.');process.exitCode=1;}
+          finally { await browser.close(); }
+          JS
