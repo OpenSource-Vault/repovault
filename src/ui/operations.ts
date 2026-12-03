@@ -173,8 +173,8 @@ function taskState(j){if(["dispatching","submitted","unknown"].includes(j.state)
 function taskRows(type){return type==="archive"?archiveJobs:mirrorJobs.filter(j=>type==="publish"?j.publish:!j.publish);}
 function openJobs(view){jobView=view;jobDetail=null;jobPage=0;jobStatus="all";renderJobMenu();window.scrollTo(0,0);}
 function renderJobMenu(){
- const navigate=(view,fn)=>{showPage("resources");openResource(view);if(fn)fn();};
- $("manage-primary").replaceChildren(menuTile("自动化备份","clock","一次登记，首次备份流水线",()=>{showPage("resources");openAutomation();}),menuTile("独立镜像","mirror","代码与历史",()=>{openMirror("mirror");showPage("mirrors");}),menuTile("发行归档","archive","Release 与附件",()=>startArchive()),menuTile("监控与同步","clock","手动检查更新",()=>navigate("sync-status",()=>loadSyncStatus(0))),menuTile("恢复验证","check","成功代码任务中的恢复入口",()=>{openJobs("publish");showPage("jobs");loadJobs();}));
+ const navigate=(view,fn)=>{resourceView=view;showPage("resources");resourceFrom(view,()=>showPage("manage"),fn);};
+ $("manage-primary").replaceChildren(menuTile("自动化备份","clock","一次登记，首次备份流水线",()=>{resourceView="automation";showPage("resources");resourceReturn=()=>showPage("manage");openAutomation();}),menuTile("独立镜像","mirror","代码与历史",()=>{openMirror("mirror");showPage("mirrors");}),menuTile("发行归档","archive","Release 与附件",()=>startArchive()),menuTile("监控与同步","clock","手动检查更新",()=>navigate("sync-status",()=>loadSyncStatus(0))),menuTile("恢复验证","check","成功代码任务中的恢复入口",()=>{openJobs("publish");showPage("jobs");loadJobs();}));
  $("manage-tools").replaceChildren(menuTile("独立索引备份","library","业务数据快照",()=>navigate("index")),menuTile("历史快照与恢复","clock","核验并恢复缺失数据",()=>navigate("index-history",()=>loadIndexHistory(1))),menuTile("备份清单","list","核对已保存数据",()=>navigate("inventory",()=>loadInventoryProjects(0))),menuTile("项目备份完整性","check","扫描已知覆盖范围",()=>navigate("coverage",()=>loadCoverageProjects(0))));
  const tasks=$("manage-tasks");tasks.replaceChildren(menuTile("发行文件备份","archive","全部 / 最新 / 指定版本",()=>startArchive()));for(const [kind,label,icon] of taskKinds){const rows=taskRows(kind);tasks.append(menuTile(label,icon,rows.length+" 条近期 · "+rows.filter(j=>taskState(j)==="active").length+" 待核对",()=>{openJobs(kind);showPage("jobs");loadJobs();}));}
  $("manage-tasks-back").hidden=jobView!=="menu";
@@ -195,7 +195,7 @@ function renderJobMenu(){
  for(const j of paginate(filtered,jobPage,$("job-pager"),p=>{jobPage=p;renderJobMenu();})){const item=compactRow(j.source,(j.state==="completed"?(j.conclusion==="success"?"执行成功":j.archive_url?"未全部成功":"执行失败"):j.state==="unknown"?"待核实":j.state==="rejected"?"请求拒绝":"待核对")+(j.updated_at?" · "+j.updated_at:""),()=>{jobDetail=j.id;renderJobMenu();});item.querySelector(".item-main").append(statusLabel(j));target.append(item);}
  if(!filtered.length)target.append(el("p","该分类暂无近期任务","muted"));
 }
-$("resource-back").onclick=()=>{if(resourceDetail!==null){resourceDetail=null;renderResource();}else{clearEdit();openLibrary();}};
+$("resource-back").onclick=()=>{if(resourceDetail!==null){resourceDetail=null;renderResource();}else returnResource();};
 $("mirror-back").onclick=()=>{if(mirrorDetail!==null){mirrorDetail=null;renderMirrors();}else showPage("manage");};
 $("job-back").onclick=()=>{if(jobView==="archive-create"){wizardBack();return;}if(jobDetail!==null){jobDetail=null;renderJobMenu();}else showPage("manage");};
 $("resource-search").oninput=()=>{resourcePage=0;renderResource();};
@@ -323,7 +323,7 @@ async function loadConfiguration(){
   }catch(e){if(session===sessionEpoch&&seq===configurationSequence&&authenticated)$("configuration").textContent=e.message;}
   finally{if(seq===configurationSequence)$("config-refresh").disabled=false;}
 }
-for(const b of $("bottom-nav").querySelectorAll("button[data-page]"))b.onclick=()=>{const p=b.dataset.page;if(p==="resources"){clearEdit();resourceView="menu";}showPage(p);};
+for(const b of $("bottom-nav").querySelectorAll("button[data-page]"))b.onclick=()=>{const p=b.dataset.page;discoveryReturn=null;resourceReturn=null;if(p==="resources"){clearEdit();resourceView="menu";}showPage(p);};
 
 $("manage-saved-back").onclick=$("manage-tasks-back").onclick=()=>showPage("manage");
 $("mirrors-refresh").onclick=()=>loadRegistry();
@@ -333,9 +333,9 @@ let backupData=null,backupProof=null,backupEpoch=0,backupBusy=false,auditCursor=
 let settingsView="main",helpGroup=null,helpQuestion=null,helpEpoch=0,indexEpoch=0,indexData=null,indexBusy=false,indexConnectionEpoch=0,indexHistoryEpoch=0,indexHistoryPage=1,indexHistoryRows=[],indexDetailData=null,indexRestoreBusy=false;
 function openSettings(view){
  closeChoice();
- settingsView=view;helpEpoch++;clearIndexPreview();
+ if(view==="backup"||view==="audit")settingsReturn=settingsView==="account"?"account":"main";settingsView=view;helpEpoch++;clearIndexPreview();
  $("settings-main").hidden=view!=="main";$("settings-detail").hidden=view==="main";
- $("backup-panel").hidden=view!=="backup";$("audit-panel").hidden=view!=="audit";$("help-panel").hidden=view!=="help";$("account-panel").hidden=view!=="account";$("appearance-panel").hidden=view!=="appearance";$("related-panel").hidden=view!=="related";$("settings-back").textContent=["backup","audit"].includes(view)?"‹ 返回账户与安全":"‹ 返回设置";window.scrollTo(0,0);
+ $("backup-panel").hidden=view!=="backup";$("audit-panel").hidden=view!=="audit";$("help-panel").hidden=view!=="help";$("account-panel").hidden=view!=="account";$("appearance-panel").hidden=view!=="appearance";$("related-panel").hidden=view!=="related";$("settings-back").textContent=["backup","audit"].includes(view)&&settingsReturn==="account"?"‹ 返回账户与安全":"‹ 返回设置";window.scrollTo(0,0);
 }
 function resetBackup(){
  clearIndexPreview();
@@ -345,7 +345,7 @@ function resetBackup(){
  $("backup-restore").disabled=true;$("backup-preview").disabled=false;$("backup-download").disabled=false;
  $("audit-list").replaceChildren();$("audit-notice").textContent="";$("audit-more").hidden=true;
 }
-$("settings-back").onclick=()=>{if(settingsView==="help"){helpBack();return;}openSettings(["backup","audit"].includes(settingsView)?"account":"main");};
+$("settings-back").onclick=()=>{if(settingsView==="help"){helpBack();return;}openSettings(["backup","audit"].includes(settingsView)?settingsReturn:"main");};
 $("account-open").onclick=()=>{openSettings("account");loadConfiguration();};
 $("appearance-open").onclick=()=>openSettings("appearance");
 $("related-open").onclick=()=>openSettings("related");

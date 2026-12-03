@@ -591,3 +591,33 @@ test("similar discovery verifies public seed, uses actual topic and excludes see
  const r=await discoverPublic(db,q);assert.equal(r.items.length,1);assert.equal(r.items[0].name,"example/related");assert.match(r.basis,/共同主题 epub/);assert.equal(calls,2);
  privateSeed=true;await assert.rejects(discoverPublic(db,q),/公开身份/);assert.equal(calls,3);assert.equal(raw.prepare("SELECT count(*) n FROM resources").get().n,0);
 });
+
+test("personal discovery explicit follow, saved search, history and bounded state",async t=>{
+ const {db,raw}=fixture(t),{personalAction,personalList}=require(path.join(out,"discovery-personal.js"));
+ await personalAction(db,{action:"follow",owner:"Example"});await personalAction(db,{action:"follow",owner:"example"});
+ await personalAction(db,{action:"save",query:"q=swift&sort=stars",title:"Swift"});
+ await personalAction(db,{action:"history",query:"q=swift"});await personalAction(db,{action:"mark",url:"https://github.com/example/a",state:"pending"});
+ assert.equal((await personalList(db)).items.length,4);
+ await assert.rejects(personalAction(db,{action:"save",query:"q=is%3Aprivate"}));
+ await assert.rejects(personalAction(db,{action:"follow",owner:"example/a"}));
+ await personalAction(db,{action:"clearHistory",confirm:true});assert.equal((await personalList(db)).items.length,3);
+ assert.equal(raw.prepare("SELECT count(*) n FROM resources").get().n,0);assert.equal((await exportBackup(db)).payload.tables.discovery_personal,undefined);
+});
+test("follow check records first baseline then changes, cooldown and no backup dispatch",async t=>{
+ const {db,raw}=fixture(t),{personalAction,personalList}=require(path.join(out,"discovery-personal.js"));
+ await personalAction(db,{action:"follow",owner:"example"});let changed=false,partial=false,calls=0;const old=global.fetch;t.after(()=>global.fetch=old);
+ global.fetch=async(url,opt)=>{calls++;assert.equal(new URL(url).pathname,"/search/repositories");assert.match(new URL(url).searchParams.get("q"),/user:example/);return Response.json({total_count:1,incomplete_results:partial,items:[{full_name:"example/a",private:false,archived:false,stargazers_count:1,pushed_at:changed?"2026-12-03T00:00:00Z":"2026-12-02T00:00:00Z",created_at:"2026-12-01T00:00:00Z"}]});};
+ assert.equal((await personalAction(db,{action:"check",owner:"example"})).first,true);
+ await assert.rejects(personalAction(db,{action:"check",owner:"example"}),/5分钟/);assert.equal(calls,1);
+ const age=()=>raw.prepare("UPDATE discovery_personal SET value=json_set(value,'$.checkedAt',1) WHERE kind='follow'").run();
+ age();changed=true;partial=true;await assert.rejects(personalAction(db,{action:"check",owner:"example"}),/不完整/);
+ partial=false;assert.equal((await personalAction(db,{action:"check",owner:"example"})).changes,1);
+ assert.equal((await personalList(db)).items[0].value.updates.length,1);await personalAction(db,{action:"ack",owner:"example"});assert.equal((await personalList(db)).items[0].value.updates.length,0);
+ assert.equal(raw.prepare("SELECT count(*) n FROM automation_queue").get().n,0);
+});
+test("personal discovery endpoint rejects unauthorized and cross-origin requests",async t=>{
+ const {db}=fixture(t),url="https://example.test/api/discovery/personal",env={DB:db,REPOVAULT_ACCESS_KEY:"sample-very-long-access-key-1234567890"};
+ assert.equal((await worker.fetch(new Request(url),env)).status,401);
+ assert.equal((await worker.fetch(new Request(url,{method:"POST",headers:{Authorization:"Bearer "+env.REPOVAULT_ACCESS_KEY,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),env)).status,403);
+ assert.equal((await worker.fetch(new Request(url,{headers:{Authorization:"Bearer "+env.REPOVAULT_ACCESS_KEY}}),env)).status,200);
+});

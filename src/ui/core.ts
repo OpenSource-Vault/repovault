@@ -110,7 +110,7 @@ function editResource(r){if(saving)return;editingId=r.id;openResource("form");$(
 $("resource-status").disabled=true;$("cancel-edit").onclick=()=>{if(!saving){clearEdit();openLibrary();}};
 function resetRegistry(){
   managementBusy=false;discoverEpoch++;$("bulk-urls").value="";$("bulk-category").value="";clearBulkPreview();$("bulk-limit").value="1000";$("discover-query").value="";$("discover-category").value="";$("discover-list").replaceChildren();$("discover-pager").replaceChildren();
-  onlineDiscoveryEpoch++;$("online-discovery-panel").replaceChildren();automationEpoch++;$("automation-panel").replaceChildren();libraryEpoch++;dashboardLibraryEpoch++;$("home-library-summary").replaceChildren();$("home-recent").replaceChildren();$("library-panel").replaceChildren();registryGeneration++;nextOffset=null;saving=false;registryRows=[];renderMirrors();clearEdit();
+  discoveryReturn=null;resourceReturn=null;settingsReturn="main";onlineDiscoveryEpoch++;$("online-discovery-panel").replaceChildren();automationEpoch++;$("automation-panel").replaceChildren();libraryEpoch++;dashboardLibraryEpoch++;$("home-library-summary").replaceChildren();$("home-recent").replaceChildren();$("library-panel").replaceChildren();registryGeneration++;nextOffset=null;saving=false;registryRows=[];renderMirrors();clearEdit();
   $("registry-list").replaceChildren();$("registry-notice").textContent="";resourceView="menu";mirrorView="menu";resourceDetail=mirrorDetail=null;renderResource();renderMirrors();
   $("registry-more").hidden=true;$("register").disabled=false;
   for(const id of ["source","category","tags","notes"])$(id).value="";
@@ -144,7 +144,7 @@ async function saveResource(){
   }catch(e){if(session===sessionEpoch)$("registry-notice").textContent=e.message;}
   finally{if(session===sessionEpoch){saving=false;$("register").disabled=false;}}
 }
-$("register").onclick=saveResource;$("registry-refresh").onclick=()=>resourceView==="library"?openLibrary():resourceView==="discovery"?openOnlineDiscovery():loadRegistry();$("registry-more").onclick=()=>loadRegistry(true);
+$("register").onclick=saveResource;$("registry-refresh").onclick=()=>resourceView==="library"?openLibrary():resourceView==="discovery"?openOnlineDiscovery({refresh:true}):loadRegistry();$("registry-more").onclick=()=>loadRegistry(true);
 
 async function exportRegistry(format){
   if(!authenticated)return;
@@ -265,12 +265,14 @@ async function refreshMirror(id){
 $("jobs-refresh").onclick=loadJobs;
 
 const pages=["home","resources","manage","mirrors","jobs","settings"];
-let currentPage="home";
+let currentPage="home",discoveryReturn=null,resourceReturn=null,settingsReturn="main";
+function returnResource(){if(resourceView==="discovery"&&discoveryReturn){const back=discoveryReturn;discoveryReturn=null;back();return;}if(resourceReturn){const back=resourceReturn;resourceReturn=null;back();return;}clearEdit();resourceView="menu";showPage("resources");}
+function resourceFrom(view,back,setup){resourceReturn=back;openResource(view);if(setup)setup();}
 function showPage(page){
  closeChoice();
   if(!pages.includes(page))return;
   if(globalSearchOpen)closeGlobalSearch(false);
-  if(page!=="resources")clearIndexPreview();
+  if(page!=="resources"){clearIndexPreview();if(resourceView==="discovery"){onlineDiscoveryEpoch++;$("online-discovery-panel").replaceChildren();resourceView="menu";}}
   currentPage=page;
   for(const name of pages)$("page-"+name).hidden=name!==page;
   for(const b of $("bottom-nav").querySelectorAll("button[data-page]")){
@@ -296,7 +298,7 @@ function resourceMatches(r,q){return [r.upstream_url,r.category,r.tags,r.notes,m
 function openResource(view){clearIndexPreview();resourceView=view;resourceDetail=null;resourcePage=0;renderResource();syncChoices();window.scrollTo(0,0);}
 function renderResource(){
  const menu=$("resource-menu"),body=$("resource-body"),list=$("registry-list");menu.hidden=resourceView!=="menu";body.hidden=resourceView==="menu";menu.replaceChildren();
- $("resource-back").hidden=resourceView==="library";$("resource-back").textContent=resourceDetail!==null?"‹ 返回资源列表":"‹ 返回资源库";
+ $("resource-back").hidden=resourceView==="library";$("resource-back").textContent=resourceDetail!==null?"‹ 返回资源列表":resourceView==="discovery"?"‹ 返回上一页":resourceReturn?"‹ 返回上一页":"‹ 返回资源库";
  $("resource-title").textContent=resourceView==="form"?(editingId?"编辑资源":"添加资源"):resourceView==="all"?"全部登记":resourceView==="library"?"资源库":resourceView==="bulk"?"批量添加":resourceView==="index"?"独立索引备份":resourceView==="index-history"?"历史快照与恢复":resourceView==="inventory"?"备份清单":resourceView==="sync-status"?"同步与更新提醒":resourceView==="coverage"?"项目备份完整性":resourceView==="automation"?"自动化备份中心":resourceView==="discovery"?"项目发现":"资源库";
  if(resourceView!=="library"){$("library-panel").hidden=true;$("library-panel").replaceChildren();}
  $("online-discovery-panel").hidden=resourceView!=="discovery";
