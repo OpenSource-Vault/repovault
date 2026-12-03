@@ -634,3 +634,62 @@ test("public version and PWA asset contract match the release package without pr
   const body=await r.text();if(route==="/")assert.ok(body.includes(version+" · 发布候选"));
  }
 });
+
+
+test("catalog preview, filtered exports, history and conditional refresh are isolated and authenticated",async t=>{
+ const {db,raw}=fixture(t),{catalogPreview,catalogApply,catalogHistory,monthlyCatalog}=require(path.join(out,"index-sync.js")),{START,END}=require(path.join(out,"monthly-catalog.js")),{targetFor}=require(path.join(out,"jobs.js"));
+ const secret="sample-very-long-access-key-1234567890",env={DB:db,REPOVAULT_ACCESS_KEY:secret,GITHUB_INDEX_TOKEN:"sample-catalog-token-1234567890",MONTHLY_CATALOG_ENABLED:"true"};
+ const api="https://api.github.com/repos/OpenSource-Vault/opensource-index",host="https://example.test";
+ await register(db,{url:"https://github.com/example/a",mode:"mirror",category:"开发 / iOS",tags:"Swift, AI",notes:"never-export-private-note"});
+ await register(db,{url:"https://github.com/example/b",mode:"star",category:"工具",tags:"CLI"});
+ const target=await targetFor("example/a");
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,conclusion) VALUES('cat-job',1,'example/a',?,1,'completed','success')").run(target);
+ let markdown="human header\n"+START+"\n<!-- repovault:month:2020-01 -->\nold generated\n"+END+"\nhuman footer\n",blob="a".repeat(40),desc=JSON.stringify({"https://github.com/example/a":{name:"=cmd",description:"人工说明",category:"开发 / iOS"}}),descSha="b".repeat(40),writes=0,conflict=false;
+ const original=global.fetch;t.after(()=>global.fetch=original);
+ const content=(p,value,sha)=>Response.json({type:"file",path:p,encoding:"base64",content:Buffer.from(value).toString("base64"),sha,size:Buffer.byteLength(value)});
+ global.fetch=async (url,opts)=>{
+  assert.equal(opts.redirect,"manual");
+  if(url===api)return Response.json({id:1476913773,full_name:"OpenSource-Vault/opensource-index",private:true,visibility:"private",fork:false,archived:false,disabled:false,default_branch:"main"});
+  if(url===api+"/contents/progress/catalog-descriptions.json?ref=main")return content("progress/catalog-descriptions.json",desc,descSha);
+  if(url===api+"/contents/progress/README.md?ref=main")return content("progress/README.md",markdown,blob);
+  if(url.startsWith(api+"/commits?"))return Response.json([{sha:"c".repeat(40),commit:{committer:{date:"2026-12-01T00:00:00Z"}}}]);
+  if(url===api+"/contents/progress/README.md"&&opts.method==="PUT"){
+   writes++;const body=JSON.parse(opts.body);assert.equal(body.sha,blob);assert.equal(body.branch,"main");
+   if(conflict){markdown=markdown.replace("human footer","human concurrent footer");blob="d".repeat(40);return Response.json({}, {status:409});}
+   markdown=Buffer.from(body.content,"base64").toString("utf8");blob="e".repeat(40);return Response.json({});
+  }
+  throw Error("unexpected remote request "+url);
+ };
+ const headers={Authorization:"Bearer "+secret};
+ assert.equal((await worker.fetch(new Request(host+"/api/catalog"),env)).status,401);
+ assert.equal((await worker.fetch(new Request(host+"/api/catalog/refresh",{method:"POST",headers:{...headers,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),env)).status,403);
+ const p=await catalogPreview(env);
+ assert.equal(p.rows.length,2);assert.equal(p.rows.find(r=>r.name==="=cmd").coverage,"mirror-recorded");
+ assert.equal(p.rows.find(r=>r.name==="=cmd").mirror,"https://github.com/OpenSource-Vault/"+target);
+ assert.equal(p.rows.find(r=>r.name==="b").coverage,"collected-only");
+ assert.equal(p.changed,true);assert.equal(writes,0);assert(!JSON.stringify(p).includes("never-export-private-note"));
+ for(const format of ["json","csv","md"]){
+  const q=new URLSearchParams({format,tag:"Swift",confirm:p.confirm});
+  const response=await worker.fetch(new Request(host+"/api/catalog/export?"+q,{headers}),env);
+  assert.equal(response.status,200);assert.equal(response.headers.get("cache-control"),"no-store");
+  const x=await response.json();assert.equal(x.extension,format);assert(!x.body.includes("never-export-private-note"));assert(!x.body.includes("example/b"));
+  if(format==="csv")assert(x.body.includes("'=cmd"));
+  if(format==="md")assert(x.body.includes("catalog-"));
+  if(format==="json")assert.equal(JSON.parse(x.body).rows.length,1);
+ }
+ assert.equal((await catalogHistory(env,1)).entries[0].sha,"c".repeat(40));
+ assert.equal((await catalogApply(env,{confirm:p.confirm})).state,"saved");assert.equal(writes,1);
+ assert(markdown.startsWith("human header\n"+START));assert(markdown.endsWith(END+"\nhuman footer\n"));assert(markdown.includes("人工说明"));assert(markdown.includes("catalog-"));assert(!markdown.includes("never-export-private-note"));
+ const current=await catalogPreview(env);assert.equal(current.changed,false);
+ assert.equal((await catalogApply(env,{confirm:current.confirm})).state,"unchanged");assert.equal(writes,1);
+ await assert.rejects(catalogApply(env,{confirm:p.confirm}),/重新预览/);
+ desc=JSON.stringify({"https://github.com/example/a":{description:"更新说明"}});descSha="f".repeat(40);
+ const updated=await catalogPreview(env);conflict=true;
+ await assert.rejects(catalogApply(env,{confirm:updated.confirm}),/并发编辑/);
+ assert(markdown.includes("human concurrent footer"));assert(!markdown.includes("更新说明"));assert.equal(writes,2);
+ assert.equal(raw.prepare("SELECT COUNT(*) n FROM resources").get().n,2);
+ const now=new Date();const next=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1,0,0,0));conflict=false;
+ assert.equal((await monthlyCatalog(env,next)).state,"saved");assert.equal((await monthlyCatalog(env,next)).state,"current");assert.equal(writes,3);
+ const older=await catalogPreview(env);assert.equal(older.replaceable,false);
+ await assert.rejects(catalogApply(env,{confirm:older.confirm}),/拒绝回退/);
+});

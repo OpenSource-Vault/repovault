@@ -1,4 +1,4 @@
-import {catalogRows,renderCatalog,descriptions,managedCatalog,monthWindow} from "./monthly-catalog";
+import {catalogRows,renderCatalog,descriptions,managedCatalog,monthWindow,catalogEntries,exportCatalog,START,END} from "./monthly-catalog";
 import {Database,InputError} from "./resources";
 import {inventoryPage} from "./inventory";
 import {checksum,indexSnapshot,verifyIndexBackup,previewRestore,restoreBackup} from "./backup";
@@ -205,13 +205,15 @@ export async function monthlyCatalog(env:Env&{MONTHLY_CATALOG_ENABLED?:string},d
  await identity(t);
  const old=await readCatalogFile(t,CATALOG_PATH);
  if(managedCatalog(old.raw,month)===null)return {state:"current",month};
- const curated=descriptions((await readCatalogFile(t,DESCRIPTIONS_PATH)).raw);
+ const descriptionFile=await readCatalogFile(t,DESCRIPTIONS_PATH);
+ const curated=descriptions(descriptionFile.raw);
  const rows=await catalogRows(env.DB);
  const body=await renderCatalog(rows,curated,month);
  const updated=managedCatalog(old.raw,month,body);
  if(updated===null||updated===old.raw)return {state:"current",month};
  if(new TextEncoder().encode(updated).length>1048576)throw new InputError("项目索引超过1 MiB，保留旧目录");
  await identity(t);
+ if((await readCatalogFile(t,DESCRIPTIONS_PATH)).sha!==descriptionFile.sha)throw new InputError("人工说明已变化，保留旧目录");
  let accepted=false;
  try{
   const response=await request(t,"/contents/"+CATALOG_PATH,"PUT",{message:"Refresh monthly repository catalog "+month,content:encode(updated),sha:old.sha,branch:BRANCH});
@@ -221,4 +223,72 @@ export async function monthlyCatalog(env:Env&{MONTHLY_CATALOG_ENABLED?:string},d
  const saved=await readCatalogFile(t,CATALOG_PATH);
  if(saved.raw===updated)return {state:accepted?"saved":"reconciled",month};
  throw new InputError("项目索引写入未确认或发生并发编辑，保留现有目录，后续窗口再核对");
+}
+
+type CatalogEnv=Env&{MONTHLY_CATALOG_ENABLED?:string};
+const catalogURL=WEB+"/blob/"+BRANCH+"/"+CATALOG_PATH;
+const currentMonth=(d:Date)=>d.toISOString().slice(0,7);
+function managedPart(raw:string){
+ return raw.slice(raw.indexOf(START)+START.length,raw.indexOf(END)).trim();
+}
+async function catalogPlan(env:CatalogEnv,date=new Date()){
+ if(!env.DB)throw new InputError("数据库不可用");
+ const t=token(env);await identity(t);
+ const old=await readCatalogFile(t,CATALOG_PATH),curated=await readCatalogFile(t,DESCRIPTIONS_PATH),month=currentMonth(date);
+ // Validate marker layout even if the stored month is newer.
+ const replaceable=managedCatalog(old.raw,month,undefined,true)!==null;
+ const rows=await catalogRows(env.DB),desc=descriptions(curated.raw),entries=await catalogEntries(rows,desc);
+ const body=await renderCatalog(rows,desc,month);
+ const next=replaceable?managedCatalog(old.raw,month,body,true):null;
+ if(next&&new TextEncoder().encode(next).length>1048576)throw new InputError("项目索引超过1 MiB，保留旧目录");
+ const before=managedPart(old.raw),after=next?managedPart(next):before;
+ const changed=next!==null&&before!==after;
+ const priorLines=new Set(before.split("\n")),nextLines=new Set(after.split("\n"));
+ const added=[...nextLines].filter(l=>!priorLines.has(l)),removed=[...priorLines].filter(l=>!nextLines.has(l));
+ const confirm=await checksum({month,old:old.sha,curated:curated.sha,next:next??old.raw,entries});
+ const previousMonth=before.match(/<!-- repovault:month:(\d{4}-\d{2}) -->/)?.[1]??null;
+ return {t,old,curated,next,entries,confirm,changed,month,previousMonth,replaceable,added,removed,body};
+}
+export async function catalogPreview(env:CatalogEnv,date=new Date()){
+ const p=await catalogPlan(env,date);
+ return {rows:p.entries,month:p.month,previousMonth:p.previousMonth,scheduled:env.MONTHLY_CATALOG_ENABLED==="true",url:catalogURL,confirm:p.confirm,changed:p.changed,replaceable:p.replaceable,diff:{added:p.added.length,removed:p.removed.length,addedLines:p.added.slice(0,30).map(l=>l.slice(0,500)),removedLines:p.removed.slice(0,30).map(l=>l.slice(0,500))}};
+}
+export async function catalogDownload(env:CatalogEnv,q:URLSearchParams){
+ const p=await catalogPlan(env);
+ if(q.get("confirm")!==p.confirm)throw new InputError("资源或目录已变化，请重新生成预览");
+ const category=q.get("category")||"",tag=q.get("tag")||"",format=q.get("format")||"";
+ if(category.length>60||tag.length>60||!["md","json","csv"].includes(format))throw new InputError("筛选或导出格式无效");
+ return exportCatalog(p.entries.filter(r=>(!category||r.category===category)&&(!tag||r.tags.includes(tag))),format);
+}
+export async function catalogHistory(env:CatalogEnv,page:number){
+ if(!Number.isInteger(page)||page<1||page>100)throw new InputError("历史页码无效");
+ const t=token(env);await identity(t);
+ const r=await request(t,"/commits?sha="+BRANCH+"&path="+encodeURIComponent(CATALOG_PATH)+"&per_page=6&page="+page);
+ if(!r.ok)throw new InputError("目录历史读取失败 (HTTP "+r.status+")");
+ const rows=await bounded(r);
+ if(!Array.isArray(rows)||rows.length>6)throw new InputError("目录历史格式异常");
+ const entries=rows.map((x:any)=>{
+  if(!GIT_SHA.test(x.sha||"")||typeof x.commit?.committer?.date!=="string"||!Number.isFinite(Date.parse(x.commit.committer.date)))throw new InputError("目录历史记录异常");
+  return {sha:x.sha,date:x.commit.committer.date,url:WEB+"/commit/"+x.sha};
+ });
+ return {entries,nextPage:entries.length===6&&page<100?page+1:null};
+}
+export async function catalogApply(env:CatalogEnv,input:unknown,date=new Date()){
+ if(!input||typeof input!=="object"||Array.isArray(input))throw new InputError("请先预览目录");
+ const x=input as Record<string,unknown>;
+ if(Object.keys(x).length!==1||typeof x.confirm!=="string"||!SHA.test(x.confirm))throw new InputError("请确认本次目录预览");
+ const p=await catalogPlan(env,date);
+ if(p.confirm!==x.confirm)throw new InputError("资源、月份或远端说明已变化，请重新预览");
+ if(!p.replaceable)throw new InputError("远端目录月份更新，拒绝回退");
+ if(!p.changed||!p.next)return {state:"unchanged",url:catalogURL,month:p.month};
+ await identity(p.t);
+ if((await readCatalogFile(p.t,DESCRIPTIONS_PATH)).sha!==p.curated.sha)throw new InputError("人工说明已变化，请重新预览");
+ let accepted=false;
+ try{
+  const res=await request(p.t,"/contents/"+CATALOG_PATH,"PUT",{message:"Refresh repository catalog "+p.month,content:encode(p.next),sha:p.old.sha,branch:BRANCH});
+  accepted=res.ok;await res.body?.cancel();
+ }catch{/* An uncertain write is reconciled below; never resend automatically. */}
+ const saved=await readCatalogFile(p.t,CATALOG_PATH);
+ if(saved.raw===p.next)return {state:accepted?"saved":"reconciled",url:catalogURL,month:p.month};
+ throw new InputError("目录写入未确认或发生并发编辑，请检查历史后重新预览");
 }

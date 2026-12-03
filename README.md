@@ -6,7 +6,7 @@
 
 **把分散的 GitHub 收藏整理成自己的长期资源库，把重要项目保存为可独立恢复的备份。**
 
-![Version](https://img.shields.io/badge/version-1.3.0--rc.1-536f62?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.3.1--rc.1-536f62?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-F38020?style=flat-square)
 ![GitHub Actions](https://img.shields.io/badge/GitHub-Actions-24292f?style=flat-square)
@@ -16,9 +16,9 @@
 
 </div>
 
-> **v1.3.0-rc.1 · 项目发现与 App 化界面候选**
+> **正式稳定源码版仍为 v1.2.5；v1.3.0-rc.1 已发行；v1.3.1-rc.1 为本轮候选，发行与部署以实际记录为准。** A 阶段独立索引已合并；B、C、D 候选已开发，须通过精确提交 CI、生产部署与预发行门槛。真实登录、物理设备及首次月度窗口验收仍保留。
 >
-> 项目发现、个人关注及记录、单入口设计、单项/批量备份分层已合并。PR #24 141项回归与6组浏览器检查通过，生产部署成功。最新体验修复见 [App 验收清单](docs/APP-READINESS.md)，正式稳定版仍为 v1.2.5，v1.3.0-rc.1 的发行结果以 GitHub Releases 为准；真实 iPhone 验收未完成。
+> 资源库新增项目索引、筛选导出、月度更新预览与历史；详见 [v1.3.1 验收](docs/ACCEPTANCE-1.3.1.md)。
 
 ---
 
@@ -29,7 +29,7 @@
 | 管理端 · Workers + D1 | 执行端 · Git + Python + Actions | 档案端 · JSON + Node.js |
 | 收藏、搜索、任务与状态 | 镜像、发行归档与独立恢复 | 业务快照、比较与恢复 |
 
-[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.3.0-rc.1.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/ACCEPTANCE-1.3.0.md)
+[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.3.1-rc.1.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/ACCEPTANCE-1.3.1.md)
 
 ## 目录
 
@@ -444,3 +444,8 @@ B阶段135项回归及双浏览器通过，PR #20 已合并。C/D：0016 增加�
 ## v1.3 · 统一 App 设计系统
 
 参考官方 Apple HIG（https://developer.apple.com/design/human-interface-guidelines/layout 与 lists-and-tables、tab-bars）、Google Material 3（https://developer.android.com/design/ui/mobile/guides/components/material-overview）、GitHub Primer（https://primer.style/product/ui-patterns/progressive-disclosure/）、Microsoft Fluent 2（https://fluent2.microsoft.design/components/web/react/core/accordion/usage/）。采用有限主导航、渐进披露、统一右侧 chevron、明确的任务入口和状态反馈。不复制品牌视觉资产。统一设计变量、卡片圆角、行高、层级、移动触控；首页三个指标等宽居中，组织统计为单面板2×2，桌面4列，浏览组织仓库和管理共享折叠样式。自动化首页只显示运行摘要与四个入口：单项备份（手动启动首次自动流程）、批量备份、任务控制、通知。单项与批量各自独立页面、高级选项折叠。取消首页直接展示持久队列；任务控制页按单项展开，完成/跳过收纳，暂停、恢复、安全跳过、核对、周期授权及所有后端约束保留，不删除任何记录，不中止已提交任务。新建备份后显示任务控制或返回概览。实际手机与原生封装仍待验收。
+
+
+## v1.3.1 · 项目分类与镜像索引
+
+资源库 → 项目索引：分类/标签筛选、原仓库与私有镜像链接、Releases 和归档记录、MD/JSON/CSV 导出。预览不写远端；确认刷新仅更新 `progress/README.md` 的受保护生成区域，核对预览摘要、人工说明 SHA 与目录文件 SHA，写后回读。Git 历史可追溯；并发冲突或不确定写入须重新核对，不自动重复写。原有月度调度、D1、备份权限与任务不变。未知用途不编造，导出不含私人备注字段，成功记录不等于远端实时/完整覆盖。真实登录及首次月度运行待验收。

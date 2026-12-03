@@ -107,6 +107,77 @@ export const LIBRARY = `async function openLibrary(options={}){
   for(const [value,title] of [["","全部"],["star","收藏"],["fork","Fork"],["mirror","镜像"],["snapshot","快照"],["pinned","置顶"]]){const b=btn(title,()=>{m.value=value==="pinned"?"":value;pin.value=value==="pinned"?"yes":"";load(true);},"mode-chip");b.dataset.mode=value;modeBar.append(b);}
   const capture=()=>{const filters=Object.fromEntries(params()),scroll=window.scrollY,page=offset,organize=browseGroups.open;return ()=>{resourceOwner="resources";resourceView="library";openLibrary({filters,offset:page,scroll,organize});};};
   const tools=el("div",undefined,"library-toolrow");tools.append(btn("＋ 添加",()=>{clearEdit();resourceFrom("form",capture());},"primary"),btn("批量导入",()=>resourceFrom("bulk",capture())));
+  function openCatalog(){
+   const panel=el("div",undefined,"panel library-controls catalog-panel"),summary=el("p","","muted"),feedback=el("p","","muted"),results=el("div"),pages=el("div",undefined,"pager"),diff=el("details",undefined,"app-disclosure catalog-diff"),history=el("details",undefined,"app-disclosure"),historyList=el("div"),historyPager=el("div",undefined,"pager");
+   feedback.setAttribute("role","status");
+   const [categoryLabel,category]=select("索引分类",[["","全部分类"]]),[tagLabel,tag]=select("索引标签",[["","全部标签"]]);
+   let snapshot=null,requestId=0,historyId=0,working=false,page=0;
+   const valid=()=>active()&&!sub.hidden&&sub.contains(panel);
+   const stateLabel={ "mirror-and-archive-recorded":"有镜像及归档记录","mirror-recorded":"有镜像记录","collected-only":"仅收藏","unverified":"待核验" };
+   function external(title,href){
+    if(!href)return null;
+    try{const u=new URL(href);if(u.protocol!=="https:"||u.hostname!=="github.com"||u.username||u.password||u.port)return null;}catch{return null;}
+    const a=el("a",title);a.href=href;a.target="_blank";a.rel="noopener noreferrer";return a;
+   }
+   function draw(reset=true){
+    if(!valid()||!snapshot)return;
+    if(reset)page=0;
+    const rows=snapshot.rows.filter(r=>(!category.value||r.category===category.value)&&(!tag.value||r.tags.includes(tag.value)));
+    results.replaceChildren(el("p","符合筛选 "+rows.length+" / "+snapshot.rows.length+" 项","muted"));
+    for(const r of paginate(rows,page,pages,p=>{page=p;draw(false);})){
+     const card=el("article",undefined,"repo");card.append(el("strong",r.name),el("p",r.category+" · "+(stateLabel[r.coverage]||"待核验")+(r.status==="paused"?" · 已暂停":""),"muted"),el("p",r.description));
+     const chips=el("div",undefined,"library-chips");for(const t of r.tags)chips.append(el("span",t,"library-chip"));if(r.tags.length)card.append(chips);
+     if(r.lastArchiveRecord)card.append(el("p","最近归档记录："+r.lastArchiveRecord,"muted"));
+     const links=el("div",undefined,"library-chips");for(const [title,url] of [["原仓库",r.url],["私有镜像",r.mirror],[r.mirror?"镜像 Releases":"上游 Releases",r.releases],["最近归档",r.archive]]){const a=external(title,url);if(a)links.append(a);}
+     card.append(links);results.append(card);
+    }
+    if(!rows.length)results.append(el("p","没有匹配项目","muted"));
+   }
+   const setOptions=(target,items,label)=>{const old=target.value;target.replaceChildren();for(const v of ["",...items]){const o=el("option",v||label);o.value=v;target.append(o);}if([...target.options].some(o=>o.value===old))target.value=old;};
+   async function previewCatalog(){
+    if(!valid()||working)return;const id=++requestId;working=true;refresh.disabled=true;apply.disabled=true;for(const b of exports)b.disabled=true;feedback.textContent="正在生成只读预览…";
+    try{
+     const data=await jobRequest("/api/catalog");if(!valid()||id!==requestId)return;
+     snapshot=data;summary.textContent="已保存月份："+(data.previousMonth||"未知")+" · 当前 "+data.month+" · 月度更新"+(data.scheduled?"已配置":"关闭")+" · "+(data.changed?"有目录变更":"没有目录变更");
+     setOptions(category,[...new Set(data.rows.map(r=>r.category))].sort(),"全部分类");setOptions(tag,[...new Set(data.rows.flatMap(r=>r.tags))].sort(),"全部标签");
+     diff.replaceChildren(el("summary","变更预览 · 新增 "+data.diff.added+" 行 / 移除 "+data.diff.removed+" 行"),el("p","比较受保护的生成区域；每类最多展示30行，不含区域外人工内容。","muted"));
+     for(const [label,lines] of [["新增",data.diff.addedLines],["移除",data.diff.removedLines]]){const group=el("div");group.append(el("strong",label));for(const line of lines)group.append(el("p",line,"muted"));if(!lines.length)group.append(el("p","无","muted"));diff.append(group);}
+     draw();apply.disabled=!data.changed||!data.replaceable;for(const b of exports)b.disabled=false;feedback.textContent=data.replaceable?"预览完成，未写入 GitHub。":"远端月份较新，禁止覆盖。";
+    }catch(e){if(valid()&&id===requestId){snapshot=null;results.replaceChildren();pages.replaceChildren();feedback.textContent=e.message;}}
+    finally{if(valid()&&id===requestId){working=false;refresh.disabled=false;}}
+   }
+   async function exportSelection(format){
+    if(!valid()||!snapshot||working)return;working=true;for(const b of exports)b.disabled=true;apply.disabled=true;refresh.disabled=true;
+    try{const q=new URLSearchParams({format,category:category.value,tag:tag.value,confirm:snapshot.confirm});const out=await jobRequest("/api/catalog/export?"+q);if(!valid())return;
+     const url=URL.createObjectURL(new Blob([out.body],{type:out.type})),a=el("a");a.href=url;a.download="repovault-catalog."+out.extension;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);feedback.textContent="已生成筛选后的目录文件；请妥善保存。";
+    }catch(e){if(valid())feedback.textContent=e.message;}
+    finally{if(valid()){working=false;refresh.disabled=false;for(const b of exports)b.disabled=false;apply.disabled=!snapshot?.changed||!snapshot?.replaceable;}}
+   }
+   async function publishCatalog(){
+    if(!valid()||!snapshot?.changed||!snapshot.replaceable||working)return;
+    const data=snapshot;working=true;
+    try{if(!await askAction("确认更新项目目录","仅替换私有索引仓库 progress/README.md 的受保护生成区域，不修改人工说明、生产数据或备份任务。")||!valid()||snapshot!==data)return;
+     apply.disabled=true;refresh.disabled=true;for(const b of exports)b.disabled=true;
+     const out=await jobRequest("/api/catalog/refresh",{confirm:data.confirm});if(!valid())return;
+     working=false;await previewCatalog();if(valid())feedback.textContent=out.state==="unchanged"?"目录无变更":"已更新并回读核验；可查看 Git 历史。";
+    }catch(e){if(valid()){snapshot=null;feedback.textContent=e.message+"；请重新预览。";}}
+    finally{if(valid()){working=false;refresh.disabled=false;apply.disabled=!snapshot?.changed||!snapshot?.replaceable;for(const b of exports)b.disabled=!snapshot;}}
+   }
+   async function loadHistory(n=1){
+    const id=++historyId;historyList.replaceChildren(el("p","读取 Git 历史…","muted"));historyPager.replaceChildren();
+    try{const data=await jobRequest("/api/catalog/history?page="+n);if(!valid()||id!==historyId)return;historyList.replaceChildren();for(const item of data.entries){const line=el("p");const a=external(item.sha.slice(0,12)+" · "+item.date,item.url);if(a)line.append(a);historyList.append(line);}if(!data.entries.length)historyList.append(el("p","本页无记录","muted"));if(n>1)historyPager.append(btn("上一页",()=>loadHistory(n-1)));if(data.nextPage)historyPager.append(btn("下一页",()=>loadHistory(data.nextPage)));}
+    catch(e){if(valid()&&id===historyId)historyList.replaceChildren(el("p",e.message,"muted"),btn("重试历史",()=>loadHistory(n)));}
+   }
+   const refresh=btn("生成目录预览",previewCatalog,"primary"),apply=btn("确认刷新 GitHub 目录",publishCatalog),exports=["md","json","csv"].map(v=>btn("导出 "+v.toUpperCase(),()=>exportSelection(v)));
+   apply.disabled=true;for(const b of exports)b.disabled=true;
+   category.onchange=()=>draw();tag.onchange=()=>draw();
+   const link=external("打开 GitHub 分类目录 ›","https://github.com/OpenSource-Vault/opensource-index/blob/main/progress/README.md");
+   history.append(el("summary","目录更新历史"),btn("读取历史",()=>loadHistory()),historyList,historyPager);
+   panel.append(el("p","按用途整理项目、镜像和发行记录。成功任务不代表完整覆盖；导出不含私人备注字段。","muted"),link,summary,refresh,feedback,diff,apply,categoryLabel,tagLabel,el("div",undefined,"library-toolrow"),results,pages,history);
+   panel.querySelector(".library-toolrow").append(...exports);
+   showSub("项目分类与镜像索引",panel);previewCatalog();
+  }
+  tools.append(btn("项目索引",openCatalog,"catalog-entry"));
   toolbar.append(searchForm,tools,modeBar,filterDetails,filterState);
   const catGrid=el("div",undefined,"category-grid"),tagGrid=el("div",undefined,"library-chips");
   const categories=[...data.categories].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
