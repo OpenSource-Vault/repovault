@@ -527,3 +527,20 @@ test("release priority ignores ref-only changes but requeues actual release meta
  change=true;raw.prepare("UPDATE automation_policies SET next_check=0").run();
  assert.equal((await scheduledAutomation(env)).state,"queued");assert.equal(raw.prepare("SELECT phase FROM automation_queue").get().phase,"catalog");assert.equal(calls,0);
 });
+
+test("read-only reference coverage compares branches and tags without counting archive tags as upstream missing",async t=>{
+ const {db}=fixture(t);await register(db,{url:"https://github.com/example/a",mode:"mirror"});
+ const {targetFor}=require(path.join(out,"jobs.js")),{referenceCoverage}=require(path.join(out,"inventory.js"));const target=await targetFor("example/a");
+ const env={DB:db,GITHUB_READ_TOKEN:"read-token-123456789012345",GITHUB_MIRROR_ADMIN_TOKEN:"admin-token-123456789012345"};
+ const old=global.fetch;t.after(()=>global.fetch=old);let fail=false;
+ global.fetch=async(url,opt={})=>{assert.ok(!opt.method||opt.method==="GET");const p=new URL(url).pathname;
+ if(p.endsWith("/actions/permissions"))return Response.json({enabled:false});
+ if(p==="/repos/OpenSource-Vault/"+target)return Response.json({id:123,full_name:"OpenSource-Vault/"+target,private:true,fork:false,archived:false,disabled:false,description:"RepoVault source: example/a"});
+ const upstream=p.startsWith("/repos/example/");
+ const ref=(name,sha)=>({ref:name,object:{sha:sha.repeat(40)}});
+ if(p.endsWith("/git/matching-refs/heads"))return Response.json([ref("refs/heads/main","a"),...(upstream?[ref("refs/heads/next","b")]:[])]);
+ if(p.endsWith("/git/matching-refs/tags"))return fail?new Response(null,{status:403}):Response.json([ref("refs/tags/v1",upstream?"a":"b"),...(!upstream?[ref("refs/tags/repovault-archive-1-1","c")]:[])]);
+ throw Error("Unexpected "+p);};
+ const r=await referenceCoverage(env,1);assert.equal(r.state,"different");assert.deepEqual(r.branches,{total:2,matched:1,missing:1,changed:0,preserved:0});assert.deepEqual(r.tags,{total:1,matched:0,missing:0,changed:1,preserved:1});
+ fail=true;assert.equal((await referenceCoverage(env,1)).state,"unknown");
+});

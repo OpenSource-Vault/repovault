@@ -71,6 +71,7 @@ async function openAutomation(){
    if(q.job_id)card.append(el("p","工作流请求："+q.job_id,"muted"));
    if(q.lock_id)card.append(el("p","存在未结束的请求锁；超时后仅允许核对，不重复发送。","muted"));
    if(["ready","waiting","retry"].includes(q.state)&&!q.lock_id&&(!queueHead||queueHead.id===q.id))card.append(btn("继续自动流程",()=>{selected=q.id;running=true;pump();},"primary"),btn("暂停",()=>safe(async()=>{running=false;await jobRequest("/api/automation",{action:"pause",id:q.id});await render();})));
+   if(q.next_at>Date.now()/1000)card.append(el("p","下次可检查："+new Date(q.next_at*1000).toLocaleString()+"（非保证提交时间）","muted"));
    if(q.state==="paused")card.append(btn("恢复队列",()=>safe(async()=>{await jobRequest("/api/automation",{action:"resume",id:q.id});await render();})));
    if(q.state==="blocked"||q.lock_id)card.append(btn("仅核对未确认操作",()=>safe(async()=>{if(await askAction("核对任务","只核对原目标或工作流，不重复派发。")&&active()){await jobRequest("/api/automation",{action:"reconcile",id:q.id,confirm:q.target});await render();}})));
    const policy=(data.policies||[]).find(p=>p.queue_id===q.id);

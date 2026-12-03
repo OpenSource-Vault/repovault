@@ -22,6 +22,7 @@ const server=createServer((req,res)=>{
  if(url.pathname==="/api/jobs")return response({jobs:[]});
  if(url.pathname==="/api/archives")return response({jobs:[]});
  if(url.pathname.endsWith("/operations"))return response({operations:[]});
+ if(url.pathname.endsWith("/identity"))return response({kind:"source_visible",reason:"发现源码或工程文件",fileCount:5,sourceFiles:3,sha:"a".repeat(40),branch:"main",latest:null});
  if(url.pathname.endsWith("/metadata"))return response({metadata:row});
  if(url.pathname==="/sw.js")return response("","text/javascript");
  if(url.pathname.startsWith("/api/"))return response({});
@@ -56,6 +57,7 @@ try{
   await page.getByRole("button",{name:"‹ 返回资源库",exact:true}).click();
   await page.getByRole("button",{name:"取消选择",exact:true}).click();await page.locator(".library-item").waitFor();
   await page.locator(".library-item").click();await page.getByRole("heading",{name:"资源详情",exact:true}).waitFor();
+  await page.getByRole("button",{name:"识别仓库类型",exact:true}).click();await page.getByRole("heading",{name:"可见源码 / 工程文件",exact:true}).waitFor();
   await page.getByRole("button",{name:"‹ 返回资源库",exact:true}).click();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"horizontal overflow "+width);
   await page.locator('button[data-page="manage"]').click();await page.getByRole("heading",{name:"备份与管理",exact:true}).waitFor();

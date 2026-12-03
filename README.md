@@ -293,7 +293,7 @@ npm run dev
 | **OpenSource Index** | 独立业务快照、历史恢复、备份核验证据 | [仓库](https://github.com/OpenSource-Vault/opensource-index) · [管理规范](https://github.com/OpenSource-Vault/opensource-index/blob/main/docs/POLICY.md) |
 | **OpenSource-Vault** | 组织及授权的独立镜像仓库 | [组织主页](https://github.com/OpenSource-Vault) |
 
-关联仓库为私有资源时需使用已授权 GitHub 账号访问。OpenSource Index 不等于当前 D1 资源库，二者尚未自动同步。资源库 → 更多 → 独立索引备份支持手动远程同步、快照历史、差异比较、非覆盖式恢复、逐页备份证据与项目覆盖率；首份真实快照已独立校验，具体见 [接入方案](docs/INDEX-INTEGRATION.md)。
+关联仓库为私有资源时需使用已授权 GitHub 账号访问。OpenSource Index 不等于当前 D1 资源库；支持逐项目授权的成功后快照同步及月度目录，非实时双向数据库。资源库 → 更多 → 独立索引备份支持手动远程同步、快照历史、差异比较、非覆盖式恢复、逐页备份证据与项目覆盖率；首份真实快照已独立校验，具体见 [接入方案](docs/INDEX-INTEGRATION.md)。
 
 ## 当前状态与开发路线
 
@@ -305,7 +305,7 @@ npm run dev
 | 真实增量同步与独立恢复 | 已通过（Git、一个真实附件、Index 隔离资源恢复） |
 | 数据导出、导入与移动端完整联调 | 已实现，仍需完整实测 |
 | 公开 Fork、个人 Star | 可选授权功能，未完整验收 |
-| 定时调度 | 账户免费 Cron 名额已满，关闭 |
+| 定时调度 | 生产每5分钟；逐项目授权及非零周期才持续检查 |
 | 远端 LFS | 未启用 |
 
 | 版本 | 主要目标 |
@@ -414,3 +414,8 @@ Collect thoughtfully. Preserve independently. Verify before trusting.
 ### v1.2.6 发行仓库维护
 
 [开发计划与验收范围](docs/RELEASE-AWARENESS-1.2.6.md) · 先完成原始发行信息、兼容命名与备份覆盖率，v1.3+ 不提前启动。候选代码未合并前不代表上线。
+
+
+### v1.2.6 发布候选
+
+新增可核验 Git 分支/标签覆盖、原始发行信息、原名下载映射、发行优先设置及帮助。正式发行仍以实际 Release 为准；详见 [验收清单](docs/ACCEPTANCE-1.2.6.md)。

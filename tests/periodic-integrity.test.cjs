@@ -29,7 +29,7 @@ function fixture(){
   if(p.endsWith('/releases/assets/101'))return new Response(bytes[1]);
   throw Error('Unexpected fetch '+url);
  };
- const api=load('src/inventory.ts',{'./resources':{},'./backup':{},'./targets':{inspectTarget:async()=>({state:'ready',source,target})},'./archives':{}});
+ const api=load('src/inventory.ts',{'./resources':{},'./backup':{},'./targets':{inspectTarget:async()=>({state:'ready',source,target})},'./archives':{},'./monitor':{refs(){throw Error('Audit must not read Git refs');},compareRefs(){throw Error('Audit must not compare Git refs');}}});
  const env={GITHUB_READ_TOKEN:'x'.repeat(30),DB:{prepare(){return {bind(){return {async all(){return {success:true,results:controls.unrecorded?[]:[{archive_url:web+batchTag}]}}}}}}}};
  return {api,env,controls,fetch};
 }
