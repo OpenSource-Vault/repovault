@@ -1,3 +1,4 @@
+import { RELEASE_VERSION } from "./version";
 import {personalList,personalAction} from "./discovery-personal";
 import {discoverPublic,DiscoveryError} from "./discovery";
 import {inspectRepository} from "./repository-kind";
@@ -313,7 +314,8 @@ const worker = {
       }
     }
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-    if (path === "/health") return json({ service: "repovault", version: "1.3.1-rc.1" });
+    if (path === "/health") return json({ service: "repovault", version: RELEASE_VERSION });
+    if (path === "/app-info") return json({service:"repovault",version:RELEASE_VERSION,apiRevision:1,minimumClientApiRevision:1,authentication:"same-origin-session",privateOfflineCache:false});
     if (path === "/icon-192.png") return new Response(Uint8Array.from(atob(ICON_PNG), c=>c.charCodeAt(0)), {headers:{...headers,"Content-Type":"image/png"}});
     const assets: Record<string, [string, string]> = { "/": [HTML, "text/html"], "/style.css": [CSS, "text/css"], "/app.js": [JS, "text/javascript"], "/manifest.webmanifest": [MANIFEST, "application/manifest+json"], "/icon.svg": [ICON, "image/svg+xml"], "/sw.js": [SW, "text/javascript"] };
     if (Object.hasOwn(assets, path)) {
