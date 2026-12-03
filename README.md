@@ -6,7 +6,7 @@
 
 **把分散的 GitHub 收藏整理成自己的长期资源库，把重要项目保存为可独立恢复的备份。**
 
-![Version](https://img.shields.io/badge/version-1.3.1--rc.1-536f62?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.3.2--rc.1-536f62?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-F38020?style=flat-square)
 ![GitHub Actions](https://img.shields.io/badge/GitHub-Actions-24292f?style=flat-square)
@@ -16,7 +16,7 @@
 
 </div>
 
-> **正式稳定源码版仍为 v1.2.5；v1.3.0-rc.1 已发行；v1.3.1-rc.1 为本轮候选，发行与部署以实际记录为准。** A 阶段独立索引已合并；B、C、D 候选已开发，须通过精确提交 CI、生产部署与预发行门槛。真实登录、物理设备及首次月度窗口验收仍保留。
+> **v1.3.1-rc.1 已发行并生产部署（143项回归、六组双浏览器；匿名 HTTP 受重定向限制）；v1.3.2-rc.1 为 App 基础候选，最终状态以 Actions、Cloudflare 和真机验收为准。** 正式稳定版仍为 v1.2.5。
 >
 > 资源库新增项目索引、筛选导出、月度更新预览与历史；详见 [v1.3.1 验收](docs/ACCEPTANCE-1.3.1.md)。
 
@@ -29,7 +29,7 @@
 | 管理端 · Workers + D1 | 执行端 · Git + Python + Actions | 档案端 · JSON + Node.js |
 | 收藏、搜索、任务与状态 | 镜像、发行归档与独立恢复 | 业务快照、比较与恢复 |
 
-[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.3.1-rc.1.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/ACCEPTANCE-1.3.1.md)
+[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.3.2-rc.1.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/ACCEPTANCE-1.3.2.md)
 
 ## 目录
 
@@ -449,3 +449,8 @@ B阶段135项回归及双浏览器通过，PR #20 已合并。C/D：0016 增加�
 ## v1.3.1 · 项目分类与镜像索引
 
 资源库 → 项目索引：分类/标签筛选、原仓库与私有镜像链接、Releases 和归档记录、MD/JSON/CSV 导出。预览不写远端；确认刷新仅更新 `progress/README.md` 的受保护生成区域，核对预览摘要、人工说明 SHA 与目录文件 SHA，写后回读。Git 历史可追溯；并发冲突或不确定写入须重新核对，不自动重复写。原有月度调度、D1、备份权限与任务不变。未知用途不编造，导出不含私人备注字段，成功记录不等于远端实时/完整覆盖。真实登录及首次月度运行待验收。
+
+
+## v1.3.2 · App 化基础候选
+
+保留四主导航和现有图标，增加移动安全区域与键盘适配、PWA 安装与独立窗口识别、无私人数据的离线启动页、前后台会话核对、网络异常及重定向提示、`/app-info` 版本与协议修订。仅同源网络访问，不自动重放写操作，不缓存私人资料。接口约定见 [APP-API](docs/APP-API.md)，完整验收见 [ACCEPTANCE-1.3.2](docs/ACCEPTANCE-1.3.2.md)。原生导航/签名/IPA、真实 iPhone/iPad、已登录生产验收及实际月度更新仍待核实。

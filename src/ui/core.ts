@@ -5,6 +5,34 @@ const iconPaths={"home":"M3 10 12 3l9 7v11h-6v-7H9v7H3z","library":"M4 4h4v16H4z
 Object.assign(iconPaths,{"folder":"M3 5h7l2 2h9v12H3z","phone":"M7 3h10v18H7z M11 18h2","tools":"M4 20 14 10 M14 10a5 5 0 0 0 6-6l-4 4-4-4a5 5 0 0 0 2 6 M4 4l5 5","monitor":"M3 4h18v13H3z M12 17v4m-4 0h8","globe":"M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M3 12h18 M12 3q8 9 0 18 M12 3q-8 9 0 18","brain":"M8 5a4 4 0 0 1 4-2v18a4 4 0 0 1-4-3 4 4 0 0 1-3-6 4 4 0 0 1 3-7 M16 5a4 4 0 0 0-4-2m4 2a4 4 0 0 1 3 7 4 4 0 0 1-3 6 4 4 0 0 1-4 3","book":"M3 4q5-1 9 2 4-3 9-2v16q-5-1-9 2-4-3-9-2z M12 6v16","game":"M7 7h10q3 0 4 6l1 4q-1 3-4 1l-3-3H9l-3 3q-3 2-4-1l1-4q1-6 4-6 M7 10v5m-2-2.5h4m7-1h.01m3 2h.01","lock":"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3","palette":"M12 3a9 9 0 1 0 0 18h2a2 2 0 0 0 0-4h-1a2 2 0 0 1 0-4h4a4 4 0 0 0 4-4q-2-6-9-6 M7 9h.01 M10 6h.01 M15 6h.01","bolt":"M13 2 4 14h7l-1 8 10-12h-8z","puzzle":"M3 8h5V3h5q-2 5 3 5h5v5q-5-2-5 3v5h-5q2-5-3-5H3z","tag":"M3 3h8l10 10-8 8L3 11z M7 7h.01","pin":"M9 3h6l-1 6 4 4v2H6v-2l4-4z M12 15v6","filter":"M4 6h16 M7 12h10 M10 18h4"});
 function iconNode(name){const ns="http://www.w3.org/2000/svg",s=document.createElementNS(ns,"svg"),p=document.createElementNS(ns,"path");for(const [k,v] of Object.entries({viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.65","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"}))s.setAttribute(k,v);p.setAttribute("d",iconPaths[name]||iconPaths.grid);s.append(p);return s;}
 let authenticated=false, sessionInfo=null, repos = [], generation = 0, sessionEpoch = 0, authBusy=false;
+let connectionState="checking";
+function connectionStatus(state){
+ connectionState=state;
+ const banner=$("connection-banner"),message=$("connection-message");
+ const messages={checking:"正在验证连接…",offline:"网络已断开。当前页面可能已过时；联网后重新核对，不自动提交任务。",unreachable:"暂时无法连接服务器。请检查网络后重新核对。",access:"访问验证未完成。请通过原网站登录，未自动重发任何请求。"};
+ banner.hidden=state==="ready";message.textContent=messages[state]||"";
+ $("connection-retry").disabled=state==="checking";
+}
+async function transport(path,options={}){
+ const url=new URL(path,location.origin),method=(options.method||"GET").toUpperCase(),write=method!=="GET"&&method!=="HEAD",epoch=sessionEpoch;
+ if(url.origin!==location.origin||!url.pathname.startsWith("/api/")&&url.pathname!=="/app-info")throw Error("不受支持的服务地址");
+ if(navigator.onLine===false){connectionStatus("offline");throw Error("当前离线，未发送请求");}
+ const opts={...options,cache:"no-store",credentials:"same-origin",redirect:"manual"};
+ let response;
+ try{response=await fetch(url.href,opts);}
+ catch(e){
+  if(epoch===sessionEpoch)connectionStatus(navigator.onLine===false?"offline":"unreachable");
+  throw Error(write?"请求结果未确认，请先核对实际状态，不要重复提交":"网络连接失败，请重试");
+ }
+ const type=response.headers.get("content-type")||"";
+ if(response.type==="opaqueredirect"||response.status>=300&&response.status<400||!type.toLowerCase().includes("json")&&!type.toLowerCase().startsWith("text/csv")&&!type.toLowerCase().startsWith("text/markdown")){
+  if(epoch===sessionEpoch)connectionStatus("access");
+  throw Error(write?"服务响应未确认，请登录后先核对结果":"服务器返回非预期响应，请检查访问验证");
+ }
+ if(epoch===sessionEpoch)connectionStatus(navigator.onLine===false?"offline":response.status>=500?"unreachable":"ready");
+ return response;
+}
+
 const mode = r => r.fork ? "fork" : r.full_name.split("/")[1].startsWith("mirror-") ? "mirror" : "other";
 function el(tag,text,cls){const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x;}
 let homePage=0,homeTasksExpanded=false;
@@ -32,7 +60,7 @@ async function load(){
   const g=++generation;$("notice").textContent="正在获取仓库…";$("connect").disabled=true;$("refresh").disabled=true;
   try{
     const options={headers:{},cache:"no-store"};
-    const auth=await fetch("/api/session",options);
+    const auth=await transport("/api/session",options);
     if(g!==generation)return;
     if(!auth.ok){if(auth.status===401){resetLogin("登录已过期，请重新输入访问密钥");return;}throw Error(auth.status===503?"服务端尚未配置":"无法验证访问权限");}
     sessionInfo=await auth.json();if(g!==generation)return;authenticated=true;displaySession();
@@ -67,7 +95,7 @@ async function connect(){
  const value=$("key").value;if(!value){$("notice").textContent="请输入访问密钥";return;}
  $("key").value="";authBusy=true;$("connect").disabled=true;$("notice").textContent="正在登录…";
  try{
-  const res=await fetch("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:value,days}),cache:"no-store"});
+  const res=await transport("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:value,days}),cache:"no-store"});
   if(!res.ok){const data=await res.json();throw Error(data.error||"登录失败");}
   sessionEpoch++;await load();
  }catch(e){$("notice").textContent=e.message;}
@@ -76,7 +104,7 @@ async function connect(){
 async function logout(){
  if(authBusy)return;authBusy=true;$("logout").disabled=true;
  try{
-  const res=await fetch("/api/session",{method:"DELETE",cache:"no-store"});
+  const res=await transport("/api/session",{method:"DELETE",cache:"no-store"});
   if(!res.ok)throw Error("退出未确认，请重试");
   resetLogin("已退出 · 登录会话已撤销");
  }catch(e){$("notice").textContent=e.message;}
@@ -84,15 +112,17 @@ async function logout(){
 }
 async function apiFetch(path,options){
  const session=sessionEpoch;
- const response=await fetch(path,options);
+ const response=await transport(path,options);
  if(response.status===401&&authenticated&&session===sessionEpoch)resetLogin("登录已过期，请重新输入访问密钥");
  return response;
 }
 async function restoreLogin(){
- if(authBusy)return;const session=sessionEpoch;
+ if(authBusy)return;
+ if(navigator.onLine===false){connectionStatus("offline");return;}
+ connectionStatus("checking");const session=sessionEpoch;
  authBusy=true;$("connect").disabled=true;
  try{
-  const res=await fetch("/api/session",{cache:"no-store"});
+  const res=await transport("/api/session",{cache:"no-store"});
   if(session!==sessionEpoch)return;
   if(res.ok){if(authenticated){const info=await res.json();if(session!==sessionEpoch||!authenticated)return;sessionInfo=info;displaySession();}else await load();}
   else if(res.status===401&&authenticated)resetLogin("登录已过期，请重新输入访问密钥");

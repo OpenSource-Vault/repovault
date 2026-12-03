@@ -1,13 +1,14 @@
 // Public read-only deployment check; never accept credentials or redirects.
 import assert from "node:assert/strict";
 const origin="https://repovault.abyssinian-pulsar.workers.dev";
-const version="1.3.1-rc.1";
+const version="1.3.2-rc.1";
 async function get(path){
  const r=await fetch(origin+path,{method:"GET",redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(10000)});
  if(r.status>=300&&r.status<400){await r.body?.cancel();throw Error(path+": redirect (possible Access gate); not verified");}
  return r;
 }
 const health=await get("/health");assert.equal(health.status,200,"public health unavailable");assert.equal(health.headers.get("cache-control"),"no-store");assert.deepEqual(await health.json(),{service:"repovault",version});console.log("Health version verified: "+version);
+const app=await get("/app-info");assert.equal(app.status,200);assert.equal(app.headers.get("cache-control"),"no-store");assert.deepEqual(await app.json(),{service:"repovault",version,apiRevision:1,minimumClientApiRevision:1,authentication:"same-origin-session",privateOfflineCache:false});console.log("App compatibility metadata verified");
 for(const [path,type] of [["/","text/html"],["/app.js","text/javascript"],["/style.css","text/css"],["/manifest.webmanifest","application/manifest+json"],["/sw.js","text/javascript"]]){
  const r=await get(path);assert.equal(r.status,200,path);assert.ok(r.headers.get("content-type")?.startsWith(type),path);
  assert.equal(r.headers.get("cache-control"),"no-store",path);assert.equal(r.headers.get("x-content-type-options"),"nosniff",path);assert.equal(r.headers.get("x-frame-options"),"DENY",path);assert.match(r.headers.get("content-security-policy")||"",/frame-ancestors 'none'/);

@@ -693,3 +693,26 @@ test("catalog preview, filtered exports, history and conditional refresh are iso
  const older=await catalogPreview(env);assert.equal(older.replaceable,false);
  await assert.rejects(catalogApply(env,{confirm:older.confirm}),/拒绝回退/);
 });
+
+
+test("mobile capability endpoint is versioned, public metadata only and read-only",async()=>{
+ const version=JSON.parse(fs.readFileSync(path.join(__dirname,"../package.json"),"utf8")).version;
+ const response=await worker.fetch(new Request("https://example.test/app-info"),{REPOVAULT_ACCESS_KEY:"do-not-leak",GITHUB_READ_TOKEN:"do-not-leak-token"});
+ assert.equal(response.status,200);assert.equal(response.headers.get("cache-control"),"no-store");
+ assert.deepEqual(await response.json(),{service:"repovault",version,apiRevision:1,minimumClientApiRevision:1,authentication:"same-origin-session",privateOfflineCache:false});
+ assert.equal((await worker.fetch(new Request("https://example.test/app-info",{method:"POST"}),{})).status,405);
+ const manifest=await (await worker.fetch(new Request("https://example.test/manifest.webmanifest"),{})).json();
+ assert.equal(manifest.display,"standalone");assert.equal(manifest.start_url,"/");assert.equal(manifest.scope,"/");
+ for(const icon of manifest.icons){const res=await worker.fetch(new Request("https://example.test"+icon.src),{});assert.equal(res.status,200);assert.ok(res.headers.get("content-type").startsWith(icon.type));}
+});
+test("service worker offers private-data-free offline shell only for root navigation",async()=>{
+ const {SW}=require(path.join(out,"pwa.js")),vm=require("node:vm"),listeners={};let calls=0,fail=true;
+ vm.runInNewContext(SW,{self:{location:{origin:"https://example.test"},addEventListener:(name,fn)=>listeners[name]=fn},URL,Response,fetch:async(r,o)=>{calls++;assert.equal(o.cache,"no-store");if(fail)throw Error("offline");return new Response("online",{status:200});}});
+ function dispatch(url,method="GET",mode="navigate"){let answer;listeners.fetch({request:{url,method,mode},respondWith:p=>{answer=p;}});return answer;}
+ for(const [url,method,mode] of [["https://example.test/api/session","GET","cors"],["https://example.test/api/catalog","POST","cors"],["https://other.test/","GET","navigate"],["https://example.test/?token=x","GET","navigate"],["https://example.test/","POST","navigate"],["https://example.test/app.js","GET","cors"]])assert.equal(dispatch(url,method,mode),undefined);
+ assert.equal(calls,0);
+ const offline=await dispatch("https://example.test/");
+ assert.equal(offline.status,503);assert.equal(offline.headers.get("cache-control"),"no-store");assert.match(offline.headers.get("content-security-policy"),/default-src 'none'/);
+ const body=await offline.text();assert.match(body,/当前无法连接/);assert.match(body,/href="\/"/);assert(!body.includes("<script"));
+ fail=false;assert.equal(await (await dispatch("https://example.test/")).text(),"online");assert.equal(calls,2);
+});
