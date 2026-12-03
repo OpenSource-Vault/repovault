@@ -5,7 +5,7 @@ import {chromium,webkit} from "playwright";
 const {HTML,JS,CSS}=ui;
 const row={id:1,upstream_url:"https://github.com/example/project",mode:"star",category:"开发 / iOS",tags:"Swift, AI",notes:"测试备注",status:"registered",created_at:"2026-11-30 00:00:00",language:"Swift",stars:5,checked_at:"2026-11-30",description:"Example project",license:"MIT",topics:"ios",suggested_category:"iOS",pinned:0,backed_up:0};
 const state={total:1,categories:[{name:"开发 / iOS",count:1,icon:"📱"}],tags:[{name:"Swift",count:1,color:"blue"},{name:"AI",count:1,color:"teal"}],icons:["📁","📱","🛠️"],colors:["gray","teal","blue"]};
-let writes=0;
+let writes=0,redirectSession=false,redirectFollowed=0;
 const server=createServer((req,res)=>{
  const url=new URL(req.url,"http://localhost");
  const response=(body,type="application/json")=>{res.writeHead(200,{"content-type":type});res.end(type==="application/json"?JSON.stringify(body):body);};
@@ -13,6 +13,8 @@ const server=createServer((req,res)=>{
  if(url.pathname==="/")return response(HTML,"text/html; charset=utf-8");
  if(url.pathname==="/app.js")return response(JS,"text/javascript; charset=utf-8");
  if(url.pathname==="/style.css")return response(CSS,"text/css; charset=utf-8");
+ if(url.pathname==="/api/session"&&redirectSession){res.writeHead(302,{location:"/access-login"});res.end();return;}
+ if(url.pathname==="/access-login"){redirectFollowed++;return response("Access login","text/html");}
  if(url.pathname==="/api/session")return response({duration_days:7,expires_at:1900000000});
  if(url.pathname==="/app-info")return response({service:"repovault",version:"1.3.2-rc.1",apiRevision:1,minimumClientApiRevision:1,authentication:"same-origin-session",privateOfflineCache:false});
  if(url.pathname==="/api/repositories")return response({repositories:[]});
@@ -89,11 +91,11 @@ try{
   await page.locator("#settings-back").click();await page.locator("#related-open").click();
   await page.locator("#app-version-check").click();
   await page.getByText("服务器 1.3.2-rc.1 · API r1 · 与当前网页一致",{exact:true}).waitFor();
-  await page.route("**/api/session",route=>route.fulfill({status:302,headers:{location:"/access-login"}}));
+  redirectSession=true;
   await page.evaluate(()=>window.dispatchEvent(new Event("online")));
   await page.getByText("访问验证未完成。请通过原网站登录，未自动重发任何请求。",{exact:true}).waitFor();
   assert.equal(await page.locator("#related-panel").isVisible(),true);
-  await page.unroute("**/api/session");
+  redirectSession=false;assert.equal(redirectFollowed,0,"API must not follow access redirect");
   await page.locator("#connection-retry").click();
   await page.locator("#connection-banner").waitFor({state:"hidden"});
   await page.evaluate(()=>{Object.defineProperty(navigator,"onLine",{value:false,configurable:true});window.dispatchEvent(new Event("offline"));});
