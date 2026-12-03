@@ -4,6 +4,8 @@ import Foundation
 public enum NavigationPolicy {
     public static let site = URL(string: "https://repovault.abyssinian-pulsar.workers.dev/")!
     public static let authHost = "rapid-rain-15a9.cloudflareaccess.com"
+    public static let identityHost = "dash.cloudflare.com"
+    public static let challengeHost = "challenges.cloudflare.com"
     public static let exportLimit: Int64 = 4 * 1024 * 1024
 
     public static func isHTTPS(_ url: URL) -> Bool {
@@ -24,6 +26,40 @@ public enum NavigationPolicy {
         isSite(url) || isAccess(url)
     }
 
+    // The anonymous real login trace reached /oauth2/auth, /login and a Turnstile iframe.
+    // Never allow arbitrary dashboard pages or third-party OAuth providers.
+    public static func isIdentity(_ url: URL) -> Bool {
+        guard isHTTPS(url), url.host?.lowercased() == identityHost else { return false }
+        let path = url.path
+        return path == "/login" || path.hasPrefix("/login/") ||
+            path == "/oauth2/auth" || path.hasPrefix("/oauth2/auth/") ||
+            path == "/two-factor" || path.hasPrefix("/two-factor/") ||
+            path == "/mfa" || path.hasPrefix("/mfa/")
+    }
+
+    public static func isChallenge(_ url: URL) -> Bool {
+        isHTTPS(url) && url.host?.lowercased() == challengeHost &&
+            url.path.hasPrefix("/cdn-cgi/challenge-platform/")
+    }
+
+    public static func isAuthPage(_ url: URL) -> Bool { isAccess(url) || isIdentity(url) }
+
+    public static func isAllowedResponse(_ url: URL, mainFrame: Bool, authActive: Bool) -> Bool {
+        if mainFrame { return isTrustedPage(url) || (authActive && isIdentity(url)) }
+        return authActive && (isChallenge(url) || url.absoluteString == "about:blank")
+    }
+
+    public static func isBusinessPage(_ url: URL) -> Bool {
+        isSite(url) && !url.path.hasPrefix("/cdn-cgi/access/")
+    }
+
+    // Only a short origin hostname is suitable for a user-facing diagnostic.
+    public static func diagnosticHost(_ url: URL?) -> String {
+        guard let host = url?.host?.lowercased(), host.utf8.count <= 128,
+              host.range(of: #"^[a-z0-9.-]+$"#, options: .regularExpression) != nil else { return "未知地址" }
+        return host
+    }
+
     public static func isSiteBlob(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "blob",
               let underlying = URL(string: String(url.absoluteString.dropFirst(5))) else { return false }
@@ -35,14 +71,20 @@ public enum NavigationPolicy {
     }
 
     public static func decide(url: URL, source: URL?, userLink: Bool, mainFrame: Bool,
-                              downloadRequested: Bool) -> Decision {
+                              downloadRequested: Bool, authActive: Bool = false, sourceMainFrame: Bool = true) -> Decision {
         if downloadRequested {
-            return mainFrame && source.map(isSite) == true && isSiteBlob(url) ? .download : .reject
+            return mainFrame && sourceMainFrame && source.map(isSite) == true && isSiteBlob(url) ? .download : .reject
         }
-        if isTrustedPage(url) {
-            return mainFrame ? .inside : .reject
+        if !mainFrame {
+            // WebKit may create an empty frame before loading Turnstile.
+            return authActive && (isChallenge(url) || url.absoluteString == "about:blank") ? .inside : .reject
         }
-        if mainFrame && userLink && source.map(isSite) == true && isHTTPS(url) {
+        guard sourceMainFrame else { return .reject }
+        if isTrustedPage(url) { return .inside }
+        if isIdentity(url) && authActive && source.map({ isTrustedPage($0) || isIdentity($0) }) == true {
+            return .inside
+        }
+        if userLink && source.map(isSite) == true && isHTTPS(url) && !authActive {
             return .external
         }
         return .reject
@@ -58,6 +100,8 @@ public enum NavigationPolicy {
     public static func canExport(url: URL, filename: String, size: Int64, mime: String?) -> Bool {
         guard isSiteBlob(url), exportName(filename) != nil, size >= -1, size <= exportLimit else { return false }
         let allowed = ["application/json", "text/markdown", "text/plain", "text/csv", "application/octet-stream"]
-        return mime == nil || allowed.contains(mime!.lowercased())
+        guard let mime else { return true }
+        let base = mime.split(separator: ";", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() } ?? ""
+        return allowed.contains(base)
     }
 }
