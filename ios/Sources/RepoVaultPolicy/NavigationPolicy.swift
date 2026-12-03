@@ -30,7 +30,10 @@ public enum NavigationPolicy {
     // Never allow arbitrary dashboard pages or third-party OAuth providers.
     public static func isIdentity(_ url: URL) -> Bool {
         guard isHTTPS(url), url.host?.lowercased() == identityHost else { return false }
-        let path = url.path
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              !parts.percentEncodedPath.contains("%"),
+              !parts.path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else { return false }
+        let path = parts.path
         return path == "/login" || path.hasPrefix("/login/") ||
             path == "/oauth2/auth" || path.hasPrefix("/oauth2/auth/") ||
             path == "/two-factor" || path.hasPrefix("/two-factor/") ||
