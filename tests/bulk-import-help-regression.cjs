@@ -10,7 +10,7 @@ function load(name) {
   const source = fs.readFileSync(path.join(__dirname, "../src", name + ".ts"), "utf8");
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const mod = { exports: {} }; cache.set(name, mod);
-  vm.runInThisContext("(function(require,module,exports){" + js + "\n})")(p => p.startsWith("./") ? load(p.slice(2)) : require(p), mod, mod.exports);
+  vm.runInThisContext("(function(require,module,exports){" + js + "\n})")(p => p.startsWith(".") ? load(path.posix.normalize(path.posix.join(path.posix.dirname(name),p))) : require(p), mod, mod.exports);
   return mod.exports;
 }
 const {bulkRegister,parseImportLine} = load("management");

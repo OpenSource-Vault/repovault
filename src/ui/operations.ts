@@ -386,6 +386,7 @@ $("maintenance-download").onclick=()=>{
  a.href=url;a.download="repovault-maintenance-"+maintenanceData.report.scope+".json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 function openSettings(view){
+ $("revoke-key").value="";$("revoke-notice").textContent="";$("session-security").open=false;
  clearMaintenance();
  closeChoice();
  settingsReturn="main";settingsView=view;helpEpoch++;clearIndexPreview();
