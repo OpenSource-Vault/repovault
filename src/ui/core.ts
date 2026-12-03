@@ -36,7 +36,7 @@ async function load(){
     if(g!==generation)return;
     if(!auth.ok){if(auth.status===401){resetLogin("登录已过期，请重新输入访问密钥");return;}throw Error(auth.status===503?"服务端尚未配置":"无法验证访问权限");}
     sessionInfo=await auth.json();if(g!==generation)return;authenticated=true;displaySession();
-    $("login").hidden=true;$("dashboard").hidden=false;$("logout").hidden=false;$("global-search").hidden=false;$("notice").textContent="";$("home-connection").textContent="已连接";$("home-connection").className="state-label success";
+    $("login").hidden=true;$("dashboard").hidden=false;$("logout").hidden=false;$("notice").textContent="";$("home-connection").textContent="已连接";$("home-connection").className="state-label success";
     loadRegistry();loadJobs();renderDashboardLibrary();
     const response=await apiFetch("/api/repositories",options);
     const data=await response.json();if(g!==generation)return;
@@ -57,7 +57,7 @@ function displaySession(){
 function resetLogin(message){
  closeChoice();
  cancelAction();closeGlobalSearch(false);resetBackup();homePage=0;homeTasksExpanded=false;$("home-connection").textContent="未读取";$("home-connection").className="state-label";$("home-activity").replaceChildren();$("home-pager").replaceChildren();
- generation++;sessionEpoch++;authenticated=false;sessionInfo=null;repos=[];$("list").replaceChildren();resetRegistry();resetJobs();showPage("home");$("configuration").replaceChildren();$("dashboard").hidden=true;$("logout").hidden=true;$("global-search").hidden=true;$("login").hidden=false;$("notice").textContent=message;$("connect").disabled=false;$("refresh").disabled=false;$("key").value="";displaySession();
+ generation++;sessionEpoch++;authenticated=false;sessionInfo=null;repos=[];$("list").replaceChildren();resetRegistry();resetJobs();showPage("home");$("configuration").replaceChildren();$("dashboard").hidden=true;$("logout").hidden=true;$("login").hidden=false;$("notice").textContent=message;$("connect").disabled=false;$("refresh").disabled=false;$("key").value="";displaySession();
 }
 $("login-duration").onchange=()=>{$("login-custom").hidden=$("login-duration").value!=="custom";};
 async function connect(){
@@ -107,10 +107,10 @@ $("logout").onclick=logout;$("session-change").onclick=logout;
 let registryGeneration=0, nextOffset=null, saving=false, editingId=null, registryRows=[];
 function clearEdit(){ $("resource-extra").open=false;editingId=null;$("source").disabled=false;$("register").textContent="保存登记";$("cancel-edit").hidden=true;$("resource-status").value="registered";$("resource-status").disabled=true;for(const id of ["source","category","tags","notes"])$(id).value="";$("mode").value="star";}
 function editResource(r){if(saving)return;editingId=r.id;openResource("form");$("resource-extra").open=true;$("source").value=r.upstream_url;$("source").disabled=true;$("mode").value=r.mode;$("category").value=r.category;$("tags").value=r.tags;$("notes").value=r.notes;$("resource-status").disabled=false;$("resource-status").value=r.status;$("register").textContent="保存修改";$("cancel-edit").hidden=false;$("source").scrollIntoView({block:"center"});}
-$("resource-status").disabled=true;$("cancel-edit").onclick=()=>{if(!saving){clearEdit();openLibrary();}};
+$("resource-status").disabled=true;$("cancel-edit").onclick=()=>{if(!saving){clearEdit();returnResource();}};
 function resetRegistry(){
   managementBusy=false;discoverEpoch++;$("bulk-urls").value="";$("bulk-category").value="";clearBulkPreview();$("bulk-limit").value="1000";$("discover-query").value="";$("discover-category").value="";$("discover-list").replaceChildren();$("discover-pager").replaceChildren();
-  discoveryReturn=null;resourceReturn=null;settingsReturn="main";onlineDiscoveryEpoch++;$("online-discovery-panel").replaceChildren();automationEpoch++;$("automation-panel").replaceChildren();libraryEpoch++;dashboardLibraryEpoch++;$("home-library-summary").replaceChildren();$("home-recent").replaceChildren();$("library-panel").replaceChildren();registryGeneration++;nextOffset=null;saving=false;registryRows=[];renderMirrors();clearEdit();
+  discoveryReturn=null;resourceReturn=null;settingsReturn="main";resourceOwner="resources";onlineDiscoveryEpoch++;$("online-discovery-panel").replaceChildren();automationEpoch++;$("automation-panel").replaceChildren();libraryEpoch++;dashboardLibraryEpoch++;$("home-library-summary").replaceChildren();$("home-recent").replaceChildren();$("library-panel").replaceChildren();registryGeneration++;nextOffset=null;saving=false;registryRows=[];renderMirrors();clearEdit();
   $("registry-list").replaceChildren();$("registry-notice").textContent="";resourceView="menu";mirrorView="menu";resourceDetail=mirrorDetail=null;renderResource();renderMirrors();
   $("registry-more").hidden=true;$("register").disabled=false;
   for(const id of ["source","category","tags","notes"])$(id).value="";
@@ -138,13 +138,12 @@ async function saveResource(){
     const res=await apiFetch(id===null?"/api/resources":"/api/resources/"+id,{method:id===null?"POST":"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
     if(session!==sessionEpoch||!authenticated)return;
     if(!res.ok)throw Error(res.status===409?"这个仓库已登记":res.status===503?"数据库尚未配置":res.status===400?"请检查仓库链接和字段长度":"保存失败");
-    clearEdit();openResource("all");
-    await loadRegistry();
+    clearEdit();await loadRegistry();if(session===sessionEpoch&&authenticated&&resourceView==="form")returnResource();
     if(session===sessionEpoch)$("registry-notice").textContent="保存成功（未触发备份）";
   }catch(e){if(session===sessionEpoch)$("registry-notice").textContent=e.message;}
   finally{if(session===sessionEpoch){saving=false;$("register").disabled=false;}}
 }
-$("register").onclick=saveResource;$("registry-refresh").onclick=()=>resourceView==="library"?openLibrary():resourceView==="discovery"?openOnlineDiscovery({refresh:true}):loadRegistry();$("registry-more").onclick=()=>loadRegistry(true);
+$("register").onclick=saveResource;$("registry-refresh").onclick=()=>resourceView==="library"?(resourceOwner==="manage"?$("library-panel").querySelector("[data-taxonomy-refresh]")?.click():openLibrary()):resourceView==="discovery"?openOnlineDiscovery({refresh:true}):loadRegistry();$("registry-more").onclick=()=>loadRegistry(true);
 
 async function exportRegistry(format){
   if(!authenticated)return;
@@ -265,21 +264,22 @@ async function refreshMirror(id){
 $("jobs-refresh").onclick=loadJobs;
 
 const pages=["home","resources","manage","mirrors","jobs","settings"];
-let currentPage="home",discoveryReturn=null,resourceReturn=null,settingsReturn="main";
-function returnResource(){if(resourceView==="discovery"&&discoveryReturn){const back=discoveryReturn;discoveryReturn=null;back();return;}if(resourceReturn){const back=resourceReturn;resourceReturn=null;back();return;}clearEdit();resourceView="menu";showPage("resources");}
+let currentPage="home",discoveryReturn=null,resourceReturn=null,settingsReturn="main",resourceOwner="resources";
+function syncMainNav(){const page=currentPage==="resources"?resourceOwner:["mirrors","jobs"].includes(currentPage)?"manage":currentPage;for(const b of $("bottom-nav").querySelectorAll("button[data-page]")){if(b.dataset.page===page)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");}}
+function managedResource(view,setup){resourceOwner="manage";resourceView=view;showPage("resources",{skipLibrary:true});resourceFrom(view,()=>showPage("manage"),setup);}
+function managedTaxonomy(kind){resourceOwner="manage";resourceView="library";showPage("resources",{skipLibrary:true});resourceReturn=()=>showPage("manage");openLibrary({taxonomy:kind});}
+function returnResource(){if(resourceView==="discovery"&&discoveryReturn){const back=discoveryReturn;discoveryReturn=null;back();return;}if(resourceReturn){const back=resourceReturn;resourceReturn=null;back();return;}clearEdit();resourceOwner="resources";resourceView="menu";showPage("resources");}
 function resourceFrom(view,back,setup){resourceReturn=back;openResource(view);if(setup)setup();}
-function showPage(page){
+function showPage(page,options={}){
  closeChoice();
   if(!pages.includes(page))return;
   if(globalSearchOpen)closeGlobalSearch(false);
   if(page!=="resources"){clearIndexPreview();if(resourceView==="discovery"){onlineDiscoveryEpoch++;$("online-discovery-panel").replaceChildren();resourceView="menu";}}
   currentPage=page;
   for(const name of pages)$("page-"+name).hidden=name!==page;
-  for(const b of $("bottom-nav").querySelectorAll("button[data-page]")){
-    if(b.dataset.page===(["mirrors","jobs"].includes(page)?"manage":page))b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
-  }
+  syncMainNav();
   document.querySelector(".intro").hidden=page!=="home";
-  if(page==="resources"){if(authenticated&&(resourceView==="menu"||resourceView==="library")){openLibrary();}else renderResource();}
+  if(page==="resources"){if(!options.skipLibrary&&authenticated&&(resourceView==="menu"||resourceView==="library")){openLibrary();}else renderResource();}
   if(page==="mirrors")renderMirrors();
   if(page==="jobs")renderJobMenu();
   if(page==="settings"&&authenticated)openSettings("main");
@@ -299,14 +299,14 @@ function openResource(view){clearIndexPreview();resourceView=view;resourceDetail
 function renderResource(){
  const menu=$("resource-menu"),body=$("resource-body"),list=$("registry-list");menu.hidden=resourceView!=="menu";body.hidden=resourceView==="menu";menu.replaceChildren();
  $("resource-back").hidden=resourceView==="library";$("resource-back").textContent=resourceDetail!==null?"‹ 返回资源列表":resourceView==="discovery"?"‹ 返回上一页":resourceReturn?"‹ 返回上一页":"‹ 返回资源库";
- $("resource-title").textContent=resourceView==="form"?(editingId?"编辑资源":"添加资源"):resourceView==="all"?"全部登记":resourceView==="library"?"资源库":resourceView==="bulk"?"批量添加":resourceView==="index"?"独立索引备份":resourceView==="index-history"?"历史快照与恢复":resourceView==="inventory"?"备份清单":resourceView==="sync-status"?"同步与更新提醒":resourceView==="coverage"?"项目备份完整性":resourceView==="automation"?"自动化备份中心":resourceView==="discovery"?"项目发现":"资源库";
+ $("resource-title").textContent=resourceView==="form"?(editingId?"编辑资源":"添加资源"):resourceView==="all"?"全部登记":resourceView==="library"?"资源库":resourceView==="bulk"?"批量添加":resourceView==="index"?"独立索引备份":resourceView==="index-history"?"历史快照与恢复":resourceView==="inventory"?"备份清单":resourceView==="sync-status"?"同步与更新提醒":resourceView==="export"?"导出资料":resourceView==="coverage"?"项目备份完整性":resourceView==="automation"?"自动化备份中心":resourceView==="discovery"?"项目发现":"资源库";
  if(resourceView!=="library"){$("library-panel").hidden=true;$("library-panel").replaceChildren();}
  $("online-discovery-panel").hidden=resourceView!=="discovery";
  if(resourceView!=="discovery"){$("online-discovery-panel").replaceChildren();onlineDiscoveryEpoch++;}
  $("automation-panel").hidden=resourceView!=="automation";
  if(resourceView!=="automation")$("automation-panel").replaceChildren();
  if(resourceView==="menu"){
-  menu.append(menuTile("项目发现","search","GitHub 在线搜索与收藏",openOnlineDiscovery),menuTile("添加资源","plus","仅填写链接和管理方式",()=>{clearEdit();openResource("form");}),menuTile("全部登记","list",registryRows.length+" 条已加载",()=>openResource("all")),menuTile("智能资源管理","grid","分类、标签、置顶与批量编辑",openLibrary),menuTile("导出资料","download","JSON / CSV / Markdown",()=>openResource("export")),menuTile("批量添加","plus","AI 分类、标签 · 自定义数量",()=>openResource("bulk")),menuTile("独立索引备份","archive","业务快照 · OpenSource Index",()=>openResource("index")));
+  return;
   return;
  }
  $("library-panel").hidden=resourceView!=="library";
@@ -334,11 +334,11 @@ async function renderDashboardLibrary(){
   const [data,rows]=await Promise.all([jobRequest("/api/library"),jobRequest("/api/library/search?sort=newest")]);if(!valid())return;
   const grid=el("div",undefined,"dashboard-metrics");
   for(const [title,value,ic] of [["已登记资源",data.total,"library"],["分类",data.categories.length,"folder"],["标签",data.tags.length,"tag"]]){
-   const tile=el("button",undefined,"dashboard-metric");tile.append(iconNode(ic),el("span",title,"muted"),el("strong",String(value)));tile.onclick=()=>{resourceView="menu";showPage("resources");};grid.append(tile);
+   const tile=el("div",undefined,"dashboard-metric");tile.append(iconNode(ic),el("span",title,"muted"),el("strong",String(value)));grid.append(tile);
   }
   summary.replaceChildren(grid);
-  const head=el("div",undefined,"section-head"),all=el("button","查看资源库","text-action");all.onclick=()=>{resourceView="menu";showPage("resources");};head.append(el("h3","资源速览"),all);recent.replaceChildren(head);
-  for(const row of rows.resources.slice(0,3))recent.append(compactRow(row.upstream_url.replace("https://github.com/",""),modeLabel(row.mode)+" · "+row.category,()=>{resourceView="menu";showPage("resources");openLibrary({detail:row});}));
+  const head=el("div",undefined,"section-head");head.append(el("h3","最近收藏"));recent.replaceChildren(head);
+  for(const row of rows.resources.slice(0,3))recent.append(compactRow(row.upstream_url.replace("https://github.com/",""),modeLabel(row.mode)+" · "+row.category,()=>{resourceOwner="home";resourceView="library";showPage("resources",{skipLibrary:true});openLibrary({detail:row,back:()=>showPage("home")});}));
   if(!rows.resources.length)recent.append(el("p","还没有登记资源，可先添加或批量导入。","muted"));
  }catch(e){if(valid()){summary.replaceChildren(el("p","资源统计暂不可用","muted"));recent.replaceChildren(el("p","资源读取失败，请刷新重试。","muted"));}}
 }

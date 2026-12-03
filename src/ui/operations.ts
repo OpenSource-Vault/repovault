@@ -138,7 +138,7 @@ async function discover(offset=0,filters){
   $("global-search-page").scrollTop=0;
  }catch(e){if(session===sessionEpoch&&seq===discoverEpoch&&globalSearchOpen)$("discover-status").textContent=e.message;}
 }
-$("global-search").onclick=openGlobalSearch;
+
 $("search-close").onclick=()=>closeGlobalSearch();
 $("search-back").onclick=searchBack;
 $("discover-form").onsubmit=e=>{e.preventDefault();document.activeElement?.blur();discover();};
@@ -173,10 +173,11 @@ function taskState(j){if(["dispatching","submitted","unknown"].includes(j.state)
 function taskRows(type){return type==="archive"?archiveJobs:mirrorJobs.filter(j=>type==="publish"?j.publish:!j.publish);}
 function openJobs(view){jobView=view;jobDetail=null;jobPage=0;jobStatus="all";renderJobMenu();window.scrollTo(0,0);}
 function renderJobMenu(){
- const navigate=(view,fn)=>{resourceView=view;showPage("resources");resourceFrom(view,()=>showPage("manage"),fn);};
- $("manage-primary").replaceChildren(menuTile("自动化备份","clock","一次登记，首次备份流水线",()=>{resourceView="automation";showPage("resources");resourceReturn=()=>showPage("manage");openAutomation();}),menuTile("独立镜像","mirror","代码与历史",()=>{openMirror("mirror");showPage("mirrors");}),menuTile("发行归档","archive","Release 与附件",()=>startArchive()),menuTile("监控与同步","clock","手动检查更新",()=>navigate("sync-status",()=>loadSyncStatus(0))),menuTile("恢复验证","check","成功代码任务中的恢复入口",()=>{openJobs("publish");showPage("jobs");loadJobs();}));
- $("manage-tools").replaceChildren(menuTile("独立索引备份","library","业务数据快照",()=>navigate("index")),menuTile("历史快照与恢复","clock","核验并恢复缺失数据",()=>navigate("index-history",()=>loadIndexHistory(1))),menuTile("备份清单","list","核对已保存数据",()=>navigate("inventory",()=>loadInventoryProjects(0))),menuTile("项目备份完整性","check","扫描已知覆盖范围",()=>navigate("coverage",()=>loadCoverageProjects(0))));
- const tasks=$("manage-tasks");tasks.replaceChildren(menuTile("发行文件备份","archive","全部 / 最新 / 指定版本",()=>startArchive()));for(const [kind,label,icon] of taskKinds){const rows=taskRows(kind);tasks.append(menuTile(label,icon,rows.length+" 条近期 · "+rows.filter(j=>taskState(j)==="active").length+" 待核对",()=>{openJobs(kind);showPage("jobs");loadJobs();}));}
+ const navigate=managedResource;
+ $("manage-primary").replaceChildren(menuTile("自动化备份","clock","一次登记，首次备份流水线",()=>navigate("automation",openAutomation)),menuTile("发行归档","archive","Release 与附件",()=>startArchive()),menuTile("监控与同步","clock","手动检查更新",()=>navigate("sync-status",()=>loadSyncStatus(0))));
+ $("manage-tools").replaceChildren(menuTile("历史快照与恢复","clock","核验并恢复缺失数据",()=>navigate("index-history",()=>loadIndexHistory(1))),menuTile("备份清单","list","核对已保存数据",()=>navigate("inventory",()=>loadInventoryProjects(0))),menuTile("项目备份完整性","check","扫描已知覆盖范围",()=>navigate("coverage",()=>loadCoverageProjects(0))));
+ $("manage-resource-tools").replaceChildren(menuTile("分类管理","folder","名称、图标、迁移",()=>managedTaxonomy("category")),menuTile("标签管理","tag","颜色、重命名、合并",()=>managedTaxonomy("tag")),menuTile("导出资料","download","JSON / CSV / Markdown",()=>navigate("export")),menuTile("独立索引备份","library","OpenSource Index 业务快照",()=>navigate("index")));
+ const tasks=$("manage-tasks");tasks.replaceChildren();for(const [kind,label,icon] of taskKinds){const rows=taskRows(kind);tasks.append(menuTile(label,icon,rows.length+" 条近期 · "+rows.filter(j=>taskState(j)==="active").length+" 待核对",()=>{openJobs(kind);showPage("jobs");loadJobs();}));}
  $("manage-tasks-back").hidden=jobView!=="menu";
  $("jobs-refresh").hidden=jobView==="archive-create";
  renderHomeActivity();
@@ -323,7 +324,7 @@ async function loadConfiguration(){
   }catch(e){if(session===sessionEpoch&&seq===configurationSequence&&authenticated)$("configuration").textContent=e.message;}
   finally{if(seq===configurationSequence)$("config-refresh").disabled=false;}
 }
-for(const b of $("bottom-nav").querySelectorAll("button[data-page]"))b.onclick=()=>{const p=b.dataset.page;discoveryReturn=null;resourceReturn=null;if(p==="resources"){clearEdit();resourceView="menu";}showPage(p);};
+for(const b of $("bottom-nav").querySelectorAll("button[data-page]"))b.onclick=()=>{const p=b.dataset.page;discoveryReturn=null;resourceReturn=null;resourceOwner="resources";if(p==="resources"){clearEdit();resourceView="menu";}showPage(p);};
 
 $("manage-saved-back").onclick=$("manage-tasks-back").onclick=()=>showPage("manage");
 $("mirrors-refresh").onclick=()=>loadRegistry();
@@ -333,9 +334,9 @@ let backupData=null,backupProof=null,backupEpoch=0,backupBusy=false,auditCursor=
 let settingsView="main",helpGroup=null,helpQuestion=null,helpEpoch=0,indexEpoch=0,indexData=null,indexBusy=false,indexConnectionEpoch=0,indexHistoryEpoch=0,indexHistoryPage=1,indexHistoryRows=[],indexDetailData=null,indexRestoreBusy=false;
 function openSettings(view){
  closeChoice();
- if(view==="backup"||view==="audit")settingsReturn=settingsView==="account"?"account":"main";settingsView=view;helpEpoch++;clearIndexPreview();
+ settingsReturn="main";settingsView=view;helpEpoch++;clearIndexPreview();
  $("settings-main").hidden=view!=="main";$("settings-detail").hidden=view==="main";
- $("backup-panel").hidden=view!=="backup";$("audit-panel").hidden=view!=="audit";$("help-panel").hidden=view!=="help";$("account-panel").hidden=view!=="account";$("appearance-panel").hidden=view!=="appearance";$("related-panel").hidden=view!=="related";$("settings-back").textContent=["backup","audit"].includes(view)&&settingsReturn==="account"?"‹ 返回账户与安全":"‹ 返回设置";window.scrollTo(0,0);
+ $("backup-panel").hidden=view!=="backup";$("audit-panel").hidden=view!=="audit";$("help-panel").hidden=view!=="help";$("account-panel").hidden=view!=="account";$("appearance-panel").hidden=view!=="appearance";$("related-panel").hidden=view!=="related";$("settings-back").textContent="‹ 返回设置";window.scrollTo(0,0);
 }
 function resetBackup(){
  clearIndexPreview();
@@ -345,7 +346,7 @@ function resetBackup(){
  $("backup-restore").disabled=true;$("backup-preview").disabled=false;$("backup-download").disabled=false;
  $("audit-list").replaceChildren();$("audit-notice").textContent="";$("audit-more").hidden=true;
 }
-$("settings-back").onclick=()=>{if(settingsView==="help"){helpBack();return;}openSettings(["backup","audit"].includes(settingsView)?settingsReturn:"main");};
+$("settings-back").onclick=()=>{if(settingsView==="help"){helpBack();return;}openSettings("main");};
 $("account-open").onclick=()=>{openSettings("account");loadConfiguration();};
 $("appearance-open").onclick=()=>openSettings("appearance");
 $("related-open").onclick=()=>openSettings("related");
@@ -374,13 +375,13 @@ function helpRow(title,desc,action){
 }
 function helpGo(target){
  if(target==="home"){showPage("home");return;}
- if(target==="search"){openGlobalSearch();return;}
- if(["add","bulk","export"].includes(target)){showPage("resources");if(target==="add")clearEdit();openResource({add:"form",bulk:"bulk",export:"export"}[target]);return;}
+ if(target==="search"){resourceOwner="resources";resourceView="menu";showPage("resources");return;}
+ if(target==="export"){managedResource("export");return;}if(["add","bulk"].includes(target)){resourceOwner="resources";resourceView=target==="add"?"form":"bulk";if(target==="add")clearEdit();showPage("resources");resourceFrom(resourceView,()=>{resourceView="menu";showPage("resources");});return;}
  if(target==="saved"){showPage("manage");return;}
  if(target==="release"){startArchive();return;}
  if(target==="tasks"){showPage("manage");return;}if(target==="history"){openJobs("archive");showPage("jobs");loadJobs();return;}
- if(target==="library"){showPage("resources");openLibrary();return;}
- if(target==="index"){showPage("resources");openResource("index");return;}
+ if(target==="library"){resourceOwner="resources";resourceView="menu";showPage("resources");return;}
+ if(target==="index"){managedResource("index");return;}
  if(target==="backup"||target==="audit"){openSettings(target);if(target==="audit")loadAudit(false);}
 }
 function helpCopy(box,label,value){
@@ -469,8 +470,6 @@ function summarizeCoverage(releases,records,complete){
  return {counts,versions,complete};
 }
 function coverageActive(){return authenticated&&currentPage==="resources"&&resourceView==="coverage";}
-$("coverage-open").onclick=()=>{openResource("coverage");loadCoverageProjects(0);};
-$("coverage-back").onclick=()=>openResource("index");
 async function loadCoverageProjects(offset){
  if(!coverageActive())return;
  const seq=++coverageEpoch,session=sessionEpoch,valid=()=>seq===coverageEpoch&&session===sessionEpoch&&coverageActive(),list=$("coverage-list"),pager=$("coverage-pager"),notice=$("coverage-notice");
@@ -585,9 +584,7 @@ function renderRecoveryLinks(j,list){
 }
 
 function syncStatusActive(){return authenticated&&currentPage==="resources"&&resourceView==="sync-status";}
-$("sync-status-open").onclick=()=>{openResource("sync-status");loadSyncStatus(0);};
-$("sync-status-back").onclick=()=>openResource("index");
-$("sync-status-preview").onclick=()=>{openResource("index");$("index-preview").click();};
+$("sync-status-preview").onclick=()=>{managedResource("index");$("index-preview").click();};
 function showSyncStatus(s){
  const states={unchecked:"尚未检查",checking:"检查中或待核对",current:"当前内容已备份",changed:"当前内容需要备份",saved:"已保存",unchanged:"相同内容已存在",reconciled:"远端已核对",unknown:"待核验"};
  const box=$("sync-status-summary");
@@ -632,8 +629,6 @@ $("sync-status-check").onclick=async()=>{
 };
 
 function inventoryActive(){return authenticated&&currentPage==="resources"&&resourceView==="inventory";}
-$("inventory-open").onclick=()=>{openResource("inventory");loadInventoryProjects(0);};
-$("inventory-back").onclick=()=>openResource("index");
 async function loadInventoryProjects(offset){
  if(!inventoryActive()||inventoryBusy)return;
  const seq=++inventoryEpoch,session=sessionEpoch,list=$("inventory-list"),pager=$("inventory-pager"),notice=$("inventory-notice");

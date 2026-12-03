@@ -2,7 +2,7 @@ export const DISCOVERY = `let onlineDiscoveryEpoch=0;
 function openOnlineDiscovery(options={}){
  if(!authenticated)return;
  if(!options.refresh){const origin=currentPage;discoveryReturn=typeof options.back==="function"?options.back:()=>{if(origin==="resources"){resourceView="menu";showPage("resources");}else showPage(origin);};}
- resourceView="discovery";showPage("resources");openResource("discovery");
+ resourceOwner="home";resourceView="discovery";showPage("resources");openResource("discovery");
  const root=$("online-discovery-panel"),epoch=++onlineDiscoveryEpoch,session=sessionEpoch;
  const active=()=>authenticated&&session===sessionEpoch&&epoch===onlineDiscoveryEpoch&&currentPage==="resources"&&resourceView==="discovery"&&root.isConnected;
  const form=el("form",undefined,"panel discovery-form"),filter=el("details"),fields=el("div",undefined,"discovery-fields"),status=el("p","从 GitHub 实时搜索公开项目，与本地资源库搜索独立。","muted"),results=el("div"),pager=el("div",undefined,"pager"),actions=el("div",undefined,"panel discovery-actions");
