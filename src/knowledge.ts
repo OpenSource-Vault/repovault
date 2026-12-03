@@ -54,11 +54,12 @@ export async function knowledgeExport(db:Database,q:URLSearchParams){
   if(!r)throw new InputError("笔记不存在");return {body:markdown(r),extension:"md",filename:"repovault-note-"+r.id+".md",type:"text/markdown;charset=utf-8"};
  }
  if(q.get("format")!=="json")throw new InputError("无效导出格式");
- const rows=await all<Row>(db,"SELECT "+COLS+" FROM knowledge_revisions ORDER BY id,revision LIMIT 3001");
+ const key=q.get("id");const rows=key?await all<Row>(db,"SELECT "+COLS+" FROM knowledge_revisions WHERE id=? ORDER BY revision",id(key)):await all<Row>(db,"SELECT "+COLS+" FROM knowledge_revisions ORDER BY id,revision LIMIT 3001");
+ if(key&&!rows.length)throw new InputError("笔记不存在");
  if(rows.length>3000)throw new InputError("知识库超过容量限制");
  const payload={format:"repovault-knowledge",schemaVersion:1,rows:rows.map(publicRow)},bundle={payload,sha256:await checksum(payload)};
  if(bytes(bundle)>MAX_BYTES)throw new InputError("知识库超过1 MiB，按单笔记分批导出");
- return {body:JSON.stringify(bundle,null,2),extension:"json",filename:"repovault-knowledge.json",type:"application/json"};
+ return {body:JSON.stringify(bundle),extension:"json",filename:key?"repovault-note-"+key+".json":"repovault-knowledge.json",type:"application/json"};
 }
 async function importPlan(db:Database,bundle:unknown){
  const wrapper=object(bundle),payload=object(wrapper.payload);
