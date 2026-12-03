@@ -108,7 +108,7 @@ export const LIBRARY = `async function openLibrary(options={}){
   const capture=()=>{const filters=Object.fromEntries(params()),scroll=window.scrollY,page=offset,organize=browseGroups.open;return ()=>{resourceOwner="resources";resourceView="library";openLibrary({filters,offset:page,scroll,organize});};};
   const tools=el("div",undefined,"library-toolrow");tools.append(btn("＋ 添加",()=>{clearEdit();resourceFrom("form",capture());},"primary"),btn("批量导入",()=>resourceFrom("bulk",capture())));
   function openCatalog(){
-   const panel=el("div",undefined,"panel library-controls"),summary=el("p","","muted"),feedback=el("p","","muted"),results=el("div"),pages=el("div",undefined,"pager"),diff=el("details"),history=el("details"),historyList=el("div"),historyPager=el("div",undefined,"pager");
+   const panel=el("div",undefined,"panel library-controls catalog-panel"),summary=el("p","","muted"),feedback=el("p","","muted"),results=el("div"),pages=el("div",undefined,"pager"),diff=el("details",undefined,"app-disclosure catalog-diff"),history=el("details",undefined,"app-disclosure"),historyList=el("div"),historyPager=el("div",undefined,"pager");
    feedback.setAttribute("role","status");
    const [categoryLabel,category]=select("索引分类",[["","全部分类"]]),[tagLabel,tag]=select("索引标签",[["","全部标签"]]);
    let snapshot=null,requestId=0,historyId=0,working=false,page=0;
@@ -177,7 +177,7 @@ export const LIBRARY = `async function openLibrary(options={}){
    panel.querySelector(".library-toolrow").append(...exports);
    showSub("项目分类与镜像索引",panel);previewCatalog();
   }
-  tools.append(btn("项目索引",openCatalog));
+  tools.append(btn("项目索引",openCatalog,"catalog-entry"));
   toolbar.append(searchForm,tools,modeBar,filterDetails,filterState);
   const catGrid=el("div",undefined,"category-grid"),tagGrid=el("div",undefined,"library-chips");
   const categories=[...data.categories].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
