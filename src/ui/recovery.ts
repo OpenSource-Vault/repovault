@@ -253,7 +253,7 @@ installChoices();
 
 $("home-add").onclick=()=>{showPage("resources");clearEdit();openResource("form");};
 $("settings-data-shortcut").onclick=()=>openSettings("backup");$("settings-audit-shortcut").onclick=()=>{openSettings("audit");loadAudit(false);};
-$("home-bulk").onclick=()=>{showPage("resources");openResource("bulk");};$("home-library").onclick=()=>{resourceView="menu";showPage("resources");};$("home-manage").onclick=()=>showPage("manage");
+$("home-bulk").onclick=()=>{showPage("resources");openResource("bulk");};$("home-library").onclick=()=>{resourceView="menu";showPage("resources");};$("home-manage").onclick=()=>showPage("manage");$("home-discovery").onclick=openOnlineDiscovery;
 $("home-tasks").onclick=()=>{homeTasksExpanded=!homeTasksExpanded;renderHomeActivity();};
 renderResource();renderMirrors();renderJobMenu();
 restoreLogin();

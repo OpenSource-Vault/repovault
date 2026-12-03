@@ -110,7 +110,7 @@ function editResource(r){if(saving)return;editingId=r.id;openResource("form");$(
 $("resource-status").disabled=true;$("cancel-edit").onclick=()=>{if(!saving){clearEdit();openLibrary();}};
 function resetRegistry(){
   managementBusy=false;discoverEpoch++;$("bulk-urls").value="";$("bulk-category").value="";clearBulkPreview();$("bulk-limit").value="1000";$("discover-query").value="";$("discover-category").value="";$("discover-list").replaceChildren();$("discover-pager").replaceChildren();
-  automationEpoch++;$("automation-panel").replaceChildren();libraryEpoch++;dashboardLibraryEpoch++;$("home-library-summary").replaceChildren();$("home-recent").replaceChildren();$("library-panel").replaceChildren();registryGeneration++;nextOffset=null;saving=false;registryRows=[];renderMirrors();clearEdit();
+  onlineDiscoveryEpoch++;$("online-discovery-panel").replaceChildren();automationEpoch++;$("automation-panel").replaceChildren();libraryEpoch++;dashboardLibraryEpoch++;$("home-library-summary").replaceChildren();$("home-recent").replaceChildren();$("library-panel").replaceChildren();registryGeneration++;nextOffset=null;saving=false;registryRows=[];renderMirrors();clearEdit();
   $("registry-list").replaceChildren();$("registry-notice").textContent="";resourceView="menu";mirrorView="menu";resourceDetail=mirrorDetail=null;renderResource();renderMirrors();
   $("registry-more").hidden=true;$("register").disabled=false;
   for(const id of ["source","category","tags","notes"])$(id).value="";
@@ -144,7 +144,7 @@ async function saveResource(){
   }catch(e){if(session===sessionEpoch)$("registry-notice").textContent=e.message;}
   finally{if(session===sessionEpoch){saving=false;$("register").disabled=false;}}
 }
-$("register").onclick=saveResource;$("registry-refresh").onclick=()=>resourceView==="library"?openLibrary():loadRegistry();$("registry-more").onclick=()=>loadRegistry(true);
+$("register").onclick=saveResource;$("registry-refresh").onclick=()=>resourceView==="library"?openLibrary():resourceView==="discovery"?openOnlineDiscovery():loadRegistry();$("registry-more").onclick=()=>loadRegistry(true);
 
 async function exportRegistry(format){
   if(!authenticated)return;
@@ -297,12 +297,14 @@ function openResource(view){clearIndexPreview();resourceView=view;resourceDetail
 function renderResource(){
  const menu=$("resource-menu"),body=$("resource-body"),list=$("registry-list");menu.hidden=resourceView!=="menu";body.hidden=resourceView==="menu";menu.replaceChildren();
  $("resource-back").hidden=resourceView==="library";$("resource-back").textContent=resourceDetail!==null?"‹ 返回资源列表":"‹ 返回资源库";
- $("resource-title").textContent=resourceView==="form"?(editingId?"编辑资源":"添加资源"):resourceView==="all"?"全部登记":resourceView==="library"?"资源库":resourceView==="bulk"?"批量添加":resourceView==="index"?"独立索引备份":resourceView==="index-history"?"历史快照与恢复":resourceView==="inventory"?"备份清单":resourceView==="sync-status"?"同步与更新提醒":resourceView==="coverage"?"项目备份完整性":resourceView==="automation"?"自动化备份中心":"资源库";
+ $("resource-title").textContent=resourceView==="form"?(editingId?"编辑资源":"添加资源"):resourceView==="all"?"全部登记":resourceView==="library"?"资源库":resourceView==="bulk"?"批量添加":resourceView==="index"?"独立索引备份":resourceView==="index-history"?"历史快照与恢复":resourceView==="inventory"?"备份清单":resourceView==="sync-status"?"同步与更新提醒":resourceView==="coverage"?"项目备份完整性":resourceView==="automation"?"自动化备份中心":resourceView==="discovery"?"项目发现":"资源库";
  if(resourceView!=="library"){$("library-panel").hidden=true;$("library-panel").replaceChildren();}
+ $("online-discovery-panel").hidden=resourceView!=="discovery";
+ if(resourceView!=="discovery"){$("online-discovery-panel").replaceChildren();onlineDiscoveryEpoch++;}
  $("automation-panel").hidden=resourceView!=="automation";
  if(resourceView!=="automation")$("automation-panel").replaceChildren();
  if(resourceView==="menu"){
-  menu.append(menuTile("添加资源","plus","仅填写链接和管理方式",()=>{clearEdit();openResource("form");}),menuTile("全部登记","list",registryRows.length+" 条已加载",()=>openResource("all")),menuTile("智能资源管理","grid","分类、标签、置顶与批量编辑",openLibrary),menuTile("导出资料","download","JSON / CSV / Markdown",()=>openResource("export")),menuTile("批量添加","plus","AI 分类、标签 · 自定义数量",()=>openResource("bulk")),menuTile("独立索引备份","archive","业务快照 · OpenSource Index",()=>openResource("index")));
+  menu.append(menuTile("项目发现","search","GitHub 在线搜索与收藏",openOnlineDiscovery),menuTile("添加资源","plus","仅填写链接和管理方式",()=>{clearEdit();openResource("form");}),menuTile("全部登记","list",registryRows.length+" 条已加载",()=>openResource("all")),menuTile("智能资源管理","grid","分类、标签、置顶与批量编辑",openLibrary),menuTile("导出资料","download","JSON / CSV / Markdown",()=>openResource("export")),menuTile("批量添加","plus","AI 分类、标签 · 自定义数量",()=>openResource("bulk")),menuTile("独立索引备份","archive","业务快照 · OpenSource Index",()=>openResource("index")));
   return;
  }
  $("library-panel").hidden=resourceView!=="library";

@@ -47,4 +47,6 @@ main{max-width:1024px;padding:16px 16px 24px}h1,h2,h3{letter-spacing:-.025em}h3{
 
 
 .recovery-summary{margin:10px 0;padding:14px}.recovery-summary h3{margin:8px 0}.recovery-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}.recovery-metrics>div{display:grid;gap:4px;background:var(--soft);padding:10px;border-radius:10px;min-width:0}.recovery-metrics strong{font-size:22px;font-variant-numeric:tabular-nums}.recovery-metrics span{font-size:12px}.recovery-summary pre{overflow-wrap:anywhere;white-space:pre-wrap}.recovery-summary details{margin:10px 0}
+
+.discovery-form,.discovery-actions{display:grid;gap:10px;margin:10px 0}.discovery-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.discovery-fields label{min-width:0}.discovery-fields input,.discovery-form input,.discovery-form select,.discovery-actions input,.discovery-actions select{width:100%;min-width:0;box-sizing:border-box}.discovery-result-head{display:flex;gap:10px;align-items:center}.discovery-result-head input{width:auto;flex:none}.discovery-card{overflow-wrap:anywhere;margin:8px 0}.discovery-card details{margin-top:8px}.discovery-actions button{width:100%}@media(min-width:800px){.home-actions{grid-template-columns:repeat(5,minmax(0,1fr))}}
 `;

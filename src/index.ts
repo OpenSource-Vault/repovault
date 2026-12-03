@@ -1,3 +1,4 @@
+import {discoverPublic,DiscoveryError} from "./discovery";
 import {inspectRepository} from "./repository-kind";
 import {automationList,automationAction,scheduledAutomation} from "./automation";
 import {libraryState,libraryMutation,searchLibrary} from "./library";
@@ -42,6 +43,13 @@ const worker = {
     if(path.startsWith("/api/")&&request.method!=="GET"){
       const origin=request.headers.get("Origin");
       if((origin!==null&&!sameOrigin(request))||(!request.headers.has("Authorization")&&!sameOrigin(request)))return json({error:"Forbidden origin"},403);
+    }
+    if(path==="/api/discovery"){
+      if(request.method!=="GET")return json({error:"Method not allowed"},405);
+      if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
+      if(!env.DB)return json({error:"Database not configured"},503);
+      try{return json(await discoverPublic(env.DB,new URL(request.url).searchParams,env.GITHUB_READ_TOKEN));}
+      catch(e){return e instanceof InputError?json({error:e.message},400):e instanceof DiscoveryError?json({error:e.message,retryAt:e.retryAt},e.status):json({error:"在线搜索未确认，请稍后重试"},502);}
     }
     if(path==="/api/automation"){
       if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
