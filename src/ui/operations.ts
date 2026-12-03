@@ -347,13 +347,53 @@ $("mirrors-more").onclick=()=>loadRegistry(true);
 $("config-refresh").onclick=loadConfiguration;
 let backupData=null,backupProof=null,backupEpoch=0,backupBusy=false,auditCursor=0,auditEpoch=0;
 let settingsView="main",helpGroup=null,helpQuestion=null,helpEpoch=0,indexEpoch=0,indexData=null,indexBusy=false,indexConnectionEpoch=0,indexHistoryEpoch=0,indexHistoryPage=1,indexHistoryRows=[],indexDetailData=null,indexRestoreBusy=false;
+let maintenanceSeq=0,maintenanceData=null;
+function clearMaintenance(){
+ maintenanceSeq++;maintenanceData=null;
+ $("maintenance-result").replaceChildren();$("maintenance-download").disabled=true;
+ $("maintenance-status").disabled=false;$("maintenance-recovery").disabled=false;
+}
+async function runMaintenance(scope){
+ if(!authenticated||currentPage!=="settings"||settingsView!=="account")return;
+ clearMaintenance();
+ const seq=maintenanceSeq,session=sessionEpoch;
+ const valid=()=>seq===maintenanceSeq&&session===sessionEpoch&&authenticated&&currentPage==="settings"&&settingsView==="account";
+ $("maintenance-status").disabled=true;$("maintenance-recovery").disabled=true;
+ $("maintenance-result").textContent="正在执行只读检查…";
+ try{
+  const r=await apiFetch("/api/maintenance?scope="+scope,{cache:"no-store"}),data=await r.json();
+  if(!valid())return;
+  if(!r.ok||data.report?.format!=="repovault-maintenance-report"||data.report.scope!==scope||!data.report.checks||!(/^[a-f0-9]{64}$/).test(data.sha256))throw Error("未取得有效检查报告");
+  const labels={tasks:"任务与额度",connections:"管理端 / 执行端连接",index:"索引档案",business:"业务快照预检",knowledge:"知识历史预检",remote:"当前远端快照",independent:"独立恢复与真实验收"};
+  const states={ok:"本次检查通过",attention:"需要核对",unknown:"未确认",not_configured:"未配置"};
+  const names={used:"24小时已用",active:"活动",paused:"暂停",blocked:"阻塞",archiveActive:"归档待确认",mirrorActive:"镜像待确认",failedArchives:"历史归档失败",recordedArchives:"成功归档记录",automaticLimit:"自动提交上限",automaticRemaining:"剩余",rows:"业务行数",bytes:"字节",missingResources:"缺失资源",missingPreferences:"缺失配置",revisions:"知识历史行",existingNotes:"已有笔记",missingNotes:"缺失笔记"};
+  const box=$("maintenance-result");box.replaceChildren(el("p","完成时间："+new Date(data.report.finishedAt).toLocaleString(),"muted"));
+  for(const [key,x] of Object.entries(data.report.checks)){
+   box.append(el("h3",(labels[key]||"检查")+" · "+(states[x.state]||"未确认")),el("p",x.detail));
+   if(x.counts)box.append(el("p",Object.entries(x.counts).map(([k,v])=>(names[k]||k)+" "+v).join(" · "),"muted"));
+  }
+  const config=data.report.configuration;box.append(el("p","配置开关（非实际运行证明）：自动化 "+(config.automation?"开启":"关闭")+" · 监控 "+(config.monitor?"开启":"关闭")+" · 月度目录 "+(config.monthlyCatalog?"开启":"关闭")+" · AI "+(config.ai?"已配置":"未配置"),"muted"));
+  for(const boundary of data.report.boundaries)box.append(el("p",boundary,"muted"));
+  maintenanceData=data;$("maintenance-download").disabled=false;
+ }catch{if(valid())$("maintenance-result").textContent="检查未完成。请手动重试，不会自动重复请求。";}
+ finally{if(seq===maintenanceSeq){$("maintenance-status").disabled=false;$("maintenance-recovery").disabled=false;}}
+}
+$("maintenance-status").onclick=()=>runMaintenance("status");
+$("maintenance-recovery").onclick=()=>runMaintenance("recovery");
+$("maintenance-download").onclick=()=>{
+ if(!authenticated||currentPage!=="settings"||settingsView!=="account"||!maintenanceData)return;
+ const url=URL.createObjectURL(new Blob([JSON.stringify(maintenanceData,null,2)],{type:"application/json"})),a=document.createElement("a");
+ a.href=url;a.download="repovault-maintenance-"+maintenanceData.report.scope+".json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
 function openSettings(view){
+ clearMaintenance();
  closeChoice();
  settingsReturn="main";settingsView=view;helpEpoch++;clearIndexPreview();
  $("settings-main").hidden=view!=="main";$("settings-detail").hidden=view==="main";
  $("backup-panel").hidden=view!=="backup";$("audit-panel").hidden=view!=="audit";$("help-panel").hidden=view!=="help";$("account-panel").hidden=view!=="account";$("appearance-panel").hidden=view!=="appearance";$("related-panel").hidden=view!=="related";$("settings-back").textContent="‹ 返回设置";window.scrollTo(0,0);
 }
 function resetBackup(){
+ clearMaintenance();
  clearIndexPreview();
  helpEpoch++;helpGroup=null;helpQuestion=null;$("help-search").value="";$("help-content").replaceChildren();$("help-notice").textContent="";
  backupEpoch++;auditEpoch++;backupBusy=false;backupData=null;backupProof=null;auditCursor=0;
