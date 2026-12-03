@@ -14,6 +14,6 @@ for(const [path,type] of [["/","text/html"],["/app.js","text/javascript"],["/sty
  assert.equal(r.headers.get("cache-control"),"no-store",path);assert.equal(r.headers.get("x-content-type-options"),"nosniff",path);assert.equal(r.headers.get("x-frame-options"),"DENY",path);assert.match(r.headers.get("content-security-policy")||"",/frame-ancestors 'none'/);
  const body=await r.text();if(path==="/")assert.ok(body.includes(version+" · 发布候选"));if(path==="/manifest.webmanifest")assert.equal(JSON.parse(body).display,"standalone");console.log(path+": public asset and headers verified");
 }
-for(const path of ["/api/library","/api/discovery?q=swift","/api/discovery/personal","/api/automation","/api/catalog","/api/catalog/history","/api/knowledge","/api/ai-assist","/api/backup-overview","/api/recovery-evidence"]){
+for(const path of ["/api/library","/api/discovery?q=swift","/api/discovery/personal","/api/automation","/api/catalog","/api/catalog/history","/api/knowledge","/api/ai-assist","/api/backup-overview","/api/recovery-evidence","/api/maintenance?scope=status"]){
  const r=await get(path);assert.equal(r.status,401,path+": expected anonymous denial");assert.equal(r.headers.get("cache-control"),"no-store");await r.body?.cancel();console.log(path+": anonymous denial verified");
 }
