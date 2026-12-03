@@ -840,3 +840,33 @@ test("recovery preflight refuses stale scope, paused queue and unconfirmed histo
  assert.equal((await worker.fetch(new Request("https://example.test/api/backup-overview"),auth)).status,401);
  const bad=await worker.fetch(new Request("https://example.test/api/recovery-submit",{method:"POST",headers:{Authorization:"Bearer "+auth.REPOVAULT_ACCESS_KEY,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),auth);assert.equal(bad.status,403);
 });
+
+
+test("maintenance reports are authorized, read-only, scoped and sanitized",async t=>{
+ const {db,raw}=fixture(t),secret="sample-very-long-access-key-1234567890",env={DB:db,REPOVAULT_ACCESS_KEY:secret},base="https://example.test/api/maintenance";
+ await register(db,{url:"https://github.com/example/private-project",mode:"star",notes:"NEVER_SHOW_PRIVATE_NOTE"});
+ raw.exec("INSERT INTO login_sessions(token_hash,created_at,expires_at,duration_days) VALUES('NEVER_SHOW_SESSION',1,999999,7)");
+ const h={Authorization:"Bearer "+secret};
+ assert.equal((await worker.fetch(new Request(base+"?scope=status"),env)).status,401);
+ for(const query of ["","?scope=unknown","?scope=status&scope=recovery","?scope=status&extra=1"])assert.equal((await worker.fetch(new Request(base+query,{headers:h}),env)).status,400);
+ assert.equal((await worker.fetch(new Request(base+"?scope=status",{method:"POST",headers:h}),env)).status,405);
+ const before=raw.prepare("SELECT COUNT(*) n FROM resources").get().n;
+ const r=await worker.fetch(new Request(base+"?scope=recovery",{headers:h}),env);
+ assert.equal(r.status,200);assert.equal(r.headers.get("cache-control"),"no-store");
+ const data=await r.json();
+ assert.equal(data.sha256,await checksum(data.report));assert.equal(data.report.checks.business.state,"ok");assert.equal(data.report.checks.knowledge.state,"ok");
+ assert.equal(data.report.checks.remote.state,"not_configured");assert.equal(data.report.checks.independent.state,"unknown");
+ for(const s of [secret,"NEVER_SHOW_PRIVATE_NOTE","NEVER_SHOW_SESSION","private-project"])assert(!JSON.stringify(data).includes(s));
+ assert.equal(raw.prepare("SELECT COUNT(*) n FROM resources").get().n,before);
+ assert.equal(raw.prepare("SELECT COUNT(*) n FROM audit_events").get().n,0);
+ const status=await (await worker.fetch(new Request(base+"?scope=status",{headers:h}),env)).json();
+ assert.equal(status.report.checks.tasks.state,"ok");assert.equal(status.report.checks.connections.state,"not_configured");assert.equal(status.report.checks.index.state,"not_configured");
+});
+test("maintenance report fails safely when database is absent or read fails",async()=>{
+ const {maintenanceReport}=require(path.join(out,"maintenance.js"));
+ const missing=await maintenanceReport({},"recovery");assert.equal(missing.report.checks.business.state,"not_configured");
+ const broken={prepare(){throw Error("sensitive internal database message")}};
+ const result=await maintenanceReport({DB:broken},"recovery");
+ assert.equal(result.report.checks.business.state,"unknown");assert.equal(result.report.checks.knowledge.state,"unknown");
+ assert(!JSON.stringify(result).includes("sensitive internal"));
+});
