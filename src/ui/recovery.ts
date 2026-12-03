@@ -285,7 +285,7 @@ document.addEventListener("focusout",()=>requestAnimationFrame(keyboardState));
 window.addEventListener("resize",keyboardState);
 $("connection-retry").onclick=()=>restoreLogin();
 window.addEventListener("offline",()=>connectionStatus("offline"));
-window.addEventListener("online",()=>{connectionStatus("checking");restoreLogin();});
+window.addEventListener("online",()=>{if(!authBusy)restoreLogin();});
 window.addEventListener("pageshow",e=>{if(e.persisted)restoreLogin();});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")restoreLogin();});
 updateAppMode();restoreLogin();
