@@ -46,7 +46,7 @@ jobs:
           test -f "$app/PrivacyInfo.xcprivacy"
           test ! -e "$app/embedded.mobileprovision"
           test ! -d "$app/_CodeSignature"
-          lipo -verify_arch arm64 "$app/RepoVault"
+          lipo "$app/RepoVault" -verify_arch arm64
           mkdir -p "$RUNNER_TEMP/ipa/Payload" ios/build
           ditto "$app" "$RUNNER_TEMP/ipa/Payload/RepoVault.app"
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/ios/build/RepoVault-1.7.0-rc.1-unsigned.ipa" Payload)
