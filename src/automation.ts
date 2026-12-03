@@ -4,7 +4,7 @@ import {inspectTarget,prepareTarget} from "./targets";
 import {submitArchive,refreshArchive,releaseCatalog} from "./archives";
 import {AutoEnv,Policy,policy,configurePolicy,releaseFingerprint,detectChanges,terminalEvent,listEvents,markRead,processEvent,barkKey} from "./automation-support";
 type Env=AutoEnv;
-type Queue={serial_rank:number;skipped:number;batch_id:string;batch_result:string;id:string;resource_id:number;source:string;target:string;strategy:string;retry_limit:number;phase:string;state:string;job_id:string;release_id:number;retries:number;next_at:number;lock_id:string;locked_at:number;detail:string;created_at:number;updated_at:number};
+type Queue={deleted_at:number;serial_rank:number;skipped:number;batch_id:string;batch_result:string;id:string;resource_id:number;source:string;target:string;strategy:string;retry_limit:number;phase:string;state:string;job_id:string;release_id:number;retries:number;next_at:number;lock_id:string;locked_at:number;detail:string;created_at:number;updated_at:number};
 const now=()=>Math.floor(Date.now()/1000);
 const DAY_LIMIT=10;
 async function all<T>(db:Database,sql:string,...args:(string|number)[]){const r=await db.prepare(sql).bind(...args).all<T>();if(!r.success)throw Error("Automation read failed");return r.results;}
@@ -14,7 +14,7 @@ function id(x:unknown){if(typeof x!=="string"||! /^[0-9a-f-]{36}$/.test(x))throw
 async function row(db:Database,key:string){const q=(await all<Queue>(db,"SELECT * FROM automation_queue WHERE id=?",key))[0];if(!q)throw new InputError("任务不存在");return q;}
 export async function automationList(env:Env){
  const db=env.DB!;
- return {serialHead:(await all<Queue>(db,SERIAL_HEAD))[0]?.id??null,items:await all<Queue>(db,"SELECT * FROM automation_queue ORDER BY CASE WHEN state='completed' OR skipped=1 THEN 1 ELSE 0 END, CASE WHEN serial_rank>0 THEN serial_rank ELSE rowid END,rowid LIMIT 100"),dispatches:(await all<{n:number}>(db,"SELECT count(*) n FROM automation_attempts WHERE created_at>?",now()-86400))[0].n,limit:DAY_LIMIT,configured:Boolean(env.GITHUB_ACTIONS_TOKEN&&env.GITHUB_MIRROR_ADMIN_TOKEN&&env.GITHUB_READ_TOKEN),scheduled:env.AUTOMATION_SCHEDULER_ENABLED==="true",indexConfigured:Boolean(env.GITHUB_INDEX_TOKEN),barkConfigured:barkKey(env),policies:await all<Policy>(db,"SELECT * FROM automation_policies ORDER BY updated_at DESC LIMIT 100"),events:await listEvents(db),batches:await all(db,"SELECT batch_id,count(*) total,sum(batch_result='completed') completed,sum(batch_result='skipped') skipped FROM automation_queue WHERE batch_id<>'' GROUP BY batch_id ORDER BY max(rowid) DESC LIMIT 20")};
+ return {serialHead:(await all<Queue>(db,SERIAL_HEAD))[0]?.id??null,items:await all<Queue>(db,"SELECT * FROM automation_queue WHERE deleted_at=0 ORDER BY CASE WHEN state='completed' OR skipped=1 THEN 1 ELSE 0 END, CASE WHEN serial_rank>0 THEN serial_rank ELSE rowid END,rowid LIMIT 100"),dispatches:(await all<{n:number}>(db,"SELECT count(*) n FROM automation_attempts WHERE created_at>?",now()-86400))[0].n,limit:DAY_LIMIT,configured:Boolean(env.GITHUB_ACTIONS_TOKEN&&env.GITHUB_MIRROR_ADMIN_TOKEN&&env.GITHUB_READ_TOKEN),scheduled:env.AUTOMATION_SCHEDULER_ENABLED==="true",indexConfigured:Boolean(env.GITHUB_INDEX_TOKEN),barkConfigured:barkKey(env),policies:await all<Policy>(db,"SELECT * FROM automation_policies ORDER BY updated_at DESC LIMIT 100"),events:await listEvents(db),batches:await all(db,"SELECT batch_id,count(*) total,sum(batch_result='completed') completed,sum(batch_result='skipped') skipped FROM automation_queue WHERE batch_id<>'' GROUP BY batch_id ORDER BY max(rowid) DESC LIMIT 20")};
 }
 async function plan(db:Database,x:Record<string,unknown>){
  const resource=normalize({url:x.url,mode:"mirror",category:x.category??"other",tags:x.tags??"",notes:x.notes??""});
@@ -38,7 +38,7 @@ async function batchPlan(env:Env,x:Record<string,unknown>){
   if(seen.has(p.source))continue;
   seen.add(p.source);
   if(p.existing!==null){
-   if((await all(db,"SELECT id FROM automation_queue WHERE resource_id=? AND state<>'completed'",p.existing)).length)throw new InputError(p.source+" 已有未结束任务，请先处理");
+   if((await all(db,"SELECT id FROM automation_queue WHERE resource_id=? AND state<>'completed' AND (deleted_at=0 OR job_id<>'' OR phase='target')",p.existing)).length)throw new InputError(p.source+" 已有未结束任务，请先处理");
    if((await all(db,"SELECT resource_id FROM mirror_monitor WHERE resource_id=? AND mode='sync'",p.existing)).length)throw new InputError(p.source+" 请先关闭旧自动镜像监控");
   }
   items.push(p);
@@ -63,7 +63,7 @@ async function enqueueBatch(env:Env,x:Record<string,unknown>){
  catch{throw new InputError("批量入队未确认；请刷新队列核对，勿盲目重复提交");}
  return {batchId,items:await Promise.all(keys.map(k=>row(db,k)))};
 }
-// A waiting, paused or blocked head retains its place. Only a completed head is retired.
+// A waiting, paused or blocked head retains its place until explicitly detached.
 const SERIAL_HEAD="SELECT q.* FROM automation_queue q LEFT JOIN automation_policies p ON p.queue_id=q.id WHERE (p.background=1 OR q.job_id<>'') AND q.state<>'completed' AND q.skipped=0 ORDER BY CASE WHEN q.serial_rank>0 THEN q.serial_rank ELSE q.rowid END,q.rowid LIMIT 1";
 const SERIAL_GUARD=" AND NOT EXISTS(SELECT 1 FROM automation_queue earlier LEFT JOIN automation_policies ep ON ep.queue_id=earlier.id WHERE (ep.background=1 OR earlier.job_id<>'') AND earlier.state<>'completed' AND earlier.skipped=0 AND earlier.id<>automation_queue.id AND ((CASE WHEN earlier.serial_rank>0 THEN earlier.serial_rank ELSE earlier.rowid END)<(CASE WHEN automation_queue.serial_rank>0 THEN automation_queue.serial_rank ELSE automation_queue.rowid END) OR (automation_queue.job_id='' AND NOT EXISTS(SELECT 1 FROM automation_policies own WHERE own.queue_id=automation_queue.id AND own.background=1))))";
 // Only untouched entries can be reordered; never move a remote operation.
@@ -88,6 +88,26 @@ async function skipQueue(db:Database,q:Queue,x:Record<string,unknown>){
  if(!changed)throw new InputError("仅可跳过未开始或已确认失败的任务；未知结果须先核对");
  const result=await row(db,q.id);await batchNotice(db,result);return result;
 }
+// Detaching is not remote cancellation or success. Keep the durable request ID and dispatch budget.
+async function detachQueue(db:Database,q:Queue,x:Record<string,unknown>){
+ if(x.confirm!==q.target||x.accept!==true)throw new InputError("请确认移出任务；原远端操作可能仍存在");
+ const changed=await write(db,"UPDATE automation_queue SET skipped=1,batch_result=CASE WHEN batch_id<>'' AND batch_result='' THEN 'skipped' ELSE batch_result END,detail=detail||'；已人工移出执行队列，原请求未确认，不自动重发',updated_at=? WHERE id=? AND state='blocked' AND skipped=0 AND deleted_at=0 AND lock_id=''",now(),q.id);
+ if(!changed)throw new InputError("仅可移出无执行锁的受阻任务；请刷新核对");
+ const result=await row(db,q.id);await batchNotice(db,result);return result;
+}
+// Logical deletion hides the task and disables its policy, but retains the ledger,
+// foreign-key references, batch totals and rolling dispatch accounting.
+async function deleteQueue(db:Database,q:Queue,x:Record<string,unknown>){
+ if(x.confirm!==q.target||x.accept!==true)throw new InputError("请确认删除任务，不会删除仓库或备份");
+ if(!db.batch)throw Error("Atomic batch unavailable");
+ const t=now();
+ const results=await db.batch([
+  db.prepare("UPDATE automation_queue SET deleted_at=?,skipped=1,batch_result=CASE WHEN batch_id<>'' AND batch_result='' THEN 'skipped' ELSE batch_result END,updated_at=? WHERE id=? AND deleted_at=0 AND lock_id=''").bind(t,t,q.id),
+  db.prepare("UPDATE automation_policies SET background=0,interval_sec=0,index_sync=0,bark=0,next_check=0,updated_at=? WHERE queue_id=? AND EXISTS(SELECT 1 FROM automation_queue WHERE id=? AND deleted_at>0)").bind(t,q.id,q.id)
+ ]);
+ if(!results[0]?.success||!results[1]?.success||!results[0].meta.changes)throw new InputError("任务正在执行或已删除，请刷新后再试");
+ const result=await row(db,q.id);await batchNotice(db,result);return {ok:true,id:q.id};
+}
 export async function automationAction(env:Env,input:unknown){
  const db=env.DB!,x=obj(input);
  if(x.action==="readEvent")return markRead(db,x.eventId);
@@ -108,6 +128,9 @@ export async function automationAction(env:Env,input:unknown){
   return row(db,key);
  }
  const key=id(x.id),q=await row(db,key);
+ if(q.deleted_at)throw new InputError("任务已删除；原请求记录仍保留");
+ if(x.action==="detach")return detachQueue(db,q,x);
+ if(x.action==="delete")return deleteQueue(db,q,x);
  if(x.action==="skip")return skipQueue(db,q,x);
  if(x.action==="reorder")return reorder(db,q,x);
  if(x.action==="restoreSkipped"){
