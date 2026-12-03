@@ -1,0 +1,94 @@
+name: RepoVault iOS candidate
+on:
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios-candidate.yml']
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: repovault-ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Toolchain and policy unit tests
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          swift test --package-path ios
+      - name: Generate app icon and validate plist
+        run: |
+          set -euo pipefail
+          python3 ios/scripts/generate_icon.py
+          plutil -lint ios/RepoVault/Info.plist ios/RepoVault/PrivacyInfo.xcprivacy ios/RepoVault.xcodeproj/project.pbxproj
+      - name: Compile simulator app
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/RepoVault.xcodeproj -scheme RepoVault -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/repovault-sim" CODE_SIGNING_ALLOWED=NO build
+      - name: Compile arm64 device app without signing
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/RepoVault.xcodeproj -scheme RepoVault -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/repovault-device" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package and verify unsigned IPA
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/repovault-device/Build/Products/Release-iphoneos/RepoVault.app"
+          test -f "$app/RepoVault"
+          test -f "$app/Info.plist"
+          test -f "$app/PrivacyInfo.xcprivacy"
+          test ! -e "$app/embedded.mobileprovision"
+          test ! -d "$app/_CodeSignature"
+          lipo -verify_arch arm64 "$app/RepoVault"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" ios/build
+          ditto "$app" "$RUNNER_TEMP/ipa/Payload/RepoVault.app"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/ios/build/RepoVault-1.7.0-rc.1-unsigned.ipa" Payload)
+          cd ios/build
+          unzip -t RepoVault-1.7.0-rc.1-unsigned.ipa
+          shasum -a 256 RepoVault-1.7.0-rc.1-unsigned.ipa > SHA256SUMS.txt
+          printf '%s\n' "$GITHUB_SHA" > SOURCE-COMMIT.txt
+          cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+          echo "Unsigned device IPA; no signing or on-device installation verified." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RepoVault-iOS-unsigned
+          path: ios/build/
+          if-no-files-found: error
+          retention-days: 14
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: RepoVault-iOS-unsigned
+          path: candidate
+      - name: Publish separate unsigned iOS prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v1.7.0-ios-rc.1
+          test "$(cat candidate/SOURCE-COMMIT.txt)" = "$GITHUB_SHA"
+          (cd candidate && sha256sum -c SHA256SUMS.txt)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; refusing replacement."
+            exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "Tag already exists; refusing replacement."
+            exit 1
+          fi
+          gh release create "$tag" candidate/RepoVault-1.7.0-rc.1-unsigned.ipa candidate/SHA256SUMS.txt candidate/SOURCE-COMMIT.txt --target "$GITHUB_SHA" --prerelease --latest=false --title "RepoVault iOS v1.7.0-rc.1 (unsigned)" --notes "SwiftUI + WKWebView iPhone/iPad candidate (iOS 16+). Unsigned IPA: requires your own compatible signing and device installation method. No signing credentials, App Store publication, or physical-device/production Access login verification. Web backend version remains independent."
