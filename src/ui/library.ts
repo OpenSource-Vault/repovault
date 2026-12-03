@@ -80,7 +80,7 @@ export const LIBRARY = `async function openLibrary(options={}){
    if(filterState.children.length)filterState.append(btn("清除全部",reset,"text-action"));
    for(const b of modeBar.children)b.setAttribute("aria-pressed",String(b.dataset.mode==="pinned"?pin.value==="yes":pin.value!=="yes"&&m.value===b.dataset.mode));
   };
-  const detailView=row=>{const back=()=>{resourceView="library";showPage("resources",{skipLibrary:true});openLibrary({filters:Object.fromEntries(params()),offset,organize:browseGroups.open,detail:registryRows.find(r=>r.id===row.id)||row,back:options.back});};showSub("资源详情",resourceCard(row,false,back));};
+  const detailView=row=>{const back=()=>{resourceView="library";showPage("resources",{skipLibrary:true});openLibrary({filters:Object.fromEntries(params()),offset,organize:browseGroups.open,detail:registryRows.find(r=>r.id===row.id)||row,back:options.back});};const card=resourceCard(row,false,back);card.append(btn("项目笔记与 AI 整理",()=>openKnowledge(row.upstream_url)));showSub("资源详情",card);};
   async function load(resetPage=false){
    if(resetPage){offset=0;clearSelection();preview.hidden=true;}
    updateFilters();const req=++request;list.replaceChildren();pager.replaceChildren();notice.textContent="正在读取…";list.setAttribute("aria-busy","true");list.className="library-list view-"+layout;
@@ -177,7 +177,8 @@ export const LIBRARY = `async function openLibrary(options={}){
    panel.querySelector(".library-toolrow").append(...exports);
    showSub("项目分类与镜像索引",panel);previewCatalog();
   }
-  tools.append(btn("项目索引",openCatalog,"catalog-entry"));
+  tools.append(btn("项目索引",openCatalog,"catalog-entry"),btn("个人知识库 / AI 助手",()=>openKnowledge(),"catalog-entry"));
+  function openKnowledge(resource=""){const panel=knowledgePanel(resource,()=>active()&&!sub.hidden&&sub.contains(panel));showSub("个人知识库",panel);panel.start();}
   toolbar.append(searchForm,tools,modeBar,filterDetails,filterState);
   const catGrid=el("div",undefined,"category-grid"),tagGrid=el("div",undefined,"library-chips");
   const categories=[...data.categories].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
