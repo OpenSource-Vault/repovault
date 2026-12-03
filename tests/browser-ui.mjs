@@ -18,7 +18,8 @@ const server=createServer((req,res)=>{
  if(url.pathname==="/api/session"&&redirectSession){res.writeHead(302,{location:"/access-login"});res.end();return;}
  if(url.pathname==="/access-login"){redirectFollowed++;return response("Access login","text/html");}
  if(url.pathname==="/api/session")return response({duration_days:7,expires_at:1900000000});
- if(url.pathname==="/app-info")return response({service:"repovault",version:"1.6.0-rc.1",apiRevision:1,minimumClientApiRevision:1,authentication:"same-origin-session",privateOfflineCache:false});
+ if(url.pathname==="/app-info")return response({service:"repovault",version:"1.9.0-rc.1",apiRevision:1,minimumClientApiRevision:1,authentication:"same-origin-session",privateOfflineCache:false});
+ if(url.pathname==="/api/maintenance")return response({report:{format:"repovault-maintenance-report",schemaVersion:1,scope:url.searchParams.get("scope"),version:"1.9.0-rc.1",finishedAt:"2026-12-03T00:00:00.000Z",checks:{business:{state:"ok",detail:"模拟只读预检",counts:{rows:2}},independent:{state:"unknown",detail:"真实恢复待验证"}},configuration:{automation:false,monitor:false,monthlyCatalog:true,ai:false},boundaries:["只读检查"]},sha256:"a".repeat(64)});
  if(url.pathname==="/api/knowledge")return response({items:[note],nextOffset:null,limits:{notes:100,revisions:30}});
  if(url.pathname==="/api/knowledge/detail")return response({note,history:[note,{...note,revision:1,body:"历史内容"}]});
  if(url.pathname==="/api/repositories")return response({repositories:[]});
@@ -118,6 +119,11 @@ try{
   await page.getByRole("button",{name:/自动化备份/}).click();await page.getByRole("heading",{name:"自动化备份",exact:true}).waitFor();assert.equal(await page.getByRole("textbox",{name:"批量仓库地址"}).count(),0);assert.equal(await page.getByRole("heading",{name:"新建首次备份",exact:true}).count(),0);assert.equal(await page.getByText("example/paused",{exact:true}).isVisible(),false);
   await page.getByRole("button",{name:/单项备份/}).click();await page.getByRole("heading",{name:"新建首次备份",exact:true}).waitFor();assert.equal(await page.getByRole("textbox",{name:"批量仓库地址"}).count(),0);await page.getByRole("button",{name:"‹ 返回自动化备份",exact:true}).click();await page.getByRole("button",{name:/批量备份/}).click();await page.getByRole("heading",{name:"批量串行备份",exact:true}).waitFor();await page.getByRole("textbox",{name:"批量仓库地址"}).waitFor();await page.getByRole("button",{name:"‹ 返回自动化备份",exact:true}).click();await page.getByRole("button",{name:/任务控制/}).click();await page.getByText("example/paused",{exact:true}).waitFor();assert.equal(await page.getByRole("button",{name:"恢复队列",exact:true}).count(),0);await page.locator(".task-disclosure").filter({hasText:"example/paused"}).locator("summary").first().click();await page.getByRole("button",{name:"恢复队列",exact:true}).waitFor();assert.equal(await page.getByText("example/done",{exact:true}).isVisible(),false,"completed history must stay hidden in both engines");await page.getByText("已完成与跳过 · 1",{exact:true}).click();await page.getByText("example/done",{exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回自动化备份",exact:true}).click();await page.getByRole("button",{name:/站内通知/}).click();await page.getByText("暂无通知",{exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回自动化备份",exact:true}).click();await page.getByRole("button",{name:"‹ 返回管理",exact:true}).click();await page.getByRole("heading",{name:"备份与管理",exact:true}).waitFor();
   await page.locator('button[data-page="settings"]').click();await page.locator("#settings-data-shortcut").waitFor();await page.locator("#settings-data-shortcut").click();await page.getByRole("heading",{name:"数据备份与恢复",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回设置",exact:true}).click();await page.locator("#settings-data-shortcut").waitFor();
+  await page.locator("#account-open").click();
+  await page.locator("#maintenance-recovery").click();await page.getByText("业务快照预检 · 本次检查通过",{exact:true}).waitFor();
+  await page.getByText("独立恢复与真实验收 · 未确认",{exact:true}).waitFor();
+  assert.equal(await page.locator("#maintenance-download").isEnabled(),true);
+  await page.locator("#settings-back").click();assert.equal(await page.locator("#maintenance-download").isEnabled(),false);
   await page.locator("#help-open").click();await page.locator("#help-search").waitFor();
   await page.locator("#settings-back").click();
   await page.locator("#appearance-open").click();
@@ -125,7 +131,7 @@ try{
   assert.equal(await page.locator("#app-install").isVisible(),false);
   await page.locator("#settings-back").click();await page.locator("#related-open").click();
   await page.locator("#app-version-check").click();
-  await page.getByText("服务器 1.6.0-rc.1 · API r1 · 与当前网页一致",{exact:true}).waitFor();
+  await page.getByText("服务器 1.9.0-rc.1 · API r1 · 与当前网页一致",{exact:true}).waitFor();
   redirectSession=true;
   await page.evaluate(()=>window.dispatchEvent(new Event("online")));
   await page.getByText("访问验证未完成。请通过原网站登录，未自动重发任何请求。",{exact:true}).waitFor();
