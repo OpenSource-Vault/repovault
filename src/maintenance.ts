@@ -41,7 +41,7 @@ export async function maintenanceReport(env:Env,scope:"status"|"recovery"){
     const bundle=JSON.parse(x.body);
     if(bundle.sha256!==await checksum(bundle.payload))throw Error("Digest mismatch");
     const p=await knowledgeAction(db,{action:"importPreview",bundle});
-    if(typeof p.add!=="number"||typeof p.skip!=="number"||typeof p.revisions!=="number")throw Error("Invalid preview");
+    if(!("add" in p)||!("skip" in p)||!("revisions" in p)||typeof p.add!=="number"||typeof p.skip!=="number"||typeof p.revisions!=="number")throw Error("Invalid preview");
     return check(p.add===0?"ok":"attention","独立知识历史 JSON 校验及导入预览；没有导入或持久化文件",{revisions:bundle.payload.rows.length,existingNotes:p.skip,missingNotes:p.add,bytes:new TextEncoder().encode(x.body).length});
    });
    checks.remote=await safe(async()=>{
