@@ -14,6 +14,14 @@ async function openAutomation(){
  automationBack=()=>{if(!active()||view==="home")return false;displayView("home");return true;};
  automationRefresh=()=>active()?safe(render):undefined;
  const btn=(title,fn,cls="")=>{const b=el("button",title,cls);b.type="button";b.onclick=fn;return b;};
+ // Keep a native checkbox for form semantics, keyboard navigation and explicit consent.
+ const optionRow=(title,description,checked=false,kind="switch")=>{
+  const label=el("label",undefined,"automation-option-row"),copy=el("span",undefined,"automation-option-copy"),control=el("input");
+  control.type="checkbox";control.className=kind==="checkbox"?"automation-check":"automation-switch";control.checked=checked;control.setAttribute("aria-label",title);
+  if(kind==="switch")control.setAttribute("role","switch");
+  copy.append(el("span",title,"automation-option-title"));if(description)copy.append(el("small",description,"automation-option-description"));label.append(copy,control);return [label,control];
+ };
+ const selectRow=(title,control)=>{const label=el("label",undefined,"automation-select-row");label.append(el("span",title,"automation-option-title"),control);return label;};
  const url=el("input");url.type="url";url.placeholder="https://github.com/OWNER/REPO";url.setAttribute("aria-label","原始 GitHub 仓库");
  const strategy=el("select");strategy.setAttribute("aria-label","备份策略");
  for(const [v,n] of [["code","仅代码镜像"],["latest","代码＋最新正式发行版"],["full","代码＋全部发行版（有限额）"],["once","一次性代码＋发行快照"]]){const o=el("option",n);o.value=v;strategy.append(o);}
@@ -21,8 +29,8 @@ async function openAutomation(){
  for(let i=0;i<=2;i++){const o=el("option",String(i)+" 次");o.value=String(i);retries.append(o);}retries.value="2";
  let busy=false,running=false,selected="",readSeq=0;
  const safe=async(fn)=>{if(busy||!active())return;busy=true;try{await fn();}catch(e){if(active())notice.textContent=e.message;}finally{busy=false;}};
- const singleExtra=el("details",undefined,"form-disclosure"),singleSummary=el("summary","高级选项"),singleFields=el("div",undefined,"library-controls");
- singleFields.append(el("label","归档失败重试次数"),retries);singleExtra.append(singleSummary,singleFields);
+ const singleExtra=el("details",undefined,"form-disclosure"),singleSummary=el("summary","高级选项"),singleFields=el("div",undefined,"automation-settings-group");
+ singleFields.append(selectRow("归档失败重试次数",retries));singleExtra.append(singleSummary,singleFields);
  form.append(el("h3","新建首次备份"),el("p","输入一个仓库，确认后启动；离开页面不会取消已提交的远端任务。","muted"),el("label","仓库地址"),url,el("label","备份策略"),strategy,singleExtra);
  const nav=el("div",undefined,"section-menu grouped-menu backup-menu");
  nav.append(menuTile("单项备份","plus","手动启动一个仓库",()=>displayView("single")),menuTile("批量备份","archive","多个仓库依次备份",()=>displayView("batch")));
@@ -34,8 +42,9 @@ async function openAutomation(){
  const bulkInterval=el("select");bulkInterval.setAttribute("aria-label","批量增量检查频率");
  for(const [v,n] of [[0,"仅首次备份"],[21600,"每6小时"],[43200,"每12小时"],[86400,"每天"],[604800,"每周"]]){const o=el("option",n);o.value=String(v);bulkInterval.append(o);}
  bulkStrategy.onchange=()=>{bulkInterval.disabled=bulkStrategy.value==="once";if(bulkInterval.disabled)bulkInterval.value="0";};
- const bgLabel=el("label"),bgConsent=el("input");bgConsent.type="checkbox";bgLabel.append(bgConsent,el("span","明确允许这些项目在后台串行执行"));
- const ixLabel=el("label"),bulkIndex=el("input");bulkIndex.type="checkbox";ixLabel.append(bulkIndex,el("span","成功后保存私有 Index 快照"));
+ const [bgLabel,bgConsent]=optionRow("明确允许这些项目在后台串行执行","确认后按顺序执行备份",false,"checkbox");
+ bgLabel.classList.add("automation-consent");
+ const [ixLabel,bulkIndex]=optionRow("成功后保存私有 Index 快照","备份结束后更新私有索引");
  const preview=el("div"),bulkStatus=el("p","","muted");let approved=null;
  const invalidate=()=>{approved=null;preview.replaceChildren();bulkStatus.textContent="设置已变化，请重新预览。";};
  for(const control of [bulk,bulkStrategy,bulkRetry,bulkInterval,bgConsent,bulkIndex])control.addEventListener("input",invalidate);
@@ -43,7 +52,7 @@ async function openAutomation(){
  function batchBody(){
   return {urls:bulk.value.split(/\\s+/).filter(Boolean),strategy:bulkStrategy.value,retryLimit:Number(bulkRetry.value),interval:Number(bulkInterval.value),background:bgConsent.checked,indexSync:bulkIndex.checked};
  }
- const batchExtra=el("details",undefined,"form-disclosure"),batchFields=el("div",undefined,"library-controls");batchFields.append(el("label","归档失败重试次数"),bulkRetry,el("label","增量检查频率"),bulkInterval,ixLabel);batchExtra.append(el("summary","高级选项"),batchFields);
+ const batchExtra=el("details",undefined,"form-disclosure"),batchFields=el("div",undefined,"automation-settings-group");batchFields.append(selectRow("归档失败重试次数",bulkRetry),selectRow("增量检查频率",bulkInterval),ixLabel);batchExtra.append(el("summary","高级选项"),batchFields);
  batchForm.append(el("h3","批量串行备份"),el("p","每行一个 GitHub 仓库根地址，最多20个；按确认顺序逐仓库完成。前一个项目等待、暂停或受阻时，后续不会抢跑。已收藏项目须先明确改为启用的镜像登记。","muted"),el("label","仓库地址列表"),bulk,el("label","统一备份策略"),bulkStrategy,bgLabel,batchExtra,btn("解析并预览批量备份",()=>safe(async()=>{
   approved=null;preview.replaceChildren();const body=batchBody();
   const p=await jobRequest("/api/automation",{...body,action:"batchPreview"});if(!active())return;
@@ -99,15 +108,16 @@ async function openAutomation(){
    if(q.state==="paused")card.append(btn("恢复队列",()=>safe(async()=>{await jobRequest("/api/automation",{action:"resume",id:q.id});await render();})));
    if(q.state==="blocked"||q.lock_id)card.append(btn("仅核对未确认操作",()=>safe(async()=>{if(await askAction("核对任务","只核对原目标或工作流，不重复派发。")&&active()){await jobRequest("/api/automation",{action:"reconcile",id:q.id,confirm:q.target});await render();}})));
    const policy=(data.policies||[]).find(p=>p.queue_id===q.id);
-   const details=el("details",undefined,"form-disclosure"),summary=el("summary","自动化设置"),panel=el("div",undefined,"panel library-controls");
-   const check=(label,checked)=>{const l=el("label"),v=el("input");v.type="checkbox";v.checked=checked;l.append(v,el("span",label));panel.append(l);return v;};
-   const bg=check("允许后台推进",Boolean(policy?.background));
+   const details=el("details",undefined,"form-disclosure"),summary=el("summary","自动化设置"),panel=el("div",undefined,"automation-settings-panel"),group=el("div",undefined,"automation-settings-group");
+   panel.append(group);
+   const check=(label,checked,description)=>{const [l,v]=optionRow(label,description,checked);group.append(l);return v;};
+   const bg=check("允许后台推进",Boolean(policy?.background),"无需保持页面打开");
    const every=el("select");every.setAttribute("aria-label","增量检查频率");
    for(const [v,n] of [[0,"仅首次备份"],[21600,"每6小时"],[43200,"每12小时"],[86400,"每天"],[604800,"每周"]]){const o=el("option",n);o.value=String(v);every.append(o);}
    every.value=String(policy?.interval_sec||0);if(q.strategy==="once")every.disabled=true;
-   panel.append(el("label","增量检查频率"),every);
-   const priority=check("发行优先（首次镜像后仅自动备份发行更新）",Boolean(policy?.release_priority));priority.disabled=!["latest","full"].includes(q.strategy);
-   const ix=check("成功后自动保存私有 Index 快照",Boolean(policy?.index_sync)),bark=check("Bark 通知（仅通用状态）",Boolean(policy?.bark));
+   group.append(selectRow("增量检查频率",every));
+   const priority=check("发行优先",Boolean(policy?.release_priority),"首次镜像后仅自动备份发行更新");priority.disabled=!["latest","full"].includes(q.strategy);
+   const ix=check("自动保存 Index 快照",Boolean(policy?.index_sync),"成功后更新私有索引"),bark=check("Bark 通知",Boolean(policy?.bark),"仅发送通用状态");
    if(!data.indexConfigured)panel.append(el("p","Index 令牌尚未配置","muted"));
    if(!data.barkConfigured)panel.append(el("p","Bark Secret 尚未配置","muted"));
    if(policy?.check_note)panel.append(el("p",policy.check_note,"muted"));
