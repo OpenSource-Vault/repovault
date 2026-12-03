@@ -49,7 +49,7 @@ public enum NavigationPolicy {
     }
 
     public static func exportName(_ raw: String) -> String? {
-        guard raw.utf8.count <= 150,
+        guard raw.utf8.count <= 150, raw.unicodeScalars.allSatisfy({ $0.value >= 32 && $0.value <= 126 }),
               raw.range(of: #"^repovault[0-9A-Za-z._-]*\.(json|csv|md)$"#, options: .regularExpression) != nil,
               !raw.contains(".."), !raw.hasSuffix(".") else { return nil }
         return raw
