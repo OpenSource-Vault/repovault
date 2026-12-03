@@ -1,0 +1,36 @@
+name: Prepare verified queue hotfix bundle
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/prepare-queue-hotfix.yml'
+permissions:
+  contents: write
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Build private deployment artifact
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+          npm run check
+          npx wrangler deploy --dry-run --minify --outdir dist
+          test -s dist/index.js
+          mkdir -p /tmp/repovault-bundle
+          cp dist/index.js /tmp/repovault-bundle/worker.js
+          printf '%s\n' "$GITHUB_SHA" > /tmp/repovault-bundle/source-commit.txt
+          (cd /tmp/repovault-bundle && sha256sum worker.js > sha256.txt)
+          git switch -c build/queue-hotfix-2.0
+          mkdir -p deployment-bundle
+          cp /tmp/repovault-bundle/* deployment-bundle/
+          git add -f deployment-bundle
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'build: verified queue hotfix bundle'
+          git push origin HEAD:refs/heads/build/queue-hotfix-2.0
