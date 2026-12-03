@@ -101,7 +101,7 @@ function openGlobalSearch(){
  document.querySelector("header").inert=true;
  $("search-title").textContent="全库搜索";$("discover-form").hidden=false;
  $("discover-query").value="";$("discover-mode").value="";$("discover-category").value="";$("discover-sort").value="";$("discover-filters").open=false;
- $("discover-list").replaceChildren();$("discover-pager").replaceChildren();$("discover-status").textContent="搜索全部已登记资源，而不只是当前加载的列表。";
+ $("discover-list").replaceChildren();$("discover-pager").replaceChildren();$("discover-status").textContent="搜索全部已登记资源与私人笔记，而不只是当前加载的列表。";
  $("global-search-page").scrollTop=0;syncChoices();
 }
 function closeGlobalSearch(restoreFocus=true){
@@ -135,6 +135,19 @@ async function discover(offset=0,filters){
    searchDetailBack=()=>discover(offset,params);$("search-title").textContent="资源详情";$("discover-form").hidden=true;$("discover-status").textContent="";
    list.replaceChildren(resourceCard(r,false));pager.replaceChildren();$("global-search-page").scrollTop=0;
   }));
+  if(offset===0&&params.get("q")?.trim()&&!params.get("mode")&&!params.get("category")){
+   const matches=el("section",undefined,"panel");matches.append(el("h3","知识库匹配"));list.append(matches);
+   try{
+    const data=await jobRequest("/api/knowledge?"+new URLSearchParams({q:params.get("q")}));
+    if(session!==sessionEpoch||seq!==discoverEpoch||!globalSearchOpen||!matches.isConnected)return;
+    for(const note of data.items)matches.append(compactRow(note.title,"私人笔记 · v"+note.revision,()=>{
+     searchDetailBack=()=>discover(offset,params);$("search-title").textContent="知识库笔记";$("discover-form").hidden=true;$("discover-status").textContent="";
+     const panel=knowledgePanel(note.resource_url||"",()=>globalSearchOpen&&panel.isConnected&&session===sessionEpoch);list.replaceChildren(panel);pager.replaceChildren();panel.startNote(note.id);
+    }));
+    if(!data.items.length)matches.append(el("p","没有匹配笔记","muted"));
+    if(data.nextOffset!==null)matches.append(el("p","仅显示首20条笔记；完整结果可在知识库中筛选。","muted"));
+   }catch(e){if(matches.isConnected&&session===sessionEpoch&&seq===discoverEpoch)matches.append(el("p","知识库暂不可用："+e.message,"muted"));}
+  }
   if(offset>0){const b=el("button","上一页");b.onclick=()=>discover(Math.max(0,offset-12),params);pager.append(b);}
   if(result.nextOffset!==null){const b=el("button","下一页");b.onclick=()=>discover(result.nextOffset,params);pager.append(b);}
   $("global-search-page").scrollTop=0;
