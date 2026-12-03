@@ -71,6 +71,6 @@ function knowledgePanel(resource,active){
   }
   root.replaceChildren(btn("‹ 返回知识库",showList,"back"),el("p","仅公开 GitHub 资料；在线 AI 默认关闭。可复制提示词到自己选用的 AI，再粘贴 JSON 草稿。","muted"),notice,uLabel,vLabel,btn("读取公开资料",()=>run(async()=>{invalidate();const captured=JSON.stringify(urls());const data=await jobRequest("/api/ai-assist",{action:"evidence",urls:urls()});if(valid()&&view==="ai"&&captured===JSON.stringify(urls())){evidence=data;renderEvidence();prompt.hidden=false;prompt.value=data.system+"\\n\\n"+data.prompt;generate.disabled=!data.enabled;notice.textContent=data.enabled?"已读取公开资料":"公开资料已读取；在线 AI 未启用";}}),"primary"),sourceBox,prompt,btn("复制提示词",()=>run(async()=>{if(!evidence)throw Error("先读取公开资料");await navigator.clipboard.writeText(prompt.value);if(valid())notice.textContent="已复制公开资料提示词";})),generate,rawLabel,btn("验证 JSON 草稿",()=>run(async()=>{if(!evidence)throw Error("请先读取并核对公开资料");const captured=raw.value;const out=await jobRequest("/api/ai-assist",{action:"validate",raw:captured});if(valid()&&view==="ai"&&evidence&&captured===raw.value){renderDraft(out.draft);notice.textContent=out.notice;}})),draftBox);notice.textContent="";
  }
- root.start=showList;return root;
+ root.start=showList;root.startNote=detail;return root;
 }
 `;
