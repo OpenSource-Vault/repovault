@@ -54,7 +54,7 @@ try{
   assert.equal(await page.locator(".category-tile").count(),1);
   assert.equal(await page.locator(".library-subpage").isVisible(),false);
   await page.getByRole("button",{name:"个人知识库 / AI 助手",exact:true}).click();await page.getByRole("heading",{name:"个人知识库",exact:true}).waitFor();
-  await page.getByText("测试知识笔记",{exact:true}).waitFor();await page.getByRole("button",{name:"打开笔记",exact:true}).click();await page.getByText("Markdown 原文",{exact:true}).waitFor();
+  await page.getByText("测试知识笔记",{exact:true}).waitFor();await page.getByRole("button",{name:"打开笔记",exact:true}).click();await page.locator(".knowledge-panel > pre").filter({hasText:"Markdown 原文"}).waitFor();
   await page.getByText("版本历史 · 2 个版本",{exact:true}).click();await page.getByText(/v1 · 2026/).click();await page.getByText("历史内容",{exact:true}).waitFor();
   await page.getByRole("button",{name:"编辑笔记",exact:true}).click();await page.getByLabel("Markdown 内容",{exact:true}).fill("未保存");
   await page.getByRole("button",{name:"‹ 返回知识库",exact:true}).click();await page.getByRole("heading",{name:"放弃修改",exact:true}).waitFor();await page.locator("#action-ok").click();
