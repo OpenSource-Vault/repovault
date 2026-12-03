@@ -74,7 +74,7 @@ export async function recoverySubmit(env:Env,input:unknown){
  if(x.confirm!==plan.confirm)throw new InputError("上游范围或摘要已变化，请重新预览");
  if(!plan.stats.withinBudget)throw new InputError("超过保守预检容量或文件限制，请分批");
  await queueGate(env.DB!,plan.resourceId);
- return submitArchive(env,{resourceId:plan.resourceId,publish:true,confirm:plan.target,batchIds:plan.ids});
+ return submitArchive(env,{resourceId:plan.resourceId,publish:true,confirm:plan.target,batchIds:plan.ids},undefined,true);
 }
 export async function recoveryEvidence(env:Env,id:number,kind:string,runId:number,tag:string){
  if(!positive(id)||!positive(runId)||!["git","release"].includes(kind)||(kind==="release"?!TAG.test(tag):tag!==""))throw new InputError("无效恢复记录范围");
