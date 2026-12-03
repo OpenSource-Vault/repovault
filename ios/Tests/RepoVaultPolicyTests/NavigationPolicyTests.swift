@@ -30,4 +30,47 @@ final class NavigationPolicyTests: XCTestCase {
         XCTAssertFalse(NavigationPolicy.canExport(url: blob, filename: "repovault.json", size: NavigationPolicy.exportLimit + 1, mime: nil))
         XCTAssertFalse(NavigationPolicy.canExport(url: blob, filename: "repovault.json", size: 1, mime: "text/html"))
     }
+
+    func testObservedCloudflareLoginChain() {
+        let access = url("https://" + NavigationPolicy.authHost + "/cdn-cgi/access/login/" + site.host!)
+        let oauth = url("https://dash.cloudflare.com/oauth2/auth?state=fixture")
+        let login = url("https://dash.cloudflare.com/login?redirect=fixture")
+        let challenge = url("https://challenges.cloudflare.com/cdn-cgi/challenge-platform/test")
+        XCTAssertEqual(NavigationPolicy.decide(url: access, source: site, userLink: false, mainFrame: true, downloadRequested: false), .inside)
+        XCTAssertEqual(NavigationPolicy.decide(url: oauth, source: access, userLink: true, mainFrame: true, downloadRequested: false, authActive: true), .inside)
+        XCTAssertEqual(NavigationPolicy.decide(url: login, source: oauth, userLink: false, mainFrame: true, downloadRequested: false, authActive: true), .inside)
+        XCTAssertEqual(NavigationPolicy.decide(url: challenge, source: login, userLink: false, mainFrame: false, downloadRequested: false, authActive: true), .inside)
+        XCTAssertTrue(NavigationPolicy.isAllowedResponse(login, mainFrame: true, authActive: true))
+        XCTAssertTrue(NavigationPolicy.isAllowedResponse(challenge, mainFrame: false, authActive: true))
+        let callback = url("https://" + NavigationPolicy.authHost + "/cdn-cgi/access/callback")
+        XCTAssertEqual(NavigationPolicy.decide(url: callback, source: login, userLink: false, mainFrame: true, downloadRequested: false, authActive: true), .inside)
+        XCTAssertEqual(NavigationPolicy.decide(url: site, source: callback, userLink: false, mainFrame: true, downloadRequested: false, authActive: true), .inside)
+        XCTAssertFalse(NavigationPolicy.isBusinessPage(url(site.absoluteString + "cdn-cgi/access/logout")))
+        XCTAssertTrue(NavigationPolicy.isBusinessPage(site))
+    }
+    func testIdentityCannotEscapeAuthenticationBoundary() {
+        let access = url("https://" + NavigationPolicy.authHost + "/cdn-cgi/access/login")
+        let oauth = url("https://dash.cloudflare.com/oauth2/auth")
+        XCTAssertEqual(NavigationPolicy.decide(url: oauth, source: access, userLink: false, mainFrame: true, downloadRequested: false), .reject)
+        XCTAssertFalse(NavigationPolicy.isAllowedResponse(oauth, mainFrame: true, authActive: false))
+        for bad in ["https://dash.cloudflare.com/abc/account", "https://dash.cloudflare.com.evil.test/login", "https://dash.cloudflare.com:444/login", "https://user@dash.cloudflare.com/login", "http://dash.cloudflare.com/login", "https://accounts.google.com/login", "https://example.test/login"] {
+            let target = url(bad)
+            XCTAssertEqual(NavigationPolicy.decide(url: target, source: access, userLink: true, mainFrame: true, downloadRequested: false, authActive: true), .reject, bad)
+            XCTAssertFalse(NavigationPolicy.isAllowedResponse(target, mainFrame: true, authActive: true), bad)
+        }
+        let challenge = url("https://challenges.cloudflare.com/cdn-cgi/challenge-platform/test")
+        XCTAssertFalse(NavigationPolicy.isAllowedResponse(challenge, mainFrame: true, authActive: true))
+        XCTAssertFalse(NavigationPolicy.isAllowedResponse(challenge, mainFrame: false, authActive: false))
+        XCTAssertFalse(NavigationPolicy.isAllowedResponse(url("https://challenges.cloudflare.com.evil.test/cdn-cgi/challenge-platform/test"), mainFrame: false, authActive: true))
+        XCTAssertEqual(NavigationPolicy.decide(url: site, source: challenge, userLink: false, mainFrame: true, downloadRequested: false, authActive: true, sourceMainFrame: false), .reject)
+        XCTAssertEqual(NavigationPolicy.diagnosticHost(url("https://dash.cloudflare.com/login?token=private")), "dash.cloudflare.com")
+    }
+    func testExportMIMEAndFrameRestrictions() {
+        let blob = url("blob:" + site.absoluteString + "test-id")
+        XCTAssertTrue(NavigationPolicy.canExport(url: blob, filename: "repovault-note-123.md", size: -1, mime: "text/markdown;charset=utf-8"))
+        XCTAssertTrue(NavigationPolicy.canExport(url: blob, filename: "repovault-catalog.csv", size: 128, mime: "text/csv; charset=UTF-8"))
+        XCTAssertFalse(NavigationPolicy.canExport(url: blob, filename: "repovault.json\n", size: 128, mime: "application/json"))
+        XCTAssertFalse(NavigationPolicy.canExport(url: blob, filename: "repovault-note-123.md", size: 128, mime: "text/html; charset=utf-8"))
+        XCTAssertEqual(NavigationPolicy.decide(url: blob, source: site, userLink: true, mainFrame: true, downloadRequested: true, sourceMainFrame: false), .reject)
+    }
 }
