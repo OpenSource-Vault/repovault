@@ -245,7 +245,7 @@ async function catalogPlan(env:CatalogEnv,date=new Date()){
  const changed=next!==null&&before!==after;
  const priorLines=new Set(before.split("\n")),nextLines=new Set(after.split("\n"));
  const added=[...nextLines].filter(l=>!priorLines.has(l)),removed=[...priorLines].filter(l=>!nextLines.has(l));
- const confirm=await checksum({month,old:old.sha,curated:curated.sha,next:next??old.raw});
+ const confirm=await checksum({month,old:old.sha,curated:curated.sha,next:next??old.raw,entries});
  const previousMonth=before.match(/<!-- repovault:month:(\d{4}-\d{2}) -->/)?.[1]??null;
  return {t,old,curated,next,entries,confirm,changed,month,previousMonth,replaceable,added,removed,body};
 }
@@ -255,6 +255,7 @@ export async function catalogPreview(env:CatalogEnv,date=new Date()){
 }
 export async function catalogDownload(env:CatalogEnv,q:URLSearchParams){
  const p=await catalogPlan(env);
+ if(q.get("confirm")!==p.confirm)throw new InputError("资源或目录已变化，请重新生成预览");
  const category=q.get("category")||"",tag=q.get("tag")||"",format=q.get("format")||"";
  if(category.length>60||tag.length>60||!["md","json","csv"].includes(format))throw new InputError("筛选或导出格式无效");
  return exportCatalog(p.entries.filter(r=>(!category||r.category===category)&&(!tag||r.tags.includes(tag))),format);
