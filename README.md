@@ -6,7 +6,7 @@
 
 **把分散的 GitHub 收藏整理成自己的长期资源库，把重要项目保存为可独立恢复的备份。**
 
-![Version](https://img.shields.io/badge/version-1.3.2--rc.1-536f62?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.5.0--rc.1-536f62?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-F38020?style=flat-square)
 ![GitHub Actions](https://img.shields.io/badge/GitHub-Actions-24292f?style=flat-square)
@@ -16,7 +16,7 @@
 
 </div>
 
-> **v1.3.1-rc.1 已发行并生产部署（143项回归、六组双浏览器；匿名 HTTP 受重定向限制）；v1.3.2-rc.1 为 App 基础候选，最终状态以 Actions、Cloudflare 和真机验收为准。** 正式稳定版仍为 v1.2.5。
+> **v1.3.2-rc.1 已发行及生产部署（145项回归、六组双浏览器；匿名 HTTP 受重定向限制）；v1.4.0 与 v1.5.0 联合开发为 v1.5.0-rc.1。** 正式稳定源码版仍为 v1.2.5；本轮候选部署以实际记录为准。
 >
 > 资源库新增项目索引、筛选导出、月度更新预览与历史；详见 [v1.3.1 验收](docs/ACCEPTANCE-1.3.1.md)。
 
@@ -29,7 +29,7 @@
 | 管理端 · Workers + D1 | 执行端 · Git + Python + Actions | 档案端 · JSON + Node.js |
 | 收藏、搜索、任务与状态 | 镜像、发行归档与独立恢复 | 业务快照、比较与恢复 |
 
-[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.3.2-rc.1.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/ACCEPTANCE-1.3.2.md)
+[使用手册](docs/HELP.md) · [版本说明](docs/RELEASE-1.5.0-rc.1.md) · [GitHub Releases](https://github.com/OpenSource-Vault/repovault/releases) · [实际验收](docs/ACCEPTANCE-1.5.0.md)
 
 ## 目录
 
@@ -454,3 +454,8 @@ B阶段135项回归及双浏览器通过，PR #20 已合并。C/D：0016 增加�
 ## v1.3.2 · App 化基础候选
 
 保留四主导航和现有图标，增加移动安全区域与键盘适配、PWA 安装与独立窗口识别、无私人数据的离线启动页、前后台会话核对、网络异常及重定向提示、`/app-info` 版本与协议修订。仅同源网络访问，不自动重放写操作，不缓存私人资料。接口约定见 [APP-API](docs/APP-API.md)，完整验收见 [ACCEPTANCE-1.3.2](docs/ACCEPTANCE-1.3.2.md)。原生导航/签名/IPA、真实 iPhone/iPad、已登录生产验收及实际月度更新仍待核实。
+
+
+## v1.4.0 + v1.5.0 · AI 与私人知识库联合候选
+
+资源库新增个人知识库 / AI 助手；单一二级入口及资源详情上下文，原四导航不变。公开资料证据、严格 JSON 草稿、人工确认分类标签、JSON 数组批量导入、笔记与版本、关联、收藏阅读、全局搜索、Markdown/JSON 独立导出及非覆盖导入。0017 为独立附加表，不纳入普通业务快照与月度项目索引；须单独备份私人 JSON。在线 AI 默认关闭，明确授权与配置后方可调用，每日3次，不发送私人笔记，不执行远端操作。真实登录、物理设备与模型验收仍保留。详见 [KNOWLEDGE-AI](docs/KNOWLEDGE-AI.md) 及 [ACCEPTANCE-1.5.0](docs/ACCEPTANCE-1.5.0.md)。
