@@ -6,8 +6,6 @@ export const RECOVERY = `function recoverySummary(p,version,sha){
  const details=el("details");details.append(el("summary","查看 SHA-256 与数据表"),el("pre",sha,"help-code"));for(const [k,n] of Object.entries(p.counts))details.append(el("p",k+" · "+n,"muted"));panel.append(details);return panel;
 }
 function indexHistoryActive(){return authenticated&&currentPage==="resources"&&resourceView==="index-history";}
-$("index-history-open").onclick=()=>{openResource("index-history");loadIndexHistory(1);};
-$("index-history-back").onclick=()=>openResource("index");
 $("index-history-refresh").onclick=()=>loadIndexHistory(1);
 async function loadIndexHistory(page){
  if(!indexHistoryActive()||indexRestoreBusy)return;
@@ -119,8 +117,6 @@ $("index-download").onclick=()=>{
  $("index-notice").textContent="已发起下载；请在文件 App 确认保存。未上传 GitHub。";
 };
 
-$("backup-open").onclick=()=>openSettings("backup");
-$("audit-open").onclick=()=>{openSettings("audit");loadAudit(false);};
 $("backup-file").onchange=()=>{backupEpoch++;backupData=null;backupProof=null;$("backup-summary").replaceChildren();$("backup-restore").disabled=true;$("backup-notice").textContent="";};
 $("backup-download").onclick=async()=>{
  if(!authenticated||backupBusy)return;const session=sessionEpoch;backupBusy=true;$("backup-download").disabled=true;
@@ -251,9 +247,8 @@ $("choice-dialog").addEventListener("close",()=>{if(!$("choice-dialog").open)act
 for(const type of ["click","input","change"])document.addEventListener(type,()=>queueMicrotask(syncChoices),true);
 installChoices();
 
-$("home-add").onclick=()=>{clearEdit();resourceView="form";showPage("resources");resourceFrom("form",()=>showPage("home"));};
 $("settings-data-shortcut").onclick=()=>openSettings("backup");$("settings-audit-shortcut").onclick=()=>{openSettings("audit");loadAudit(false);};
-$("home-bulk").onclick=()=>{resourceView="bulk";showPage("resources");resourceFrom("bulk",()=>showPage("home"));};$("home-library").onclick=()=>{resourceView="menu";showPage("resources");};$("home-manage").onclick=()=>showPage("manage");$("home-discovery").onclick=()=>openOnlineDiscovery();
+$("home-discovery").onclick=()=>openOnlineDiscovery();
 $("home-tasks").onclick=()=>{homeTasksExpanded=!homeTasksExpanded;renderHomeActivity();};
 renderResource();renderMirrors();renderJobMenu();
 restoreLogin();

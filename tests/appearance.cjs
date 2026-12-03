@@ -5,7 +5,7 @@ const {HTML,JS,CSS}=require("./ui-fixture.cjs");
 test("dashboard shortcuts and all four SVG navigation icons",()=>{
  const nav=HTML.split('<nav id="bottom-nav"')[1].split("</nav>")[0];
  assert.equal((nav.match(/<svg /g)||[]).length,4);
- for(const id of ["home-add","global-search","home-activity","home-pager","appearance","action-dialog"])assert.ok(HTML.includes('id="'+id+'"'));
+ for(const id of ["home-discovery","home-activity","home-pager","appearance","action-dialog"])assert.ok(HTML.includes('id="'+id+'"'));
  assert.ok(CSS.includes("data-theme=dark"));assert.ok(CSS.includes("data-theme=light"));
 });
 test("confirmation dialog cancels, blocks double prompts, and resolves explicit confirmation",async()=>{

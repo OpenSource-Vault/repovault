@@ -3,11 +3,11 @@ const {test}=require("node:test");
 const fs=require("node:fs"),path=require("node:path");
 const {HTML,JS,CSS}=require("./ui-fixture.cjs");
 test("header search replaces logout; settings groups and overlay are unique",()=>{
- const header=HTML.split("</header>")[0];assert.ok(header.includes('id="global-search"'));assert.ok(!header.includes('id="logout"'));
- const account=HTML.split('id="account-panel"')[1].split("</section>")[0];for(const id of ["logout","configuration","session-info","backup-open","audit-open"])assert.ok(account.includes('id="'+id+'"'));
+ const header=HTML.split("</header>")[0];assert.ok(!header.includes('id="global-search"'));assert.ok(!header.includes('id="logout"'));
+ const account=HTML.split('id="account-panel"')[1].split("</section>")[0];for(const id of ["logout","configuration","session-info"])assert.ok(account.includes('id="'+id+'"'));
  for(const id of ["account-open","appearance-open","help-open","related-open","global-search-page","discover-form"])assert.equal(HTML.split('id="'+id+'"').length,2);
  assert.ok(!HTML.includes('id="resource-discover"'));assert.ok(!JS.includes('menuTile("全库搜索"'));assert.ok(CSS.includes("#global-search-page{position:fixed"));
- assert.ok(JS.includes('["backup","audit"].includes(settingsView)?settingsReturn:"main"'));
+ assert.ok(!account.includes('id="backup-open"'));assert.ok(!account.includes('id="audit-open"'));
 });
 test("recent tasks expand in place to only three latest records",()=>{
  const segment=JS.slice(JS.indexOf("function renderHomeActivity(){"),JS.indexOf("function taskState(",JS.indexOf("function renderHomeActivity(){")));
@@ -29,4 +29,13 @@ test("independent Index backup lives in resources, not settings",()=>{
  const resources=HTML.split('id="page-resources"')[1].split('id="page-manage"')[0];
  assert.ok(resources.includes('id="index-panel"'));assert.ok(!HTML.includes('id="index-open"'));
  assert.ok(JS.includes('menuTile("独立索引备份"'));assert.ok(JS.includes('resourceView!=="index"'));
+});
+
+test("one main entry per global action and grouped management tools",()=>{
+ assert.equal(HTML.match(/id="home-discovery"/g).length,1);
+ for(const id of ["home-add","home-bulk","home-library","home-manage","global-search","backup-open","audit-open","index-history-open","inventory-open","coverage-open","sync-status-open"])assert.ok(!HTML.includes('id="'+id+'"'),id);
+ assert.ok(HTML.includes('<summary>核验与恢复</summary>'));assert.ok(HTML.includes('<summary>资源工具</summary>'));
+ assert.ok(JS.includes('managedTaxonomy("category")'));assert.ok(JS.includes('managedTaxonomy("tag")'));
+ assert.ok(!JS.includes('btn("项目发现",()=>openOnlineDiscovery'));assert.ok(!JS.includes('btn("更多",toolMenu'));
+ assert.equal((JS.match(/menuTile\("独立索引备份"/g)||[]).length,1);
 });
