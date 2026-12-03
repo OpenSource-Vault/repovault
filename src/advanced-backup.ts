@@ -59,7 +59,8 @@ export async function recoveryPlan(env:Env,input:unknown){
   let page:number|null=1;const assets:Asset[]=[],seen=new Set<number>();
   while(page!==null){
    if(page>3)throw new InputError("单版本附件超过60个预检上限，请用原单附件备份入口分批处理");
-   const data=await releaseCatalog(env,id,rid,page);
+   // Anonymous public reads keep preflight under the bounded subrequest budget; no private-token fallback.
+   const data=await releaseCatalog({...env,GITHUB_READ_TOKEN:undefined},id,rid,page);
    if(!("assets" in data)||!data.assets||data.source!==t.source||data.release!==rid)throw new InputError("附件范围未确认");
    for(const a of data.assets){if(seen.has(a.id))throw new InputError("附件列表变化，请重新预览");seen.add(a.id);assets.push(a);}
    page=data.next??null;
