@@ -85,14 +85,14 @@ function displaySession(){
 function resetLogin(message){
  closeChoice();
  cancelAction();closeGlobalSearch(false);resetBackup();homePage=0;homeTasksExpanded=false;$("home-connection").textContent="未读取";$("home-connection").className="state-label";$("home-activity").replaceChildren();$("home-pager").replaceChildren();
- generation++;sessionEpoch++;authenticated=false;sessionInfo=null;repos=[];$("list").replaceChildren();resetRegistry();resetJobs();showPage("home");$("configuration").replaceChildren();$("dashboard").hidden=true;$("logout").hidden=true;$("login").hidden=false;$("notice").textContent=message;$("connect").disabled=false;$("refresh").disabled=false;$("key").value="";displaySession();
+ generation++;sessionEpoch++;authenticated=false;sessionInfo=null;repos=[];$("list").replaceChildren();resetRegistry();resetJobs();showPage("home");$("configuration").replaceChildren();$("dashboard").hidden=true;$("logout").hidden=true;$("login").hidden=false;$("notice").textContent=message;$("connect").disabled=false;$("refresh").disabled=false;$("key").value="";$("revoke-key").value="";$("revoke-notice").textContent="";$("session-security").open=false;displaySession();
 }
 $("login-duration").onchange=()=>{$("login-custom").hidden=$("login-duration").value!=="custom";};
 async function connect(){
  if(authBusy)return;
  const duration=$("login-duration").value,days=duration==="custom"?Number($("login-days").value):Number(duration);
  if(!Number.isInteger(days)||days<0||days>90||(duration==="custom"&&days<1)){$("notice").textContent="请输入1至90天";return;}
- const value=$("key").value;if(!value){$("notice").textContent="请输入访问密钥";return;}
+ const value=$("key").value;if(value.length<32||value.length>1017){$("notice").textContent="访问密钥须为32至1017字符";return;}
  $("key").value="";authBusy=true;$("connect").disabled=true;$("notice").textContent="正在登录…";
  try{
   const res=await transport("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:value,days}),cache:"no-store"});
@@ -110,6 +110,23 @@ async function logout(){
  }catch(e){$("notice").textContent=e.message;}
  finally{authBusy=false;$("logout").disabled=false;}
 }
+async function revokeAll(){
+ if(authBusy||!authenticated)return;
+ const session=sessionEpoch,value=$("revoke-key").value;
+ $("revoke-key").value="";
+ if(value.length<32||value.length>1017){$("revoke-notice").textContent="请输入有效访问密钥";return;}
+ authBusy=true;$("revoke-all").disabled=true;
+ try{
+  if(!await askAction("撤销全部应用登录","确认退出所有 RepoVault 应用会话？不会取消备份或撤销 Cloudflare/GitHub 凭据。")||session!==sessionEpoch||!authenticated)return;
+  const res=await transport("/api/session/revoke-all",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:value,confirm:"revoke-all-sessions"}),cache:"no-store"});
+  if(session!==sessionEpoch)return;
+  if(!res.ok)throw Error("撤销未确认，请核对登录状态或重新输入密钥。");
+  const data=await res.json();if(data.revoked!==true)throw Error("撤销未确认");
+  resetLogin("已撤销全部应用登录会话，请重新登录");
+ }catch(e){if(session===sessionEpoch)$("revoke-notice").textContent=e.message;}
+ finally{authBusy=false;$("revoke-all").disabled=false;}
+}
+$("revoke-all").onclick=revokeAll;
 async function apiFetch(path,options){
  const session=sessionEpoch;
  const response=await transport(path,options);
