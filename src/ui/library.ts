@@ -186,7 +186,7 @@ export const LIBRARY = `async function openLibrary(options={}){
   if(!categories.length)catGrid.append(el("span","暂无分类，可在管理中创建","muted"));
   for(const x of [...data.tags].sort((a,b)=>b.count-a.count).slice(0,8))tagGrid.append(btn(x.name,()=>{t.value=x.name;load(true);},"library-chip lib-"+x.color));
   if(!data.tags.length)tagGrid.append(el("span","暂无标签","muted"));
-  const browseGroups=el("details",undefined,"library-organize");browseGroups.open=Boolean(options.organize);browseGroups.append(el("summary","分类与标签"),heading("我的分类"),catGrid,heading("常用标签"),tagGrid);catalog.append(browseGroups);
+  const browseGroups=el("details",undefined,"library-organize app-disclosure"),groupBody=el("div",undefined,"library-organize-body");browseGroups.open=Boolean(options.organize);groupBody.append(heading("我的分类"),catGrid,heading("常用标签"),tagGrid);browseGroups.append(el("summary","分类与标签"),groupBody);catalog.append(browseGroups);
   const listActions=el("div",undefined,"list-actions"),toggle=btn("选择",()=>{multi=!multi;toggle.textContent=multi?"取消选择":"选择";selectionBar.hidden=!multi;clearSelection();load();},"text-action"),view=iconBtn("切换列表显示","grid",()=>{layout=layout==="list"?"compact":layout==="compact"?"grid":"list";try{localStorage.setItem("repovault-library-layout",layout);}catch{}load();});
   listActions.append(toggle,view);const listHead=heading("全部资源",listActions);
   const [destLabel,dest]=input("移动到分类（留空保留）","父级 / 子级"),[opLabel,op]=select("标签操作",[["keep","保留"],["add","添加"],["remove","移除"],["replace","替换（空值清除）"]]),[tagsLabel,tagValues]=input("标签（逗号分隔）");
