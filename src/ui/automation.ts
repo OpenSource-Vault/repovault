@@ -1,17 +1,16 @@
 export const AUTOMATION = `
 var automationEpoch=0,automationBack=null,automationRefresh=null;
-async function openAutomation(){
- openResource("automation");
- const root=$("automation-panel"),epoch=++automationEpoch,session=sessionEpoch;
- const active=()=>authenticated&&session===sessionEpoch&&epoch===automationEpoch&&currentPage==="resources"&&resourceView==="automation";
+async function openAutomation(inline=false){
+ if(!inline)openResource("automation");
+ const root=$(inline?"manage-automation":"automation-panel"),epoch=++automationEpoch,session=sessionEpoch;
+ const active=()=>authenticated&&session===sessionEpoch&&epoch===automationEpoch&&(inline?currentPage==="manage":currentPage==="resources"&&resourceView==="automation");
  root.replaceChildren();
  const notice=el("p","正在读取备份状态…","muted"),form=el("div",undefined,"panel library-controls backup-form"),list=el("div"),status=el("p","","muted"),notifications=el("div"),home=el("div",undefined,"backup-home"),batchForm=el("div",undefined,"panel library-controls backup-form");
- const state=el("section",undefined,"panel backup-overview");state.append(el("h3","运行状态"),status,notice);notice.setAttribute("role","status");root.append(state,home,form,batchForm,list,notifications);
+ const state=el("section",undefined,"panel backup-overview"),stateHead=el("div",undefined,"automation-overview-head"),refresh=el("button","刷新状态");refresh.type="button";refresh.onclick=()=>automationRefresh?.();stateHead.append(el("h3","运行状态"),refresh);state.append(stateHead,status,notice);notice.setAttribute("role","status");root.append(el("h3","自动化备份","section-label"),state,home);
  let view="home",openedTasks=new Set(),historyExpanded=false,batchExpanded=false;
- const views={home,single:form,batch:batchForm,control:list,notifications};
- const viewTitles={home:"自动化备份",single:"单项备份",batch:"批量备份",control:"任务控制",notifications:"站内通知"};
- function displayView(next){if(!active())return;view=next;for(const [key,node] of Object.entries(views))node.hidden=key!==view;$("resource-title").textContent=viewTitles[view];$("resource-back").textContent=view==="home"?"‹ 返回管理":"‹ 返回自动化备份";window.scrollTo(0,0);}
- automationBack=()=>{if(!active()||view==="home")return false;displayView("home");return true;};
+ const views={home,single:form,batch:batchForm,control:list,notifications},sections={};
+ function displayView(next){if(!active())return;view=next;for(const [key,d] of Object.entries(sections)){d.open=key===view;views[key].hidden=key!==view;}if(!inline){$("resource-title").textContent="自动化备份";$("resource-back").textContent="‹ 返回管理";}}
+ automationBack=()=>{if(inline||!active()||view==="home")return false;displayView("home");return true;};
  automationRefresh=()=>active()?safe(render):undefined;
  const btn=(title,fn,cls="")=>{const b=el("button",title,cls);b.type="button";b.onclick=fn;return b;};
  // Keep a native checkbox for form semantics, keyboard navigation and explicit consent.
@@ -35,9 +34,15 @@ async function openAutomation(){
  const singleExtra=el("details",undefined,"form-disclosure"),singleSummary=el("summary","高级选项"),singleFields=el("div",undefined,"automation-settings-group");
  singleFields.append(selectRow("归档失败重试次数",retries));singleExtra.append(singleSummary,singleFields);
  form.append(el("h3","新建首次备份"),el("p","输入一个仓库，确认后启动；离开页面不会取消已提交的远端任务。","muted"),el("label","仓库地址"),url,el("label","备份策略"),strategy,el("label","目标仓库可见性"),visibility,el("p",visibilityWarning,"muted"),singleExtra);
- const nav=el("div",undefined,"section-menu grouped-menu backup-menu");
- nav.append(menuTile("单项备份","plus","手动启动一个仓库",()=>displayView("single")),menuTile("批量备份","archive","多个仓库依次备份",()=>displayView("batch")));
- const controls=el("div",undefined,"section-menu grouped-menu backup-menu"),taskLink=menuTile("任务控制","clock","暂停、恢复与核对",()=>displayView("control")),eventLink=menuTile("站内通知","list","查看执行结果",()=>displayView("notifications"));controls.append(taskLink,eventLink);home.append(el("h3","开始备份","section-label"),nav,el("h3","运行管理","section-label"),controls);displayView("home");
+ const disclosure=(key,title,icon,description)=>{
+  const d=el("details",undefined,"app-disclosure automation-inline-section"),s=el("summary"),mark=el("span",undefined,"menu-icon"),copy=el("span",undefined,"automation-inline-title");
+  d.dataset.automationView=key;mark.append(iconNode(icon));copy.append(el("strong",title),el("small",description,"muted"));s.append(mark,copy);
+  s.onclick=e=>{e.preventDefault();displayView(view===key?"home":key);};d.append(s,views[key]);sections[key]=d;home.append(d);return s;
+ };
+ disclosure("single","单项备份","plus","手动启动一个仓库");
+ disclosure("batch","批量备份","archive","多个仓库依次备份");
+ const taskLink=disclosure("control","任务控制","clock","暂停、恢复与核对"),eventLink=disclosure("notifications","站内通知","list","查看执行结果");
+ displayView("home");
 
  const bulk=el("textarea");bulk.rows=6;bulk.placeholder="https://github.com/OWNER/REPO-A\\nhttps://github.com/OWNER/REPO-B";bulk.setAttribute("aria-label","批量仓库地址");
  const bulkStrategy=strategy.cloneNode(true);bulkStrategy.value="latest";bulkStrategy.setAttribute("aria-label","批量备份策略");
@@ -150,7 +155,7 @@ async function openAutomation(){
   const p=await jobRequest("/api/automation",{...body,action:"preview"});if(!active())return;
   if(!await askAction("确认首次自动备份","将登记镜像项目 "+p.source+"，创建或复用"+(p.visibility==="public"?"公开":"私有")+"目标 "+p.target+"，按所选策略执行真实 GitHub Actions（有配额消耗）。不强推、不删除旧备份。"+(p.visibility==="public"?visibilityWarning:""))||!active())return;
   const q=await jobRequest("/api/automation",{...body,action:"enqueue",confirm:p.target,accept:true,publicConsent:body.visibility==="public"});if(!active())return;
-  selected=q.id;running=true;openedTasks.add(q.id);await render();displayView("control");pump();
+  selected=q.id;running=true;openedTasks.add(q.id);await render();displayView("control");sections.control.scrollIntoView({block:"start"});pump();
  }),"primary"));
  const stop=btn("停止本页自动推进",()=>{running=false;stop.hidden=true;notice.textContent="本页推进已停止；已提交的远端任务不取消。";});state.append(stop);stop.hidden=true;
 

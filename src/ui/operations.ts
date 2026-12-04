@@ -194,7 +194,7 @@ function taskRows(type){return type==="archive"?archiveJobs:mirrorJobs.filter(j=
 function openJobs(view){jobView=view;jobDetail=null;jobPage=0;jobStatus="all";renderJobMenu();window.scrollTo(0,0);}
 function renderJobMenu(){
  const navigate=managedResource;
- $("manage-primary").replaceChildren(menuTile("自动化备份","clock","单项、批量与运行管理",()=>navigate("automation",openAutomation)),menuTile("发行归档","archive","Release 与附件",()=>startArchive()),menuTile("监控与同步","clock","手动检查更新",()=>navigate("sync-status",()=>loadSyncStatus(0))));
+ $("manage-primary").replaceChildren(menuTile("发行归档","archive","Release 与附件",()=>startArchive()),menuTile("监控与同步","clock","手动检查更新",()=>navigate("sync-status",()=>loadSyncStatus(0))));
  $("manage-tools").replaceChildren(menuTile("历史快照与恢复","clock","核验并恢复缺失数据",()=>navigate("index-history",()=>loadIndexHistory(1))),menuTile("备份清单","list","核对已保存数据",()=>navigate("inventory",()=>loadInventoryProjects(0))),menuTile("项目备份完整性","check","扫描已知覆盖范围",()=>navigate("coverage",()=>loadCoverageProjects(0))));
  $("manage-resource-tools").replaceChildren(menuTile("分类管理","folder","名称、图标、迁移",()=>managedTaxonomy("category")),menuTile("标签管理","tag","颜色、重命名、合并",()=>managedTaxonomy("tag")),menuTile("导出资料","download","JSON / CSV / Markdown",()=>navigate("export")),menuTile("独立索引备份","library","OpenSource Index 业务快照",()=>navigate("index")));
  const tasks=$("manage-tasks");tasks.replaceChildren();for(const [kind,label,icon] of taskKinds){const rows=taskRows(kind);tasks.append(menuTile(label,icon,rows.length+" 条近期 · "+rows.filter(j=>taskState(j)==="active").length+" 待核对",()=>{openJobs(kind);showPage("jobs");loadJobs();}));}

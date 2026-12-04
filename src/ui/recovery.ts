@@ -213,28 +213,34 @@ function syncChoices(){
   value.textContent=select.selectedOptions[0]?.textContent||"请选择";button.disabled=select.disabled;
  }
 }
-function closeChoice(){
- activeChoice=null;
- if($("choice-dialog").open)$("choice-dialog").close();
+function closeChoice(restoreFocus=false){
+ const previous=activeChoice;activeChoice=null;
+ const panel=$("choice-dialog");
+ if(panel.open)panel.close();
+ if(previous){previous.trigger.setAttribute("aria-expanded","false");if(restoreFocus&&previous.trigger.isConnected)previous.trigger.focus({preventScroll:true});}
+ panel.removeAttribute("open");document.body.insertBefore(panel,$("action-dialog"));
 }
 function openChoice(select,trigger){
- if(select.disabled||activeChoice||$("action-dialog").open)return;
- if(typeof $("choice-dialog").showModal!=="function"){select.hidden=false;trigger.hidden=true;select.focus();return;}
- activeChoice=select;
+ if(select.disabled||$("action-dialog").open)return;
+ if(activeChoice?.select===select){closeChoice(true);return;}
+ closeChoice();
+ activeChoice={select,trigger};trigger.setAttribute("aria-expanded","true");
  $("choice-title").textContent=select.getAttribute("aria-label")||select.labels?.[0]?.textContent||"选择";
  const box=$("choice-options");box.replaceChildren();
  for(const option of select.options){
   const b=el("button",undefined,"choice-option");b.type="button";b.disabled=option.disabled;
   b.append(el("span",option.textContent),el("span",option.selected?"✓":"", "choice-check"));b.setAttribute("aria-pressed",String(option.selected));
-  b.onclick=()=>{if(activeChoice!==select)return;select.value=option.value;closeChoice();syncChoices();select.dispatchEvent(new Event("input",{bubbles:true}));select.dispatchEvent(new Event("change",{bubbles:true}));trigger.focus({preventScroll:true});};box.append(b);
+  b.onclick=()=>{if(activeChoice?.select!==select)return;select.value=option.value;closeChoice();syncChoices();select.dispatchEvent(new Event("input",{bubbles:true}));select.dispatchEvent(new Event("change",{bubbles:true}));trigger.focus({preventScroll:true});};box.append(b);
  }
- try{$("choice-dialog").showModal();}catch{activeChoice=null;select.hidden=false;trigger.hidden=true;select.focus();}
+ const panel=$("choice-dialog");trigger.insertAdjacentElement("afterend",panel);
+ try{panel.show();}catch{panel.setAttribute("open","");}
+
 }
 function installChoices(){
  for(const select of document.querySelectorAll("select")){
   if(select.multiple)continue;
   const button=el("button",undefined,"choice-trigger"),value=el("span");
-  button.type="button";button.setAttribute("aria-haspopup","dialog");button.setAttribute("aria-label",select.getAttribute("aria-label")||select.labels?.[0]?.textContent||"选择");
+  button.type="button";button.setAttribute("aria-expanded","false");button.setAttribute("aria-controls","choice-dialog");button.setAttribute("aria-label",select.getAttribute("aria-label")||select.labels?.[0]?.textContent||"选择");
   button.append(value,iconNode("chevron"));button.onclick=()=>openChoice(select,button);
   select.insertAdjacentElement("afterend",button);select.hidden=true;
   choiceControls.push([select,button,value]);select.addEventListener("change",syncChoices);
@@ -242,9 +248,10 @@ function installChoices(){
  }
  syncChoices();
 }
-$("choice-cancel").onclick=closeChoice;
-$("choice-dialog").addEventListener("cancel",()=>{activeChoice=null;});
-$("choice-dialog").addEventListener("close",()=>{if(!$("choice-dialog").open)activeChoice=null;});
+$("choice-cancel").onclick=()=>closeChoice(true);
+document.addEventListener("pointerdown",e=>{if(activeChoice&&!activeChoice.trigger.contains(e.target)&&!$("choice-dialog").contains(e.target))closeChoice();},true);
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&activeChoice){e.preventDefault();closeChoice(true);}});
+$("choice-dialog").addEventListener("cancel",e=>{e.preventDefault();closeChoice(true);});
 for(const type of ["click","input","change"])document.addEventListener(type,()=>queueMicrotask(syncChoices),true);
 installChoices();
 
