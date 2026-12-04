@@ -1,0 +1,3 @@
+# Grouped backup navigation
+
+Management home uses separate collapsed disclosures for 运行状态 and 备份. Status is read-only, loaded when expanded, and refreshable. The backup group contains four links directly opening their respective secondary pages; returning goes to management with the group still expanded. A successful enqueue takes the user directly to task control. Existing authorization, queue and server scheduling behavior is retained. Leaving the secondary page stops local progression; authorized server tasks continue. The library uses a two-column grid for 添加 / 批量导入 and 项目索引 / 个人知识库; AI tools remain inside knowledge. No migration or native rebuild required.

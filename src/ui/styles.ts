@@ -204,4 +204,14 @@ body input[type=checkbox]:focus-visible{outline:2px solid var(--muted);outline-o
 .automation-inline-section .section-label{margin:0 0 8px}
 @media(prefers-reduced-transparency:reduce){#choice-dialog[open]{background:var(--panel);backdrop-filter:none;-webkit-backdrop-filter:none}}
 
+
+/* The management homepage is a set of compact disclosure groups. */
+#manage-automation{min-width:0}
+.manage-runtime-body{padding:10px 0 12px;border-top:1px solid var(--glass-edge);display:grid;gap:6px}
+.manage-runtime-body p{margin:0;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.manage-runtime-body>button{justify-self:start;min-height:36px;padding:6px 12px;border-radius:12px;font-size:13px}
+#automation-panel>.backup-overview{padding:12px 14px;margin:0 0 12px}
+#automation-panel>.backup-form{max-width:none}
+.library-primary-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.library-primary-tools>.catalog-entry{grid-column:auto;min-width:0;min-height:44px;font-size:14px}
 `;
