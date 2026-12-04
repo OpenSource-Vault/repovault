@@ -1,4 +1,4 @@
-name: Prepare verified inline management UI bundle
+name: Prepare verified grouped backup UI bundle
 on:
   push:
     branches: [main]
@@ -30,9 +30,9 @@ jobs:
           cp dist/index.js /tmp/repovault-bundle/worker.js
           printf '%s\n' "$GITHUB_SHA" > /tmp/repovault-bundle/source-commit.txt
           (cd /tmp/repovault-bundle && sha256sum worker.js > sha256.txt)
-          git switch -c build/inline-management-2.0
+          git switch -c build/grouped-backup-2.0
           mkdir -p deployment-bundle
           cp /tmp/repovault-bundle/* deployment-bundle/
           git add -f deployment-bundle
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'build: verified inline management UI bundle'
-          git push origin HEAD:refs/heads/build/inline-management-2.0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'build: verified grouped backup UI bundle'
+          git push origin HEAD:refs/heads/build/grouped-backup-2.0
