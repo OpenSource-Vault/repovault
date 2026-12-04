@@ -243,7 +243,7 @@ async function renderArchiveWizard(){
  const session=sessionEpoch,seq=++wizardEpoch,screen=$("archive-screen"),step=$("archive-step");
  const valid=()=>session===sessionEpoch&&seq===wizardEpoch&&authenticated&&jobView==="archive-create";
  screen.replaceChildren();step.textContent="发行文件备份 / "+({projects:"选择项目",scope:"备份范围",versions:"发行版本",assets:"附件详情",latest:"最新正式版",all:"全部发行版"}[wizardStep]);
- if(wizardProject){const hero=el("article",undefined,"repo");hero.append(el("strong",wizardProject.source),el("p","独立私有镜像 · 已有成功代码备份","muted"));screen.append(hero);}
+ if(wizardProject){const hero=el("article",undefined,"repo");hero.append(el("strong",wizardProject.source),el("p","独立镜像 · 已有成功代码备份","muted"));screen.append(hero);}
  if(wizardStep==="all"){
   const card=el("article",undefined,"repo detail-card");card.append(el("strong","逐版本保存全部公开发行版"),el("p","每个版本独立归档；新批次核验已有清单，复用相同 SHA-256 附件。超过512 MiB的版本按附件拆分。"),el("p","单次最多100版、4 GiB尝试下载、60分钟。超过限制需按页继续；单个超过512 MiB的附件仍需另行处理。","muted"));const b=el("button","开始全部版本备份","primary");b.onclick=()=>submitRelease(wizardProject,0,0,"全部公开发行版");card.append(b);const select=el("button","改为分组选取版本");select.onclick=()=>{wizardStep="versions";wizardPage=1;renderArchiveWizard();};card.append(select);screen.append(card);return;
  }
@@ -728,14 +728,14 @@ async function loadInventory(j,page,offset){
  list.replaceChildren();pager.replaceChildren();notice.textContent="正在读取并核验远端清单…";
  const back=el("button","‹ 返回项目");back.onclick=()=>loadInventoryProjects(offset);list.append(back);
  try{const d=await jobRequest("/api/inventory?id="+j.resource_id+"&page="+page+"&presentation=1");if(!valid())return;
- list.append(el("h3",d.body.source),el("p","私有镜像："+d.body.target,"muted"),el("p",d.body.code.state==="default_ref_verified"?"默认分支已确认："+d.body.code.defaultBranch+" · "+d.body.code.sha.slice(0,12):"默认分支待核验"),el("p","第 "+page+" 页 · 核验 "+d.counts.verified+" 个归档 · 草稿 "+d.counts.drafts+" · 待核验 "+d.counts.unknown),el("p","本页附件副本 "+d.counts.assets+" · "+(d.counts.bytes/1048576).toFixed(2)+" MiB（可能含重复副本）","muted"));
+ list.append(el("h3",d.body.source),el("p","镜像："+d.body.target,"muted"),el("p",d.body.code.state==="default_ref_verified"?"默认分支已确认："+d.body.code.defaultBranch+" · "+d.body.code.sha.slice(0,12):"默认分支待核验"),el("p","第 "+page+" 页 · 核验 "+d.counts.verified+" 个归档 · 草稿 "+d.counts.drafts+" · 待核验 "+d.counts.unknown),el("p","本页附件副本 "+d.counts.assets+" · "+(d.counts.bytes/1048576).toFixed(2)+" MiB（可能含重复副本）","muted"));
  for(const row of d.body.records){
  const card=el("article",undefined,"repo");card.append(el("strong",row.releases.length===1?"原始版本 "+row.releases[0].tag:row.kind==="batch_index"?"发行归档批次":"归档记录"),el("p",row.tag,"muted"),el("p",row.state==="metadata_verified"?(row.kind==="batch_index"?"批次索引已核验 · 不代表附件完整":"清单及远端摘要已核验"):row.state==="draft"?"草稿 · 未保存确认":"待核验 · "+row.reason,"muted"));
  if(row.releases.length)card.append(el("p",row.releases.map(x=>x.tag).join(" · "),"muted"));
  const display=d.display?.[String(row.id)];
  for(const r of display?.releases||[]){const detail=el("details");detail.append(el("summary",r.tag+" · 发行说明"),el("p",r.title||"未记录原始标题"),el("p",r.publishedAt||"未记录发布时间","muted"));const notes=el("p",r.notes===null?"此清单未保存原始发行说明":r.notes||"原始说明为空");notes.style.whiteSpace="pre-wrap";detail.append(notes);if(r.notesTruncated)detail.append(el("p","仅展示前4000字符，完整内容以原始清单为准","muted"));card.append(detail);}
  if(display?.truncated)card.append(el("p","本页最多展示20条发行说明","muted"));
- for(const a of row.assets){const details=el("details");details.append(el("summary",a.name+" · "+(a.size/1048576).toFixed(2)+" MiB"),el("p",a.release_tag+" · 附件 #"+a.asset_id),el("pre",a.sha256,"help-code"));const link=el("a","打开私有归档");link.href=a.url;link.target="_blank";link.rel="noopener noreferrer";details.append(link);const file=display?.assets?.find(v=>v.releaseId===a.release_id&&v.assetId===a.asset_id);if(file){details.append(el("p","实际保存名："+file.storedName,"muted"));const download=el("a","下载已核验附件");download.href=file.url;download.target="_blank";download.rel="noopener noreferrer";details.append(download);if(file.storedName!==a.name)details.append(el("p","历史归档保留原存储名，下载后可按上方原始文件名重命名。","muted"));}card.append(details);}
+ for(const a of row.assets){const details=el("details");details.append(el("summary",a.name+" · "+(a.size/1048576).toFixed(2)+" MiB"),el("p",a.release_tag+" · 附件 #"+a.asset_id),el("pre",a.sha256,"help-code"));const link=el("a","打开归档");link.href=a.url;link.target="_blank";link.rel="noopener noreferrer";details.append(link);const file=display?.assets?.find(v=>v.releaseId===a.release_id&&v.assetId===a.asset_id);if(file){details.append(el("p","实际保存名："+file.storedName,"muted"));const download=el("a","下载已核验附件");download.href=file.url;download.target="_blank";download.rel="noopener noreferrer";details.append(download);if(file.storedName!==a.name)details.append(el("p","历史归档保留原存储名，下载后可按上方原始文件名重命名。","muted"));}card.append(details);}
  list.append(card);
  }
  if(!d.body.records.length)list.append(el("p","本页暂无符合归档命名的发行记录；不代表未备份。","muted"));

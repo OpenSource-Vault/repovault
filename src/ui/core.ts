@@ -235,7 +235,7 @@ function renderMirrorJob(j,card){
       card.append(el("strong",j.source),el("p","目标："+j.target,"muted"),el("p",(j.publish?"正式推送":"仅验证")+" · "+({dispatching:"提交中",submitted:"已受理",unknown:"待核实",rejected:"请求被拒绝",completed:"已结束"}[j.state]||j.state)+(j.conclusion?" / "+j.conclusion:""),"muted"),el("p","任务 ID："+j.id,"muted"),taskEvidence(j));
       if(!j.run_id){const a=el("a","查看 GitHub 工作流记录");a.href="https://github.com/OpenSource-Vault/vault-sync/actions/workflows/manual-mirror.yml";a.target="_blank";a.rel="noopener noreferrer";card.append(a);}if(j.run_id){const a=el("a","查看 GitHub Actions");a.href="https://github.com/OpenSource-Vault/vault-sync/actions/runs/"+j.run_id;a.target="_blank";a.rel="noopener noreferrer";card.append(a);}
       if(["submitted","unknown","dispatching"].includes(j.state)){const b=el("button","核对运行状态");b.onclick=()=>refreshMirror(j.id);card.append(b);}
-      if(!j.publish&&j.state==="completed"&&j.conclusion==="success"){const prepare=el("button","检查 / 准备目标");prepare.onclick=()=>prepareMirrorTarget(j);card.append(prepare);const b=el("button","正式推送");b.onclick=()=>submitMirror(j.resource_id,true,j.target);card.append(b);}
+      if(!j.publish&&j.state==="completed"&&j.conclusion==="success"){const targetVisibility=el("select");targetVisibility.setAttribute("aria-label","目标仓库可见性");for(const [v,n] of [["private","私有仓库（默认）"],["public","公开仓库"]]){const o=el("option",n);o.value=v;targetVisibility.append(o);}const prepare=el("button","检查 / 准备目标");prepare.onclick=()=>prepareMirrorTarget(j,targetVisibility.value);card.append(el("p","新建目标仓库可见性","muted"),targetVisibility,prepare);const b=el("button","正式推送");b.onclick=()=>submitMirror(j.resource_id,true,j.target);card.append(b);}
       if(j.publish&&j.state==="completed"&&j.conclusion==="success" ){const sync=el("button","立即同步代码");sync.onclick=()=>submitMirror(j.resource_id,true,j.target);card.append(sync);const recovery=el("a","独立恢复验证（GitHub Actions）");recovery.href="https://github.com/OpenSource-Vault/vault-sync/actions/workflows/recovery-check.yml";recovery.target="_blank";recovery.rel="noopener noreferrer";card.append(recovery);const a=el("button","备份 Release 附件");a.onclick=()=>openReleasePicker(j,card);card.append(a);const link=el("a","历史发行归档");link.href="https://github.com/OpenSource-Vault/"+j.target+"/releases";link.target="_blank";link.rel="noopener noreferrer";card.append(link);}
 }
 async function loadArchives(){
@@ -276,18 +276,18 @@ async function refreshRelease(id){
  finally{if(session===sessionEpoch)archiveBusy=false;}
 }
 $("archive-refresh").onclick=loadArchives;
-async function prepareMirrorTarget(job){
+async function prepareMirrorTarget(job,visibility="private"){
   if(!authenticated||jobBusy)return;
   const session=sessionEpoch;jobBusy=true;
   try{
     const path="/api/targets/"+job.resource_id;
     let t=await jobRequest(path);if(session!==sessionEpoch||!authenticated)return;
     if(t.state==="not_configured"){ $("jobs-notice").textContent="自动建仓未配置管理令牌。可手动创建私有空仓库，描述："+t.description+"，关闭 Actions。";return; }
-    if(t.state==="ready"){ $("jobs-notice").textContent="目标身份正确，Actions 已关闭；仍须配置推送令牌。";return; }
+    if(t.state==="ready"){ $("jobs-notice").textContent="目标身份正确（"+(t.visibility==="public"?"公开":"私有")+"），Actions 已关闭；不会修改已有仓库可见性。";return; }
     if(t.state==="identity_conflict"){ $("jobs-notice").textContent="目标身份冲突，禁止修改或推送。";return; }
-    if(!await askAction("准备私有镜像","确认有权备份，并创建私有仓库且关闭 Actions？目标："+t.target)||session!==sessionEpoch||!authenticated)return;
+    if(!await askAction("准备镜像","确认有权备份，并创建"+(visibility==="public"?"公开":"私有")+"仓库且关闭 Actions？目标："+t.target+(visibility==="public"?"。代码、历史和发行附件将可公开访问，仅在具有再分发权限时继续。":""))||session!==sessionEpoch||!authenticated)return;
     const confirmName=t.target;
-    t=await jobRequest(path,{confirm:confirmName});
+    t=await jobRequest(path,{confirm:confirmName,visibility:t.visibility||visibility,publicConsent:(t.visibility||visibility)==="public"});
     if(session===sessionEpoch)$("jobs-notice").textContent=t.state==="ready"?"目标准备完成，Actions 已关闭；仍须配置推送令牌。":"目标未就绪，请检查。";
   }catch(e){if(session===sessionEpoch)$("jobs-notice").textContent=e.message;}
   finally{if(session===sessionEpoch)jobBusy=false;}
@@ -295,7 +295,7 @@ async function prepareMirrorTarget(job){
 async function submitMirror(id,publish,target){
   if(!authenticated||jobBusy)return;
   const session=sessionEpoch;let confirmation="";
-  if(publish){if(!await askAction("正式推送","确认有权备份并推送至私有目标："+target+"？不会强制覆盖或删除引用。")||session!==sessionEpoch||!authenticated||jobBusy)return;confirmation=target;}
+  if(publish){if(!await askAction("正式推送","确认有权备份并推送至已核验目标："+target+"？不会强制覆盖或删除引用。")||session!==sessionEpoch||!authenticated||jobBusy)return;confirmation=target;}
   else if(!await askAction("验证镜像","启动一次 GitHub Actions 验证？可能消耗组织额度，不会推送代码。")||session!==sessionEpoch||!authenticated||jobBusy)return;
   jobBusy=true;
   try{const j=await jobRequest("/api/jobs",{resourceId:id,publish,confirm:confirmation});if(session!==sessionEpoch)return;showPage("jobs");openJobs(publish?"publish":"validate");await loadJobs();if(session===sessionEpoch)$("jobs-notice").textContent="任务状态："+j.state+"；请核对实际运行结果。";}

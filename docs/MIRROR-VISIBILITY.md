@@ -1,0 +1,3 @@
+# Target repository visibility
+
+Private remains the default. Single and batch automated backups record the desired visibility per task. Public requires explicit redistribution consent and creates only a new empty public target with the distinct `; visibility: public` identity marker. Existing targets are never converted automatically. A visibility or identity mismatch blocks the job; release archives and recovery use the authorized target. Star and Fork behavior is unchanged. Public repository history and release files are visible to anyone; choose public only if redistribution is permitted. Apply migration 0019 before deploying the Worker. Vault Sync must be upgraded first.
