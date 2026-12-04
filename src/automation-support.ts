@@ -8,7 +8,7 @@ import {refs,compareRefs} from "./monitor";
 export type AutoEnv={DB?:Database;GITHUB_ACTIONS_TOKEN?:string;GITHUB_MIRROR_ADMIN_TOKEN?:string;GITHUB_READ_TOKEN?:string;GITHUB_INDEX_TOKEN?:string;AUTOMATION_SCHEDULER_ENABLED?:string;BARK_DEVICE_KEY?:string};
 export type Policy={queue_id:string;resource_id:number;background:number;interval_sec:number;release_priority:number;index_sync:number;bark:number;next_check:number;release_digest:string;pending_digest:string;check_note:string;updated_at:number};
 export type Event={id:string;queue_id:string;state:string;detail:string;created_at:number;read_at:number;index_state:string;bark_state:string;attempt_at:number};
-type QueueRef={id:string;resource_id:number;source:string;target:string;strategy:string;phase:string;state:string;updated_at:number;job_id:string;detail:string};
+type QueueRef={target_visibility?:"private"|"public";id:string;resource_id:number;source:string;target:string;strategy:string;phase:string;state:string;updated_at:number;job_id:string;detail:string};
 export const now=()=>Math.floor(Date.now()/1000);
 export async function all<T>(db:Database,sql:string,...args:(string|number)[]){const r=await db.prepare(sql).bind(...args).all<T>();if(!r.success)throw Error("Automation read failed");return r.results;}
 export async function write(db:Database,sql:string,...args:(string|number)[]){const r=await db.prepare(sql).bind(...args).run();if(!r.success)throw Error("Automation write failed");return r.meta.changes;}
@@ -71,8 +71,8 @@ export async function releaseFingerprint(env:AutoEnv,source:string,strategy:stri
 async function digest(value:unknown){return checksum(value);}
 export async function detectChanges(env:AutoEnv,q:QueueRef,p:Policy){
  if(!env.GITHUB_READ_TOKEN||!env.GITHUB_MIRROR_ADMIN_TOKEN)throw new InputError("缺少读取及镜像管理令牌");
- const db=env.DB!,t=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,q.resource_id);
- if(t.state!=="ready"||t.source!==q.source||t.target!==q.target)throw new InputError("私有目标未就绪");
+ const db=env.DB!,t=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,q.resource_id,q.target_visibility);
+ if(t.state!=="ready"||t.source!==q.source||t.target!==q.target)throw new InputError("目标身份或可见性未就绪");
  const [up,down]=await Promise.all([refs(q.source,undefined,env.GITHUB_READ_TOKEN),refs("OpenSource-Vault/"+q.target,env.GITHUB_READ_TOKEN)]);
  if(!up.size||!down.size)throw new InputError("引用为空，停止自动同步");
  const d=compareRefs(up,down),release=await releaseFingerprint(env,q.source,q.strategy);

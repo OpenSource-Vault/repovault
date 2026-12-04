@@ -83,10 +83,10 @@ export async function referenceCoverage(env:Env,id:number){
  const token=env.GITHUB_READ_TOKEN?.trim();
  if(!token||! /^[A-Za-z0-9_-]{20,1024}$/.test(token))throw new InputError("需要现有读取令牌");
  const t=await inspectTarget(env.DB!,env.GITHUB_MIRROR_ADMIN_TOKEN,id);
- if(t.state!=="ready")throw new InputError("私有镜像身份未确认");
+ if(t.state!=="ready")throw new InputError("镜像身份未确认");
  const base="https://api.github.com/repos/OpenSource-Vault/"+t.target;
  const repo=await json(await get(base,"",token),65536);
- if(!positive(repo.id)||repo.full_name?.toLowerCase()!==("OpenSource-Vault/"+t.target).toLowerCase()||repo.private!==true||repo.fork!==false||repo.archived!==false||repo.disabled!==false||repo.description!=="RepoVault source: "+t.source)throw new InputError("读取令牌下的镜像身份不一致");
+ if(!positive(repo.id)||repo.full_name?.toLowerCase()!==("OpenSource-Vault/"+t.target).toLowerCase()||repo.private!==(t.visibility!=="public")||repo.fork!==false||repo.archived!==false||repo.disabled!==false||repo.description!==("RepoVault source: "+t.source+(t.visibility==="public"?"; visibility: public":"")))throw new InputError("读取令牌下的镜像身份不一致");
  try{
   const [up,down]=await Promise.all([refs(t.source,undefined,token),refs("OpenSource-Vault/"+t.target,token)]);
   if(!up.size||!down.size)throw new EvidenceError("引用为空");
@@ -105,10 +105,10 @@ export async function inventoryPage(env:Env,id:number,page:number,presentation=f
  const token=env.GITHUB_READ_TOKEN?.trim();
  if(!token||! /^[A-Za-z0-9_-]{20,1024}$/.test(token))throw new InputError("需要现有 GitHub 读取令牌");
  const t=await inspectTarget(env.DB!,env.GITHUB_MIRROR_ADMIN_TOKEN,id);
- if(t.state!=="ready")throw new InputError("私有镜像身份未通过核验");
+ if(t.state!=="ready")throw new InputError("镜像身份未通过核验");
  const base="https://api.github.com/repos/OpenSource-Vault/"+t.target;
  const repo=await json(await get(base,"",token),65536);
- if(!positive(repo.id)||repo.full_name?.toLowerCase()!==("OpenSource-Vault/"+t.target).toLowerCase()||repo.private!==true||repo.fork!==false||repo.archived!==false||repo.disabled!==false||repo.description!=="RepoVault source: "+t.source)throw new InputError("读取令牌下的镜像身份不一致");
+ if(!positive(repo.id)||repo.full_name?.toLowerCase()!==("OpenSource-Vault/"+t.target).toLowerCase()||repo.private!==(t.visibility!=="public")||repo.fork!==false||repo.archived!==false||repo.disabled!==false||repo.description!==("RepoVault source: "+t.source+(t.visibility==="public"?"; visibility: public":"")))throw new InputError("读取令牌下的镜像身份不一致");
  const code={state:"unknown",defaultBranch:typeof repo.default_branch==="string"?repo.default_branch:"",sha:""};
  try{if(!code.defaultBranch||code.defaultBranch.length>255)throw new EvidenceError("默认分支异常");const x=await json(await get(base,"/commits/"+encodeURIComponent(code.defaultBranch),token),MAX);if(!/^[0-9a-f]{40}$/.test(x.sha||""))throw new EvidenceError("提交摘要异常");code.sha=x.sha;code.state="default_ref_verified";}catch{}
  const res=await get(base,"/releases?per_page=5&page="+page,token),hasNext=next(res),rows=await json(res);
@@ -152,7 +152,7 @@ export async function auditArchive(env:Env,resourceId:number,source:string,targe
   if(t.state!=="ready"||t.source!==source||t.target!==target)return review("私有目标身份未确认");
   const base="https://api.github.com/repos/OpenSource-Vault/"+target,web="https://github.com/OpenSource-Vault/"+target+"/releases/tag/";
   const repo=await json(await get(base,"",token),65536);
-  if(!positive(repo.id)||repo.full_name?.toLowerCase()!==("OpenSource-Vault/"+target).toLowerCase()||repo.private!==true||repo.fork!==false||repo.archived!==false||repo.disabled!==false||repo.description!=="RepoVault source: "+source)return review("读取令牌下的镜像身份不一致");
+  if(!positive(repo.id)||repo.full_name?.toLowerCase()!==("OpenSource-Vault/"+target).toLowerCase()||repo.private!==(t.visibility!=="public")||repo.fork!==false||repo.archived!==false||repo.disabled!==false||repo.description!==("RepoVault source: "+source+(t.visibility==="public"?"; visibility: public":"")))return review("读取令牌下的镜像身份不一致");
   const link=q.results[0].archive_url,tag=link.startsWith(web)?link.slice(web.length):"";
   if(!BATCH_TAG.test(tag))return review("归档批次链接异常");
   async function readRelease(tag:string){

@@ -10,7 +10,7 @@ function load(path,deps={}){
 function setup(){
  const sqlite=new DatabaseSync(':memory:');
  sqlite.exec("CREATE TABLE resources (id INTEGER PRIMARY KEY, upstream_url TEXT UNIQUE COLLATE NOCASE,mode TEXT,category TEXT,tags TEXT,notes TEXT,status TEXT DEFAULT 'registered'); CREATE TABLE mirror_monitor(resource_id INTEGER,mode TEXT); CREATE TABLE mirror_jobs(id TEXT,state TEXT,run_id INTEGER,conclusion TEXT); CREATE TABLE archive_jobs(id TEXT,state TEXT,run_id INTEGER,conclusion TEXT);");
- for(const path of ['migrations/0012_automation.sql','migrations/0013_automation_policies.sql','migrations/0014_queue_management.sql','migrations/0018_queue_delete.sql'])sqlite.exec(fs.readFileSync(path,'utf8'));
+ for(const path of ['migrations/0012_automation.sql','migrations/0013_automation_policies.sql','migrations/0014_queue_management.sql','migrations/0018_queue_delete.sql','migrations/0019_target_visibility.sql'])sqlite.exec(fs.readFileSync(path,'utf8'));
  const db={prepare(sql){return {bind(...args){return {async all(){return {success:true,results:sqlite.prepare(sql).all(...args)};},async run(){return {success:true,meta:sqlite.prepare(sql).run(...args)};}};}};},async batch(statements){sqlite.exec('BEGIN');try{const r=[];for(const s of statements)r.push(await s.run());sqlite.exec('COMMIT');return r;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
  const resources=load('src/resources.ts');
  const api=load('src/automation.ts',{'./resources':resources,'./jobs':{targetFor:async s=>'mirror-'+s.replace('/','-')},'./targets':{},'./archives':{},'./automation-support':{processEvent:async()=>({state:'idle'}),listEvents:async()=>[],barkKey:()=>false}});
@@ -137,3 +137,5 @@ test('delete untouched queued task allows new task for same resource, preserves 
  assert.equal((await api.automationList(env)).items.length,2);
  sqlite.close();
 });
+
+test('public queue requires explicit consent and records visibility; legacy default remains private',async()=>{const {sqlite,api,env,base}=setup();const p=await api.automationAction(env,{...base,visibility:'public',action:'batchPreview'});assert.equal(p.items[0].visibility,'public');const body={...base,visibility:'public',action:'batchEnqueue',accept:true,confirm:p.items.map(x=>x.target)};await assert.rejects(api.automationAction(env,body),/公开/);const r=await api.automationAction(env,{...body,publicConsent:true});assert.ok(r.items.every(i=>i.target_visibility==='public'));sqlite.close();});
