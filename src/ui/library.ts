@@ -106,7 +106,7 @@ export const LIBRARY = `async function openLibrary(options={}){
   const searchForm=el("form",undefined,"library-search");q.type="search";searchForm.append(q,iconBtn("搜索","search",()=>load(true)),iconBtn("筛选","filter",()=>{filterDetails.open=!filterDetails.open;}));searchForm.onsubmit=e=>{e.preventDefault();load(true);};
   for(const [value,title] of [["","全部"],["star","收藏"],["fork","Fork"],["mirror","镜像"],["snapshot","快照"],["pinned","置顶"]]){const b=btn(title,()=>{m.value=value==="pinned"?"":value;pin.value=value==="pinned"?"yes":"";load(true);},"mode-chip");b.dataset.mode=value;modeBar.append(b);}
   const capture=()=>{const filters=Object.fromEntries(params()),scroll=window.scrollY,page=offset,organize=browseGroups.open;return ()=>{resourceOwner="resources";resourceView="library";openLibrary({filters,offset:page,scroll,organize});};};
-  const tools=el("div",undefined,"library-toolrow");tools.append(btn("＋ 添加",()=>{clearEdit();resourceFrom("form",capture());},"primary"),btn("批量导入",()=>resourceFrom("bulk",capture())));
+  const tools=el("div",undefined,"library-toolrow library-primary-tools");tools.append(btn("＋ 添加",()=>{clearEdit();resourceFrom("form",capture());},"primary"),btn("批量导入",()=>resourceFrom("bulk",capture())));
   function openCatalog(){
    const panel=el("div",undefined,"panel library-controls catalog-panel"),summary=el("p","","muted"),feedback=el("p","","muted"),results=el("div"),pages=el("div",undefined,"pager"),diff=el("details",undefined,"app-disclosure catalog-diff"),history=el("details",undefined,"app-disclosure"),historyList=el("div"),historyPager=el("div",undefined,"pager");
    feedback.setAttribute("role","status");
@@ -177,7 +177,7 @@ export const LIBRARY = `async function openLibrary(options={}){
    panel.querySelector(".library-toolrow").append(...exports);
    showSub("项目分类与镜像索引",panel);previewCatalog();
   }
-  tools.append(btn("项目索引",openCatalog,"catalog-entry"),btn("个人知识库 / AI 助手",()=>openKnowledge(),"catalog-entry"));
+  tools.append(btn("项目索引",openCatalog,"catalog-entry"),btn("个人知识库",()=>openKnowledge(),"catalog-entry"));
   function openKnowledge(resource=""){const panel=knowledgePanel(resource,()=>active()&&!sub.hidden&&sub.contains(panel));showSub("个人知识库",panel);panel.start();}
   toolbar.append(searchForm,tools,modeBar,filterDetails,filterState);
   const catGrid=el("div",undefined,"category-grid"),tagGrid=el("div",undefined,"library-chips");

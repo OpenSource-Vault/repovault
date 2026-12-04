@@ -44,7 +44,7 @@ test("shared design system and separated automation destinations preserve task c
  assert.ok(HTML.includes('app-disclosure home-org-stats'));assert.ok(HTML.includes('app-disclosure home-org-browse'));
  assert.ok(CSS.includes("align-items:center;justify-content:center;text-align:center"));
  assert.ok(CSS.includes(".app-disclosure>summary::-webkit-details-marker"));
- assert.ok(JS.includes('const views={home,single:form,batch:batchForm,control:list,notifications},sections={}'));assert.ok(HTML.includes('id="manage-automation"'));assert.ok(HTML.includes('<summary>发行与同步</summary>'));assert.ok(JS.includes('openAutomation(true)'));
+ assert.ok(JS.includes('const views={single:form,batch:batchForm,control:list,notifications}'));assert.ok(HTML.includes('id="manage-runtime"'));assert.ok(HTML.includes('id="manage-backup"'));assert.ok(HTML.includes('<summary>发行与同步</summary>'));assert.ok(JS.includes('managedResource("automation",()=>openAutomation(key))'));assert.ok(JS.includes('btn("个人知识库",'));assert.ok(CSS.includes('.library-primary-tools>.catalog-entry{grid-column:auto'));
  for(const name of ["单项备份","批量备份","任务控制","站内通知"])assert.ok(JS.includes(name));
  for(const action of ['action:"pause"','action:"resume"','action:"skip"','action:"reconcile"','action:"restoreSkipped"'])assert.ok(JS.includes(action));
  assert.ok(!JS.includes('el("h3","持久任务队列")'));

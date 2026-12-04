@@ -158,7 +158,7 @@ function editResource(r){if(saving)return;editingId=r.id;openResource("form");$(
 $("resource-status").disabled=true;$("cancel-edit").onclick=()=>{if(!saving){clearEdit();returnResource();}};
 function resetRegistry(){
   managementBusy=false;discoverEpoch++;$("bulk-urls").value="";$("bulk-category").value="";clearBulkPreview();$("bulk-limit").value="1000";$("discover-query").value="";$("discover-category").value="";$("discover-list").replaceChildren();$("discover-pager").replaceChildren();
-  discoveryReturn=null;resourceReturn=null;settingsReturn="main";resourceOwner="resources";onlineDiscoveryEpoch++;$("online-discovery-panel").replaceChildren();automationEpoch++;$("automation-panel").replaceChildren();$("manage-automation").replaceChildren();libraryEpoch++;dashboardLibraryEpoch++;$("home-library-summary").replaceChildren();$("home-recent").replaceChildren();$("library-panel").replaceChildren();registryGeneration++;nextOffset=null;saving=false;registryRows=[];renderMirrors();clearEdit();
+  discoveryReturn=null;resourceReturn=null;settingsReturn="main";resourceOwner="resources";onlineDiscoveryEpoch++;$("online-discovery-panel").replaceChildren();automationEpoch++;$("automation-panel").replaceChildren();resetManageBackup();libraryEpoch++;dashboardLibraryEpoch++;$("home-library-summary").replaceChildren();$("home-recent").replaceChildren();$("library-panel").replaceChildren();registryGeneration++;nextOffset=null;saving=false;registryRows=[];renderMirrors();clearEdit();
   $("registry-list").replaceChildren();$("registry-notice").textContent="";resourceView="menu";mirrorView="menu";resourceDetail=mirrorDetail=null;renderResource();renderMirrors();
   $("registry-more").hidden=true;$("register").disabled=false;
   for(const id of ["source","category","tags","notes"])$(id).value="";
@@ -324,13 +324,13 @@ function showPage(page,options={}){
   if(globalSearchOpen)closeGlobalSearch(false);
   if(page!=="resources"){clearIndexPreview();if(currentPage==="resources"){libraryEpoch++;onlineDiscoveryEpoch++;automationEpoch++;libraryRefresh=null;onlineDiscoveryRefresh=null;automationRefresh=null;automationBack=null;for(const id of ["library-panel","online-discovery-panel","automation-panel"])$(id).replaceChildren();resourceView="menu";}}
   if(currentPage==="settings"&&page!=="settings"){$("revoke-key").value="";$("revoke-notice").textContent="";$("session-security").open=false;clearMaintenance();}
-  if(currentPage==="manage"&&page!=="manage"){automationEpoch++;$("manage-automation").replaceChildren();automationRefresh=null;automationBack=null;}
+  if(currentPage==="manage"&&page!=="manage"){manageRuntimeEpoch++;}
   currentPage=page;
   for(const name of pages)$("page-"+name).hidden=name!==page;
   syncMainNav();
   document.querySelector(".intro").hidden=page!=="home";
   if(page==="resources"){if(!options.skipLibrary&&authenticated&&(resourceView==="menu"||resourceView==="library")){openLibrary();}else renderResource();}
-  if(page==="manage"&&authenticated&&!$("manage-automation").children.length)openAutomation(true);
+  if(page==="manage"&&authenticated){renderManageBackup();if($("manage-runtime").open)loadManageRuntime();}
   if(page==="mirrors")renderMirrors();
   if(page==="jobs")renderJobMenu();
   if(page==="settings"&&authenticated)openSettings("main");
