@@ -161,8 +161,8 @@ body input[type=checkbox]:focus-visible{outline:2px solid var(--muted);outline-o
 
 
 /* Compact in-place navigation and selector refinements. */
-.library-catalog{display:block;margin:8px 0;min-width:0}
-.library-catalog>.library-organize{width:100%;min-width:0;box-sizing:border-box;border:1px solid var(--glass-edge);padding:0 13px;border-radius:var(--rv-radius);margin:0}
+.library-overview{display:block;margin:8px 0;min-width:0}
+.library-overview>.library-organize{width:100%;min-width:0;box-sizing:border-box;border:1px solid var(--glass-edge);padding:0 13px;border-radius:var(--rv-radius);margin:0}
 .library-organize>summary{min-height:50px;padding:6px 0}
 .library-organize-body{padding:10px 0 12px;display:grid;gap:8px;min-width:0}
 .library-organize-body .section-head{margin:0;padding:0}
@@ -190,7 +190,7 @@ body input[type=checkbox]:focus-visible{outline:2px solid var(--muted);outline-o
 .manage-automation{min-width:0;margin:12px 0 15px}
 .manage-automation>.section-label{margin:0 0 8px}
 .manage-automation .backup-overview{padding:10px 13px;margin:0 0 9px;border-radius:16px}
-.manage-automation .backup-overview h3{font-size:14px;margin:0 0 4px}
+.manage-automation .backup-overview h3{font-size:14px;margin:0}.automation-overview-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}.automation-overview-head button{font-size:12px;min-height:36px;padding:5px 10px;border-radius:12px}
 .manage-automation .backup-overview p{margin:3px 0;font-size:12px}
 .backup-home{display:grid;gap:8px;min-width:0}
 .automation-inline-section{border:1px solid var(--glass-edge);padding:0 12px;margin:0;min-width:0;scroll-margin-top:90px}

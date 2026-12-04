@@ -6,7 +6,7 @@ async function openAutomation(inline=false){
  const active=()=>authenticated&&session===sessionEpoch&&epoch===automationEpoch&&(inline?currentPage==="manage":currentPage==="resources"&&resourceView==="automation");
  root.replaceChildren();
  const notice=el("p","正在读取备份状态…","muted"),form=el("div",undefined,"panel library-controls backup-form"),list=el("div"),status=el("p","","muted"),notifications=el("div"),home=el("div",undefined,"backup-home"),batchForm=el("div",undefined,"panel library-controls backup-form");
- const state=el("section",undefined,"panel backup-overview");state.append(el("h3","运行状态"),status,notice);notice.setAttribute("role","status");root.append(el("h3","自动化备份","section-label"),state,home);
+ const state=el("section",undefined,"panel backup-overview"),stateHead=el("div",undefined,"automation-overview-head"),refresh=el("button","刷新状态");refresh.type="button";refresh.onclick=()=>automationRefresh?.();stateHead.append(el("h3","运行状态"),refresh);state.append(stateHead,status,notice);notice.setAttribute("role","status");root.append(el("h3","自动化备份","section-label"),state,home);
  let view="home",openedTasks=new Set(),historyExpanded=false,batchExpanded=false;
  const views={home,single:form,batch:batchForm,control:list,notifications},sections={};
  function displayView(next){if(!active())return;view=next;for(const [key,d] of Object.entries(sections)){d.open=key===view;views[key].hidden=key!==view;}if(!inline){$("resource-title").textContent="自动化备份";$("resource-back").textContent="‹ 返回管理";}}
