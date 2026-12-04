@@ -1,4 +1,4 @@
-name: Prepare verified UI hotfix bundle
+name: Prepare verified visibility and frosted UI bundle
 on:
   push:
     branches: [main]
@@ -15,22 +15,24 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
-      - name: Build private deployment artifact
+      - name: Build deployment artifact from public source
         env:
           WRANGLER_SEND_METRICS: 'false'
         run: |
           set -euo pipefail
           if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
           npm run check
+          npm test
+          npm run build:check
           npx wrangler deploy --dry-run --minify --outdir dist
           test -s dist/index.js
           mkdir -p /tmp/repovault-bundle
           cp dist/index.js /tmp/repovault-bundle/worker.js
           printf '%s\n' "$GITHUB_SHA" > /tmp/repovault-bundle/source-commit.txt
           (cd /tmp/repovault-bundle && sha256sum worker.js > sha256.txt)
-          git switch -c build/grouped-ui-2.0
+          git switch -c build/visibility-frosted-2.0
           mkdir -p deployment-bundle
           cp /tmp/repovault-bundle/* deployment-bundle/
           git add -f deployment-bundle
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'build: verified grouped UI hotfix bundle'
-          git push origin HEAD:refs/heads/build/grouped-ui-2.0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'build: verified visibility and frosted UI bundle'
+          git push origin HEAD:refs/heads/build/visibility-frosted-2.0
