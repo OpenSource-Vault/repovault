@@ -119,6 +119,10 @@ try{
  assert.equal((await call(target,"knowledge",{action:"importConfirm",bundle,confirm:second.confirm})).inserted,0);
  const exported=JSON.parse((await call(target,"knowledge/export?format=json")).body);
  assert.deepEqual(exported,bundle);
+ assert.equal(preview.sha256,bundle.sha256);assert.equal(applied.sha256,bundle.sha256);
+ await call(target,"knowledge",{...note,expected:2,body:"local edit sentinel"});
+ await call(target,"knowledge",{action:"importConfirm",bundle,confirm:second.confirm},400);
+ assert.equal((await call(target,"knowledge/detail?id="+note.id)).note.body,"local edit sentinel");
  assert.ok(!JSON.stringify(await call(target,"backup")).includes("sentinel"));
  // Use the restored sandbox for a new, synthetic registration. A recording
  // transport replaces GitHub for this entire exercise, including retries.
@@ -143,7 +147,11 @@ try{
   await target.prepare("DROP TRIGGER fail_attempt").run();
   const ready=await call(target,"automation",{action:"reconcile",id:q.id,confirm:candidate.target});
   assert.equal(ready.state,"ready");
-  const waiting=await tick();
+  const stale=(await call(target,"automation")).items[0].controlVersion;
+   assert.ok(stale);
+   const waiting=await tick();
+   const remove={action:"delete",id:q.id,confirm:candidate.target,accept:true};
+   await call(target,"automation",{...remove,expected:stale},400);
   assert.equal(waiting.state,"waiting");assert.ok(waiting.job_id);
   assert.equal((await tick()).job_id,waiting.job_id);
   assert.deepEqual(sent,[waiting.job_id]);
@@ -180,6 +188,10 @@ try{
   const resolved=await call(target,"automation?history="+q.id);
   assert.equal(resolved.items.length,1);assert.equal(resolved.items[0].requestId,sent[0]);
   assert.equal(resolved.items[0].runId,735);assert.equal(resolved.items[0].status,"run-success");
+   const fresh=(await call(target,"automation")).items[0].controlVersion;
+   assert.equal((await call(target,"automation",{...remove,expected:fresh})).ok,true);
+   assert.equal((await call(target,"automation")).items.length,0);
+   assert.equal(await target.prepare("SELECT COUNT(*) n FROM automation_attempts WHERE queue_id=?").bind(q.id).first("n"),1);
  }finally{globalThis.fetch=originalFetch;}
  console.log("Isolated D1 queue: failed ledger rollback, lost reply, ambiguous and truncated matches, reconciliation and single dispatch to simulated transport passed.");
  console.log("Local D1 x2: "+files.length+" migrations, changed plan with same counts, rollback, filtered restore counts, repeat restore, paused inserts, no task replay and independent knowledge round-trip passed.");

@@ -741,5 +741,38 @@ body input[type=checkbox]:focus-visible{outline:2px solid var(--muted);outline-o
  .file-summary .page-breakdown{grid-area:1/2/3/3}
  .file-summary .inventory-reason,.file-summary button.primary{grid-column:1/-1}
 }
+/* Private library and non-destructive import */
+.knowledge-panel{gap:14px;grid-template-columns:minmax(0,1fr)}
+.knowledge-panel .note-tools,.note-fields,.note-find{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+.note-tools button,.note-fields button,.note-find button,.note-card button{min-height:44px;margin:0;padding-inline:8px;font-size:14px}
+.note-tools button{height:100%}
+.note-find{grid-template-columns:minmax(0,1fr) auto}
+.note-filters summary,.note-plan summary{display:flex;align-items:center;min-height:44px;font-weight:600;font-size:14px;cursor:pointer}
+.note-filters summary::after,.note-plan summary::after{content:"＋";margin-left:auto;color:var(--muted)}
+:is(.note-filters,.note-plan details)[open]>summary::after{content:"−"}
+.note-filters summary::-webkit-details-marker,.note-plan summary::-webkit-details-marker{display:none}
+.knowledge-panel :is(.note-filters,.note-plan details)>summary{padding:0}
+.note-fields{margin:6px 0 12px}
+.knowledge-panel :is(label,input,textarea,.choice-trigger,.note-tools button,.note-fields button){min-width:0}
+.knowledge-panel .note-picker{position:relative;display:flex;align-items:center;gap:12px;min-height:48px;background:var(--soft);border-radius:12px;cursor:pointer;padding:6px 10px}
+.note-picker:focus-within{outline:2px solid var(--rv-blue)}
+.note-picker input[type=file]{position:absolute;inset:0;height:100%;opacity:0;cursor:pointer}
+.note-picker strong{flex:none;padding:8px;background:var(--panel);color:var(--text);border-radius:9px}
+.note-picker span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.note-results,.note-grid,.note-card,.note-plan,.note-plan .plan-row{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.note-card,.note-plan{padding:14px;border-radius:16px;background:var(--panel);border:1px solid var(--line)}
+.note-card{grid-template-rows:auto auto 1fr auto;gap:9px;background:linear-gradient(150deg,color-mix(in srgb,var(--tone) 8%,var(--panel)),var(--panel) 75%)}
+.note-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;justify-content:space-between;color:var(--muted)}
+.note-meta span{font-size:12px;font-weight:650;padding:4px 9px;border-radius:12px;background:color-mix(in srgb,var(--tone) 13%,var(--panel));color:color-mix(in srgb,var(--tone) 50%,var(--text))}
+.note-card .knowledge-excerpt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.55;max-height:4.65em}
+.note-plan{background:var(--tint);gap:8px}.note-plan .plan-key{font-size:13px}
+.note-plan .help-code{white-space:pre-wrap;overflow-wrap:anywhere}
+.knowledge-panel :is(.note-plan,.pager,[role=status]):empty{display:none}
+.knowledge-panel textarea{max-width:100%;scroll-margin-block:80px 100px}
+@media(min-width:760px){
+ .note-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .note-fields{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .knowledge-panel{padding:20px}
+}
 body{min-height:100vh;min-height:100dvh}
 `;

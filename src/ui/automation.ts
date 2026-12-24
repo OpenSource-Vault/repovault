@@ -257,9 +257,9 @@ async function openAutomation(initial="control"){
    if(q.batch_id)card.append(el("p","批次："+q.batch_id.slice(0,8),"muted"));
    if(q.job_id)card.append(el("p","工作流请求："+q.job_id,"muted"));
    card.append(requestHistory(q));
-   const remove=btn("删除任务",()=>safe(async()=>{if(!await askAction("删除任务","仅从任务列表移除并停止后续自动推进；仓库、发行归档和请求记录保留。已提交的远端工作流不会被取消，未确认的同一仓库请求仍需核对。")||!active())return;await jobRequest("/api/automation",{action:"delete",id:q.id,confirm:q.target,accept:true});if(selected===q.id)running=false;await render();}));remove.classList.add("queue-remove");
+   const remove=btn("删除任务",()=>safe(async()=>{if(!await askAction("删除任务","仅从任务列表移除并停止后续自动推进；仓库、发行归档和请求记录保留。已提交的远端工作流不会被取消，未确认的同一仓库请求仍需核对。")||!active())return;await jobRequest("/api/automation",{action:"delete",id:q.id,expected:q.controlVersion,confirm:q.target,accept:true});if(selected===q.id)running=false;await render();}));remove.classList.add("queue-remove");
    if(q.skipped){
-    card.append(btn("恢复已跳过任务",()=>safe(async()=>{if(!await askAction("恢复任务","当前串行队列结束后才可恢复；原失败仍需核对，不会盲目重发。")||!active())return;await jobRequest("/api/automation",{action:"restoreSkipped",id:q.id,confirm:q.target});await render();})));
+    card.append(btn("恢复已跳过任务",()=>safe(async()=>{if(!await askAction("恢复任务","当前串行队列结束后才可恢复；原失败仍需核对，不会盲目重发。")||!active())return;await jobRequest("/api/automation",{action:"restoreSkipped",id:q.id,expected:q.controlVersion,confirm:q.target});await render();})));
     if(!q.lock_id)card.append(remove);
     parent.append(wrapper);continue;
    }
@@ -267,16 +267,16 @@ async function openAutomation(initial="control"){
    for(const [neighbor,label] of [[movable[pos-1],"上移"],[movable[pos+1],"下移"]]){
     if(pos>=0&&neighbor)card.append(btn(label,()=>safe(async()=>{await jobRequest("/api/automation",{action:"reorder",id:q.id,otherId:neighbor.id,confirm:q.target});await render();})));
    }
-   if(q.can_skip===1)card.append(btn("安全跳过",()=>safe(async()=>{if(!await askAction("确认跳过","仅允许未开始或已确认结束且失败的任务。保留原任务和备份，不将其标记为成功。")||!active())return;await jobRequest("/api/automation",{action:"skip",id:q.id,confirm:q.target,accept:true});running=false;await render();})));
-   if(q.state==="blocked"&&!q.lock_id)card.append(btn("移出队列（不等待核对）",()=>safe(async()=>{if(!await askAction("移出受阻任务","保留原请求及备份，不标为成功，不取消可能已提交的工作流；允许后续其他仓库继续执行。")||!active())return;await jobRequest("/api/automation",{action:"detach",id:q.id,confirm:q.target,accept:true});if(selected===q.id)running=false;await render();})));
+   if(q.can_skip===1)card.append(btn("安全跳过",()=>safe(async()=>{if(!await askAction("确认跳过","仅允许未开始或已确认结束且失败的任务。保留原任务和备份，不将其标记为成功。")||!active())return;await jobRequest("/api/automation",{action:"skip",id:q.id,expected:q.controlVersion,confirm:q.target,accept:true});running=false;await render();})));
+   if(q.state==="blocked"&&!q.lock_id)card.append(btn("移出队列（不等待核对）",()=>safe(async()=>{if(!await askAction("移出受阻任务","保留原请求及备份，不标为成功，不取消可能已提交的工作流；允许后续其他仓库继续执行。")||!active())return;await jobRequest("/api/automation",{action:"detach",id:q.id,expected:q.controlVersion,confirm:q.target,accept:true});if(selected===q.id)running=false;await render();})));
    if(q.lock_id)card.append(el("p","存在未结束的请求锁；超时后仅允许核对，不重复发送。","muted"));
    if(["ready","waiting","retry"].includes(q.state)&&!q.lock_id){
     if((!queueHead||queueHead.id===q.id)&&!data.lockOwner&&!data.items.some(item=>item.lock_id))card.append(btn("继续自动流程",()=>{selected=q.id;running=true;pump();},"primary"));
-    card.append(btn("暂停",()=>safe(async()=>{if(selected===q.id)running=false;await jobRequest("/api/automation",{action:"pause",id:q.id});await render();})));
+    card.append(btn("暂停",()=>safe(async()=>{if(selected===q.id)running=false;await jobRequest("/api/automation",{action:"pause",id:q.id,expected:q.controlVersion});await render();})));
    }
    if(q.next_at>Date.now()/1000)card.append(el("p","下次可检查："+new Date(q.next_at*1000).toLocaleString()+"（非保证提交时间）","muted"));
-   if(q.state==="paused")card.append(btn("恢复队列",()=>safe(async()=>{await jobRequest("/api/automation",{action:"resume",id:q.id});await render();})));
-   if(q.lock_id?Date.now()/1000-q.locked_at>=600:q.state==="blocked")card.append(btn("仅核对未确认操作",()=>safe(async()=>{if(await askAction("核对任务","核对原目标或工作流状态。若已授权后台推进，下一轮会继续检查。不会重发未确认请求。")&&active()){await jobRequest("/api/automation",{action:"reconcile",id:q.id,confirm:q.target});await render();}})));
+   if(q.state==="paused")card.append(btn("恢复队列",()=>safe(async()=>{await jobRequest("/api/automation",{action:"resume",id:q.id,expected:q.controlVersion});await render();})));
+   if(q.lock_id?Date.now()/1000-q.locked_at>=600:q.state==="blocked")card.append(btn("仅核对未确认操作",()=>safe(async()=>{if(await askAction("核对任务","核对原目标或工作流状态。若已授权后台推进，下一轮会继续检查。不会重发未确认请求。")&&active()){await jobRequest("/api/automation",{action:"reconcile",id:q.id,expected:q.controlVersion,confirm:q.target});await render();}})));
    const policy=(data.policies||[]).find(p=>p.queue_id===q.id);
    const details=el("details",undefined,"form-disclosure"),summary=el("summary","自动化设置"),panel=el("div",undefined,"automation-settings-panel"),group=el("div",undefined,"automation-settings-group");
    panel.append(group);

@@ -80,6 +80,12 @@ export async function automationHistory(env:Env,key:string,before=0){
  });
  return {items,nextBefore:rows.length>10?rows[9].cursor:null};
 }
+// Seconds alone do not distinguish two reservations made in the same tick.
+// Use the same fields for browser preconditions and the final conditional write.
+const CONTROL_FIELDS=["phase","state","job_id","release_id","lock_id","locked_at","updated_at","skipped","retries","next_at","serial_rank"] as const;
+const controlValues=(q:Queue)=>CONTROL_FIELDS.map(k=>q[k]);
+const controlVersion=(q:Queue)=>JSON.stringify([q.id,...controlValues(q)]);
+const unchanged=" AND "+CONTROL_FIELDS.map(k=>k+"=?").join(" AND ");
 export async function automationList(env:Env,offset=0,filter="all",query=""){
  if(!Number.isSafeInteger(offset)||offset<0||offset%100!==0)throw new InputError("无效队列分页");
  if(!["all","pending","attention"].includes(filter))throw new InputError("无效任务筛选");
@@ -96,7 +102,7 @@ export async function automationList(env:Env,offset=0,filter="all",query=""){
  const truncated=items.length>100;
  if(truncated)items.pop();
  const policies=await all<Policy>(db,"SELECT * FROM automation_policies WHERE queue_id IN (SELECT value FROM json_each(?))",JSON.stringify(items.map(q=>q.id)));
- return {serialHead,head,counts,lockOwner,filter,items,nextOffset:truncated?offset+100:null,policies,dispatches:(await all<{n:number}>(db,"SELECT count(*) n FROM automation_attempts WHERE created_at>?",now()-86400))[0].n,limit:DAY_LIMIT,configured:Boolean(env.GITHUB_ACTIONS_TOKEN&&env.GITHUB_MIRROR_ADMIN_TOKEN&&env.GITHUB_READ_TOKEN),scheduled:env.AUTOMATION_SCHEDULER_ENABLED==="true",indexConfigured:Boolean(env.GITHUB_INDEX_TOKEN),barkConfigured:barkKey(env),events:await listEvents(db),batches:await all(db,"SELECT batch_id,count(*) total,sum(batch_result='completed') completed,sum(batch_result='skipped') skipped FROM automation_queue WHERE batch_id<>'' GROUP BY batch_id ORDER BY max(rowid) DESC LIMIT 20")};
+ return {serialHead,head,counts,lockOwner,filter,items:items.map(q=>({...q,controlVersion:controlVersion(q)})),nextOffset:truncated?offset+100:null,policies,dispatches:(await all<{n:number}>(db,"SELECT count(*) n FROM automation_attempts WHERE created_at>?",now()-86400))[0].n,limit:DAY_LIMIT,configured:Boolean(env.GITHUB_ACTIONS_TOKEN&&env.GITHUB_MIRROR_ADMIN_TOKEN&&env.GITHUB_READ_TOKEN),scheduled:env.AUTOMATION_SCHEDULER_ENABLED==="true",indexConfigured:Boolean(env.GITHUB_INDEX_TOKEN),barkConfigured:barkKey(env),events:await listEvents(db),batches:await all(db,"SELECT batch_id,count(*) total,sum(batch_result='completed') completed,sum(batch_result='skipped') skipped FROM automation_queue WHERE batch_id<>'' GROUP BY batch_id ORDER BY max(rowid) DESC LIMIT 20")};
 }
 async function plan(db:Database,x:Record<string,unknown>){
  const resource=normalize({url:x.url,mode:"mirror",category:x.category??"other",tags:x.tags??"",notes:x.notes??""});
@@ -168,14 +174,14 @@ async function batchNotice(db:Database,q:Queue){
 }
 async function skipQueue(db:Database,q:Queue,x:Record<string,unknown>){
  if(x.confirm!==q.target||x.accept!==true)throw new InputError("请确认跳过目标；不会删除已保存内容");
- const changed=await write(db,"UPDATE automation_queue SET skipped=1,batch_result=CASE WHEN batch_id<>'' AND batch_result='' THEN 'skipped' ELSE batch_result END,updated_at=? WHERE id=? AND phase=? AND job_id=? AND release_id=? AND "+canSkip,now(),q.id,q.phase,q.job_id,q.release_id);
+ const changed=await write(db,"UPDATE automation_queue SET skipped=1,batch_result=CASE WHEN batch_id<>'' AND batch_result='' THEN 'skipped' ELSE batch_result END,updated_at=? WHERE id=? AND "+canSkip+unchanged,now(),q.id,...controlValues(q));
  if(!changed)throw new InputError("仅可跳过未开始或已确认失败的任务；未知结果须先核对");
  const result=await row(db,q.id);await batchNotice(db,result);return result;
 }
 // Detaching is not remote cancellation or success. Keep the durable request ID and dispatch budget.
 async function detachQueue(db:Database,q:Queue,x:Record<string,unknown>){
  if(x.confirm!==q.target||x.accept!==true)throw new InputError("请确认移出任务；原远端操作可能仍存在");
- const changed=await write(db,"UPDATE automation_queue SET skipped=1,batch_result=CASE WHEN batch_id<>'' AND batch_result='' THEN 'skipped' ELSE batch_result END,detail=detail||'；已人工移出执行队列，原请求未确认，不自动重发',updated_at=? WHERE id=? AND state='blocked' AND skipped=0 AND deleted_at=0 AND lock_id=''",now(),q.id);
+ const changed=await write(db,"UPDATE automation_queue SET skipped=1,batch_result=CASE WHEN batch_id<>'' AND batch_result='' THEN 'skipped' ELSE batch_result END,detail=detail||'；已人工移出执行队列，原请求未确认，不自动重发',updated_at=? WHERE id=? AND state='blocked' AND skipped=0 AND deleted_at=0 AND lock_id=''"+unchanged,now(),q.id,...controlValues(q));
  if(!changed)throw new InputError("仅可移出无执行锁的受阻任务；请刷新核对");
  const result=await row(db,q.id);await batchNotice(db,result);return result;
 }
@@ -186,12 +192,12 @@ async function deleteQueue(db:Database,q:Queue,x:Record<string,unknown>){
  if(!db.batch)throw Error("Atomic batch unavailable");
  const t=now();
  const results=await db.batch([
-  db.prepare("UPDATE automation_queue SET deleted_at=?,skipped=1,batch_result=CASE WHEN batch_id<>'' AND batch_result='' THEN 'skipped' ELSE batch_result END,updated_at=? WHERE id=? AND deleted_at=0 AND lock_id=''").bind(t,t,q.id),
+  db.prepare("UPDATE automation_queue SET deleted_at=?,skipped=1,batch_result=CASE WHEN batch_id<>'' AND batch_result='' THEN 'skipped' ELSE batch_result END,updated_at=? WHERE id=? AND deleted_at=0 AND lock_id=''"+unchanged+" RETURNING id").bind(t,t,q.id,...controlValues(q)),
   db.prepare("UPDATE automation_policies SET background=0,interval_sec=0,index_sync=0,bark=0,next_check=0,updated_at=? WHERE queue_id=? AND EXISTS(SELECT 1 FROM automation_queue WHERE id=? AND deleted_at>0)").bind(t,q.id,q.id)
  ]);
  if(!results[0]?.success||!results[1]?.success)throw new InputError("删除任务未确认，请刷新核对");
  const result=await row(db,q.id);
- if(!result.deleted_at)throw new InputError("任务正在执行或已删除，请刷新后再试");
+ if(!result.deleted_at||results[0].results?.length!==1)throw new InputError("任务正在执行、已变化或已删除，请刷新后再试");
  await batchNotice(db,result);return {ok:true,id:q.id};
 }
 export async function automationAction(env:Env,input:unknown){
@@ -216,25 +222,26 @@ export async function automationAction(env:Env,input:unknown){
  }
  const key=id(x.id),q=await row(db,key);
  if(q.deleted_at)throw new InputError("任务已删除；原请求记录仍保留");
+ if(x.expected!==undefined&&x.expected!==controlVersion(q))throw new InputError("任务状态或请求已变化，请刷新队列后重新确认");
  if(x.action==="detach")return detachQueue(db,q,x);
  if(x.action==="delete")return deleteQueue(db,q,x);
  if(x.action==="skip")return skipQueue(db,q,x);
  if(x.action==="reorder")return reorder(db,q,x);
  if(x.action==="restoreSkipped"){
   if(x.confirm!==q.target||q.skipped!==1)throw new InputError("确认恢复已跳过任务");
-  if(!await write(db,"UPDATE automation_queue SET skipped=0,updated_at=? WHERE id=? AND deleted_at=0 AND skipped=1 AND lock_id='' AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'') AND NOT EXISTS(SELECT 1 FROM automation_queue a LEFT JOIN automation_policies p ON p.queue_id=a.id WHERE a.skipped=0 AND a.state<>'completed' AND (p.background=1 OR a.job_id<>''))",now(),q.id))throw new InputError("请先等当前串行队列结束再恢复");
+  if(!await write(db,"UPDATE automation_queue SET skipped=0,updated_at=? WHERE id=? AND deleted_at=0 AND skipped=1 AND lock_id='' AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'') AND NOT EXISTS(SELECT 1 FROM automation_queue a LEFT JOIN automation_policies p ON p.queue_id=a.id WHERE a.skipped=0 AND a.state<>'completed' AND (p.background=1 OR a.job_id<>''))"+unchanged,now(),q.id,...controlValues(q)))throw new InputError("请先等当前串行队列结束再恢复");
   return row(db,key);
  }
  if(q.skipped)throw new InputError("任务已跳过，请先明确恢复");
  if(x.action==="policy")return configurePolicy(env,q,x);
  if(x.action==="pause"){
-  if(!await write(db,"UPDATE automation_queue SET state='paused',updated_at=? WHERE id=? AND skipped=0 AND deleted_at=0 AND lock_id='' AND state IN ('ready','retry','waiting')",now(),key))throw new InputError("正在处理或任务已结束；请稍后暂停");
+  if(!await write(db,"UPDATE automation_queue SET state='paused',updated_at=? WHERE id=? AND skipped=0 AND deleted_at=0 AND lock_id='' AND state IN ('ready','retry','waiting')"+unchanged,now(),key,...controlValues(q)))throw new InputError("正在处理或任务已变化，请刷新后再暂停");
   return row(db,key);
  }
  if(x.action==="resume"){
   if(q.state!=="paused")throw new InputError("仅可恢复暂停任务；未知结果需要人工核对");
   // A paused known job is reconciled rather than dispatched again.
-  if(!await write(db,"UPDATE automation_queue SET state=CASE WHEN job_id<>'' THEN 'waiting' WHEN next_at>? THEN 'retry' ELSE 'ready' END,updated_at=? WHERE id=? AND state='paused' AND skipped=0 AND deleted_at=0 AND lock_id=''",now(),now(),key))throw new InputError("任务已变化，请刷新后再恢复");
+  if(!await write(db,"UPDATE automation_queue SET state=CASE WHEN job_id<>'' THEN 'waiting' WHEN next_at>? THEN 'retry' ELSE 'ready' END,updated_at=? WHERE id=? AND state='paused' AND skipped=0 AND deleted_at=0 AND lock_id=''"+unchanged,now(),now(),key,...controlValues(q)))throw new InputError("任务已变化，请刷新后再恢复");
   return row(db,key);
  }
  if(x.action==="reconcile"){
@@ -244,7 +251,7 @@ export async function automationAction(env:Env,input:unknown){
   // Compare the complete reservation again after remote reads. A racing delete,
   // detach or newly recorded job must win over this stale snapshot.
   const update=async(set:string,detail:string)=>{
-   const changed=await write(db,"UPDATE automation_queue SET "+set+",detail=?,lock_id='',locked_at=0,updated_at=? WHERE id=? AND lock_id=? AND state=? AND phase=? AND job_id=? AND release_id=? AND skipped=0 AND deleted_at=0",detail,now(),key,q.lock_id,q.state,q.phase,q.job_id,q.release_id);
+   const changed=await write(db,"UPDATE automation_queue SET "+set+",detail=?,lock_id='',locked_at=0,updated_at=? WHERE id=? AND skipped=0 AND deleted_at=0"+unchanged,detail,now(),key,...controlValues(q));
    if(!changed)throw new InputError("任务已变化，请刷新后核对");
   };
   if(q.phase==="done"&&q.state==="completed"){

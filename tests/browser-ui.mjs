@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import ui from "./ui-fixture.cjs";
 import {createServer} from "node:http";
 import {chromium,webkit} from "playwright";
@@ -74,6 +75,82 @@ const engine=process.env.UI_ENGINE==="webkit"?webkit:chromium;
 const browser=await engine.launch({headless:true});
 const base="http://127.0.0.1:"+server.address().port;
 // Local feeds only. A failing mirror read must leave archive history usable.
+async function knowledgeRestoreFlow(page,width,check){
+ const notes=[
+  {...note,title:"SwiftUI 布局与安全区",body:"横屏时检查侧栏和键盘避让，保留筛选位置。"},
+  {...note,title:"离线恢复清单",body:"核对镜像分支、发行附件与导出摘要。",id:"2"+note.id.slice(1),kind:"note",state:"done",favorite:0},
+  {...note,title:"阅读计划",body:"整理项目文档。",id:"3"+note.id.slice(1),kind:"usage",state:"unread",favorite:0},
+  {...note,title:"旧版本记录",body:"example-"+"x".repeat(180),id:"4"+note.id.slice(1),kind:"release",state:"archived",favorite:0}
+ ];
+ const payload={format:"repovault-knowledge",schemaVersion:1,rows:notes.flatMap(n=>[{...n,revision:1},n])};
+ const sha256=createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+ const valid=JSON.stringify({payload,sha256}),file={name:"notes.json",mimeType:"application/json",buffer:Buffer.from(valid)};
+ const plan={add:3,skip:1,revisions:6,sha256,confirm:"a".repeat(64)};
+ let previews=0,writes=0,release;
+ const wait=new Promise(resolve=>{release=resolve;});
+ const route=async r=>{
+  if(r.request().method()==="GET"){
+   if(new URL(r.request().url()).pathname!=="/api/knowledge")return r.fallback();
+   return r.fulfill({json:{items:notes,nextOffset:null}});
+  }
+  const req=r.request().postDataJSON();
+  assert.equal(req.bundle.sha256,sha256);
+  if(req.action==="importPreview"){
+   const n=++previews;
+   if(n===1)await wait;
+   return r.fulfill({json:n===2?{...plan,revisions:9}:plan});
+  }
+  assert.equal(req.action,"importConfirm");assert.equal(req.confirm,plan.confirm);
+  return r.fulfill({json:{sha256,inserted:3,skipped:1,revisions:++writes===1?5:6}});
+ };
+ await page.route("**/api/knowledge*",route);
+ await page.locator('button[data-page="resources"]').click();
+ await page.getByRole("button",{name:"个人知识库",exact:true}).click();
+ const lib=page.locator(".knowledge-panel:visible"),cards=lib.locator(".note-card");
+ const button=name=>lib.getByRole("button",{name,exact:true});
+ await cards.nth(3).waitFor();await page.evaluate(()=>window.scrollTo(0,0));await check("knowledge");
+ assert.equal(await cards.evaluateAll(nodes=>Math.abs(nodes[0].offsetTop-nodes[1].offsetTop)<2),width>=760);
+ await lib.getByRole("group",{name:"本页阅读状态"}).getByText("阅读中",{exact:true}).click();
+ assert.equal(await cards.count(),1);
+ await button("打开笔记").click();await lib.locator(".knowledge-body").first().waitFor();
+ await button("‹ 返回知识库").click();await cards.first().waitFor();assert.equal(await cards.count(),1);
+ await button("导入知识库备份").click();
+ const input=lib.getByLabel("选择 JSON 备份"),raw=lib.getByLabel("粘贴知识库 JSON 备份");
+ const preview=button("预览导入"),apply=button("确认导入缺失笔记");
+ // A slow disk read must not replace an edit made after the user picked a file.
+ await input.evaluate((node,text)=>{
+  const data=new DataTransfer(),file=new File([text],"slow.json",{type:"application/json"});
+  data.items.add(file);node.files=data.files;
+  node.files[0].arrayBuffer=()=>new Promise(resolve=>{window.finishKnowledgeRead=()=>resolve(new TextEncoder().encode(text).buffer);});
+  node.dispatchEvent(new Event("change"));
+ },valid);
+ await raw.fill("{}");
+ await page.evaluate(()=>window.finishKnowledgeRead());
+ assert.equal(await raw.inputValue(),"{}");
+ await raw.fill(valid.replace("SwiftUI","SwiftX"));await preview.click();
+ await lib.getByText(/SHA-256 不匹配/).waitFor();assert.equal(previews,0);
+ await raw.fill(valid);
+ const pending=page.waitForRequest("**/api/knowledge");
+ await preview.click();const req=await pending;
+ await raw.fill("{}");release();await (await req.response()).finished();
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+ assert.ok(await apply.isDisabled());assert.equal(await lib.locator(".plan-row").count(),0);
+ await input.setInputFiles(file);await preview.click();await lib.getByText(/预览范围与备份不符/).waitFor();
+ assert.ok(await apply.isDisabled());
+ await preview.click();await lib.locator(".plan-row").waitFor();
+ await input.setInputFiles({...file,buffer:Buffer.alloc(1048577)});
+ await lib.getByText(/文件超过/).waitFor();assert.equal(await raw.inputValue(),"");
+ assert.ok(await apply.isDisabled());assert.ok(await preview.isDisabled());
+ await input.setInputFiles(file);await preview.click();await lib.getByText(/核验通过 · 请确认/).waitFor();
+ await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));await check("knowledge-plan");
+ await apply.click();await page.locator("#action-cancel").click();assert.equal(writes,0);
+ await apply.click();await page.locator("#action-ok").click();await lib.getByText(/回执与预览不符/).waitFor();
+ assert.ok(await apply.isDisabled());assert.equal(writes,1);
+ await preview.click();await apply.click();await page.locator("#action-ok").click();
+ await lib.getByText(/已导入 3 条笔记、6 个版本/).waitFor();assert.equal(writes,2);
+ assert.ok(await apply.isDisabled());assert.equal(await raw.inputValue(),"");
+ await page.unroute("**/api/knowledge*",route);
+}
 async function profileAndArchiveFlow(page,width,check){
  let wrongProfile=true;
  await page.route("**/api/resources/1/identity",r=>r.fulfill({json:{
@@ -458,6 +535,7 @@ async function overviewFlow(width,height,scheme){
  await page.locator('button[data-page="settings"]').click();
  assert.equal(await page.locator("#settings-main .section-symbol").count(),6);
  await check("settings");
+ await knowledgeRestoreFlow(page,width,check);
  await profileAndArchiveFlow(page,width,check);
  await discoveryAndInventoryFlow(page,width,check);
  await taskAndRestoreFlow(page,width,check);
@@ -488,6 +566,9 @@ try{
   await page.getByText("测试知识笔记",{exact:true}).waitFor();await page.getByRole("button",{name:"打开笔记",exact:true}).click();await page.locator(".knowledge-panel > pre").filter({hasText:"Markdown 原文"}).waitFor();
   await page.getByText("版本历史 · 2 个版本",{exact:true}).click();await page.getByText(/v1 · 2026/).click();await page.getByText("历史内容",{exact:true}).waitFor();
   await page.getByRole("button",{name:"编辑笔记",exact:true}).click();await page.getByLabel("Markdown 内容",{exact:true}).fill("未保存");
+  await page.getByRole("button",{name:"保存新版本",exact:true}).click();await page.locator("#action-cancel").click();
+  assert.equal(await page.locator(".knowledge-panel [role=status]").textContent(),"");
+  assert.equal(await page.getByLabel("Markdown 内容",{exact:true}).inputValue(),"未保存");
   await page.getByRole("button",{name:"‹ 返回知识库",exact:true}).click();await page.getByRole("heading",{name:"放弃修改",exact:true}).waitFor();await page.locator("#action-ok").click();
   await page.getByRole("button",{name:"AI 资料整理",exact:true}).click();await page.getByLabel("公开 GitHub 仓库",{exact:true}).waitFor();assert.equal(await page.getByRole("button",{name:"在线 AI 生成（需已启用）",exact:true}).isEnabled(),false);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"knowledge mobile layout overflow");

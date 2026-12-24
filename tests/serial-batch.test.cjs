@@ -11,7 +11,7 @@ function setup(){
  const sqlite=new DatabaseSync(':memory:');
  sqlite.exec("CREATE TABLE resources (id INTEGER PRIMARY KEY, upstream_url TEXT UNIQUE COLLATE NOCASE,mode TEXT,category TEXT,tags TEXT,notes TEXT,status TEXT DEFAULT 'registered'); CREATE TABLE mirror_monitor(resource_id INTEGER,mode TEXT); CREATE TABLE mirror_jobs(id TEXT,state TEXT,run_id INTEGER,conclusion TEXT,resource_id INTEGER,source TEXT,target TEXT,publish INTEGER); CREATE TABLE archive_jobs(id TEXT,release_id INTEGER,asset_id INTEGER,state TEXT,run_id INTEGER,conclusion TEXT,resource_id INTEGER,source TEXT,target TEXT,publish INTEGER);");
  for(const path of ['migrations/0012_automation.sql','migrations/0013_automation_policies.sql','migrations/0014_queue_management.sql','migrations/0018_queue_delete.sql','migrations/0019_target_visibility.sql'])sqlite.exec(fs.readFileSync(path,'utf8'));
- const db={prepare(sql){return {bind(...args){return {async all(){return {success:true,results:sqlite.prepare(sql).all(...args)};},async run(){return {success:true,meta:sqlite.prepare(sql).run(...args)};}};}};},async batch(statements){sqlite.exec('BEGIN');try{const r=[];for(const s of statements)r.push(await s.run());sqlite.exec('COMMIT');return r;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
+ const db={prepare(sql){return {bind(...args){return {async all(){return {success:true,results:sqlite.prepare(sql).all(...args)};},async run(){return {success:true,meta:sqlite.prepare(sql).run(...args)};}};}};},async batch(statements){sqlite.exec('BEGIN');try{const r=[];for(const s of statements)r.push(await s.all());sqlite.exec('COMMIT');return r;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
  const resources=load('src/resources.ts');
  const api=load('src/automation.ts',{'./resources':resources,'./jobs':{targetFor:async s=>'mirror-'+s.replace('/','-')},'./targets':{},'./archives':{},'./automation-support':{processEvent:async()=>({state:'idle'}),listEvents:async()=>[],barkKey:()=>false}});
  const env={DB:db,GITHUB_ACTIONS_TOKEN:'test',GITHUB_MIRROR_ADMIN_TOKEN:'test',GITHUB_READ_TOKEN:'test',GITHUB_INDEX_TOKEN:'test',AUTOMATION_SCHEDULER_ENABLED:'true'};
@@ -175,4 +175,28 @@ test('queue pages pin an old periodic lock and show policies for precisely the v
  await assert.rejects(api.automationList(env,0,"all","a".repeat(161)),/搜索/);
  await assert.rejects(api.automationList(env,0,"unknown"),/筛选/);
  await assert.rejects(api.automationList(env,-100),/分页/);
+});
+
+test('stale controls cannot affect a different request in the same second or disable its policy',async t=>{
+ const {sqlite,api,env,base}=setup();t.after(()=>sqlite.close());
+ const p=await api.automationAction(env,{...base,action:'batchPreview'});
+ const {items:[a]}=await api.automationAction(env,{...base,action:'batchEnqueue',accept:true,confirm:p.items.map(x=>x.target)});
+ const read=async()=>(await api.automationList(env)).items.find(i=>i.id===a.id);
+ const change=job=>sqlite.prepare("UPDATE automation_queue SET phase='archive',state='blocked',job_id=? WHERE id=?").run(job,a.id);
+ change('first');
+ const expected=(await read()).controlVersion;
+ assert.ok(expected);
+ change('second');
+ const request={id:a.id,confirm:a.target,accept:true,expected};
+ for(const action of ['detach','delete','reconcile','pause','resume','skip','restoreSkipped']){
+  await assert.rejects(api.automationAction(env,{...request,action}),/刷新队列/);
+ }
+ const original=env.DB.batch;
+ env.DB.batch=async statements=>{change('third');return original(statements);};
+ await assert.rejects(api.automationAction(env,{...request,expected:(await read()).controlVersion,action:'delete'}),/已变化/);
+ const current=await read();
+ assert.equal(current.job_id,'third');assert.equal(current.skipped,0);
+ assert.equal(sqlite.prepare('SELECT background FROM automation_policies WHERE queue_id=?').get(a.id).background,1);
+ const moved=await api.automationAction(env,{...request,expected:current.controlVersion,action:'detach'});
+ assert.equal(moved.skipped,1);assert.equal(moved.job_id,'third');
 });

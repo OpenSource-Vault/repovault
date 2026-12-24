@@ -1342,3 +1342,32 @@ test("archive retry rechecks the latest owned failed run after backoff before re
  assert.equal(result.state,"waiting");assert.equal(posts,1);assert.equal(reads.length,0);
  assert.equal(raw.prepare("SELECT count(*) n FROM automation_attempts").get().n,2);
 });
+
+test("knowledge preview protects exact text and concurrent revisions, including the final write",async t=>{
+ const {knowledgeAction,knowledgeExport}=require(path.join(out,"knowledge.js"));
+ const {checksum}=require(path.join(out,"backup.js"));
+ const src=fixture(t),dest=fixture(t);
+ const note={action:"save",id:crypto.randomUUID(),expected:0,title:"笔记",body:"正文  \n",resource_url:"",related:["https://github.com/example/b"],kind:"note",state:"reading",favorite:0};
+ await knowledgeAction(src.db,note);
+ await knowledgeAction(src.db,{...note,id:crypto.randomUUID()});
+ await knowledgeAction(dest.db,note);
+ const bundle=JSON.parse((await knowledgeExport(src.db,new URLSearchParams({format:"json"}))).body);
+ for(const changes of [{title:" 笔记 "},{related:[...note.related,...note.related]}]){
+  const payload=structuredClone(bundle.payload);Object.assign(payload.rows[0],changes);
+  await assert.rejects(knowledgeAction(dest.db,{action:"importPreview",bundle:{payload,sha256:await checksum(payload)}}),/原样恢复/);
+ }
+ const preview=()=>knowledgeAction(dest.db,{action:"importPreview",bundle});
+ const apply=(db,p)=>knowledgeAction(db,{action:"importConfirm",bundle,confirm:p.confirm});
+ const before=await preview();
+ await knowledgeAction(dest.db,{...note,expected:1,body:"newer"});
+ await assert.rejects(apply(dest.db,before),/重新预览/);
+ const current=await preview();
+ const race={prepare(sql){
+  if(sql.startsWith("WITH incoming"))dest.raw.prepare("INSERT INTO knowledge_revisions SELECT id,3,title,'concurrent',resource_url,kind,state,favorite,related,updated_at FROM knowledge_revisions WHERE revision=2").run();
+  return dest.db.prepare(sql);
+ }};
+ await assert.rejects(apply(race,current),/并发冲突/);
+ assert.equal(dest.raw.prepare("SELECT COUNT(DISTINCT id) n FROM knowledge_revisions").get().n,1);
+ assert.equal((await apply(dest.db,await preview())).inserted,1);
+ assert.equal(dest.raw.prepare("SELECT body FROM knowledge_revisions WHERE id!=?").get(note.id).body,note.body);
+});

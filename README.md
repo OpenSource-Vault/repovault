@@ -1,6 +1,6 @@
 # RepoVault
 
-> **2026-12-24 已恢复开发** · 从最新 main 开展任务可靠性、备份核对、移动端及构建修复。见[开发记录](docs/DEVELOPMENT.md)和[上线与回滚](docs/DEPLOYMENT.md)。[冻结记录](docs/FREEZE-STATUS.md)保留作历史依据。
+> **2026-12-24 · 冻结前审阅**　[草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42) 汇集恢复开发后的改动。尚未合并、部署或正式发行。见[交接与待验收事项](docs/FREEZE-STATUS.md)、[本轮开发记录](docs/DEVELOPMENT.md)和[上线与回滚](docs/DEPLOYMENT.md)。
 
 
 **私人 GitHub 资源管理与独立备份中心** · v2.0.0 最终封存候选
