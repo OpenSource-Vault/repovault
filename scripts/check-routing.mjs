@@ -13,7 +13,10 @@ export function checkTarget(config) {
     '[[d1_databases]]', 'binding = "DB"', 'database_name = "repovault-db"',
     'database_id = "7be709c3-a5cf-498a-be01-69f29692790c"',
     '[vars]', 'MONITOR_SCHEDULER_ENABLED = "false"', 'AUTOMATION_SCHEDULER_ENABLED = "true"',
-    'MONTHLY_CATALOG_ENABLED = "true"', '[triggers]', 'crons = ["*/5 * * * *"]'
+    'MONTHLY_CATALOG_ENABLED = "true"', '[triggers]', 'crons = ["*/5 * * * *"]',
+    '[previews.define]', 'REPOVAULT_PREVIEW_BUILD = "true"',
+    '[previews.vars]', 'REPOVAULT_PREVIEW = "true"', 'MONITOR_SCHEDULER_ENABLED = "false"',
+    'AUTOMATION_SCHEDULER_ENABLED = "false"', 'MONTHLY_CATALOG_ENABLED = "false"', 'AI_ASSIST_ENABLED = "false"'
   ], "Review changes to production routing, scheduler or Worker/D1 before deployment");
 }
 

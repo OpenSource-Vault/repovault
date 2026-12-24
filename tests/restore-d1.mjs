@@ -21,12 +21,12 @@ try{
   const sql=wrangler.unstable_splitSqlQuery(await readFile(join("migrations",file),"utf8"));
   for(const db of [source,target])await db.batch(sql.map(statement=>db.prepare(statement)));
  }
- const call=async(db,path,body,expected=200)=>{
+ const call=async(db,path,body,expected=200,bindings={})=>{
   const req=new Request("https://local.test/api/"+path,{
    method:body?"POST":"GET",body:body?JSON.stringify(body):undefined,
    headers:{"Content-Type":"application/json",Authorization:"Bearer "+key}
   });
-  const result=await worker.fetch(req,{DB:db,REPOVAULT_ACCESS_KEY:key});
+  const result=await worker.fetch(req,{...bindings,DB:db,REPOVAULT_ACCESS_KEY:key});
   assert.equal(result.status,expected,path+" status "+result.status);
   return result.json();
  };
@@ -57,6 +57,8 @@ try{
  assert.equal(await source.prepare("SELECT release_digest FROM automation_policies").first("release_digest"),"checked");
  const found=await call(source,"automation?q=OLD");
  assert.equal(found.items[0].id,queueId);assert.equal(found.items[0].job_id,"");
+ const history=await call(source,"automation?history="+queueId);
+ assert.deepEqual(history.items,[{requestId:"old",createdAt:1,kind:"mirror",runId:123,status:"run-success"}]);
  const backup=await call(source,"backup");
  const bundle=JSON.parse((await call(source,"knowledge/export?format=json")).body);
  assert.equal(bundle.payload.rows.length,2);
@@ -68,7 +70,9 @@ try{
  await call(target,"backup/preview",tampered,400);
  const plan=await call(target,"backup/preview",backup);
  assert.deepEqual([plan.add,plan.skip,plan.preferencesAdd],[1,1,2]);
- const restore={backup,confirm:plan.sha256};
+ assert.equal(plan.resourceConflicts,1);
+ assert.match(plan.planSha256,/^[0-9a-f]{64}$/);
+ const restore={backup,confirm:plan.sha256,planSha256:plan.planSha256};
  await call(target,"backup/restore",{...restore,confirm:"wrong"},400);
  await target.prepare("CREATE TRIGGER fail_preferences BEFORE INSERT ON library_preferences BEGIN SELECT RAISE(ABORT,'rollback test'); END").run();
  await call(target,"backup/restore",restore,502);
@@ -76,7 +80,10 @@ try{
  await target.prepare("DROP TRIGGER fail_preferences").run();
  const saved=await call(target,"backup/restore",restore);
  assert.deepEqual([saved.inserted,saved.preferencesInserted,saved.skipped],[1,2,1]);
- const repeated=await call(target,"backup/restore",restore);
+ await call(target,"backup/restore",restore,400);
+ const refreshed=await call(target,"backup/preview",backup);
+ assert.equal(refreshed.add,0);assert.equal(refreshed.resourceConflicts,1);
+ const repeated=await call(target,"backup/restore",{...restore,planSha256:refreshed.planSha256});
  assert.deepEqual([repeated.inserted,repeated.preferencesInserted],[0,0]);
  assert.equal(await target.prepare("SELECT notes FROM resources WHERE upstream_url=?").bind(existing).first("notes"),"preserve");
  assert.equal(await target.prepare("SELECT status FROM resources WHERE upstream_url=?").bind(missing).first("status"),"paused");
@@ -99,6 +106,38 @@ try{
  const exported=JSON.parse((await call(target,"knowledge/export?format=json")).body);
  assert.deepEqual(exported,bundle);
  assert.ok(!JSON.stringify(await call(target,"backup")).includes("sentinel"));
+ // Use the restored sandbox for a new, synthetic registration. A recording
+ // transport replaces GitHub for this entire exercise, including retries.
+ const input={url:"https://github.com/example/isolated",strategy:"code"};
+ const candidate=await call(target,"automation",{...input,action:"preview"});
+ const enqueue={...input,action:"enqueue",accept:true,confirm:candidate.target};
+ await call(target,"automation",enqueue,400);
+ const offline={GITHUB_ACTIONS_TOKEN:"local-test-actions-placeholder",GITHUB_READ_TOKEN:"offline",GITHUB_MIRROR_ADMIN_TOKEN:"offline"};
+ const sent=[];
+ try{
+  globalThis.fetch=async(url,opts)=>{
+   if(opts.method!=="POST")throw Error("unexpected read");
+   sent.push(JSON.parse(opts.body).inputs.request_id);
+   throw Error("lost reply");
+  };
+  const q=await call(target,"automation",enqueue,200,offline);
+  const tick=()=>call(target,"automation",{action:"tick",id:q.id},200,offline);
+  await target.prepare("CREATE TRIGGER fail_attempt BEFORE INSERT ON automation_attempts BEGIN SELECT RAISE(ABORT,'simulated ledger failure'); END").run();
+  const rejected=await tick();
+  assert.equal(rejected.state,"blocked");assert.equal(rejected.job_id,"");assert.deepEqual(sent,[]);
+  assert.equal((await call(target,"automation?history="+q.id)).items.length,0);
+  await target.prepare("DROP TRIGGER fail_attempt").run();
+  const ready=await call(target,"automation",{action:"reconcile",id:q.id,confirm:candidate.target});
+  assert.equal(ready.state,"ready");
+  const waiting=await tick();
+  assert.equal(waiting.state,"waiting");assert.ok(waiting.job_id);
+  assert.equal((await tick()).job_id,waiting.job_id);
+  assert.deepEqual(sent,[waiting.job_id]);
+  const evidence=await call(target,"automation?history="+q.id);
+  assert.equal(evidence.items.length,1);assert.equal(evidence.items[0].status,"unknown");
+  assert.equal(evidence.items[0].requestId,sent[0]);
+ }finally{globalThis.fetch=originalFetch;}
+ console.log("Isolated D1 queue: failed ledger rollback, recovery and single dispatch to simulated transport passed.");
  console.log("Local D1 x2: "+files.length+" migrations, rollback, repeat restore, paused inserts, no task replay and independent knowledge round-trip passed.");
 }finally{
  try{await platform?.dispose();}finally{await rm(scratch,{recursive:true,force:true});}

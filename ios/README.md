@@ -16,6 +16,8 @@ Select RepoVault scheme and a simulator to run. For a real device choose your ow
 
 ## Development after RC3
 
+PR builds use the standard macos-15-intel runner following repeated macOS ARM64 capacity timeouts. Main and manual builds continue to use macos-15. All builds run the Swift tests, compile both Xcode targets and check the unsigned device binary for arm64. A CI build does not cover installation, device login, signing or real hardware.
+
 The review branch keeps the RC3 version identifiers and does not issue a new IPA release. Check the exact source SHA before testing. Verify two concurrent iPad windows can share files independently, cancellation, empty/truncated exports, keyboard dismissal, offline launch and reconnection, Access/MFA and app logout. A successful compile or an anonymous redirect probe does not cover these checks.
 
 ## Trust and privacy

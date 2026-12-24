@@ -5,7 +5,10 @@ test("production binding, preview and trigger changes require explicit review",a
  const {checkTarget}=await import("../scripts/check-routing.mjs");
  const source=readFileSync("wrangler.toml","utf8");
  checkTarget(source);
- for(const config of [source.replace("repovault-db","test-db"),source.replace("preview_urls = false","preview_urls = true"),source.replace("workers_dev = true","workers_dev = false"),source+'\n[env.alt]']){
+ for(const config of [source.replace("repovault-db","test-db"),source.replace("preview_urls = false","preview_urls = true"),source.replace("workers_dev = true","workers_dev = false"),source+'\n[env.alt]',
+   source.replace('REPOVAULT_PREVIEW_BUILD = "true"','REPOVAULT_PREVIEW_BUILD = "false"'),
+   source.replace('AUTOMATION_SCHEDULER_ENABLED = "false"','AUTOMATION_SCHEDULER_ENABLED = "true"'),
+   source+'\n[[previews.d1_databases]]\nbinding = "DB"']){
    assert.throws(()=>checkTarget(config));
  }
  const hotfix=readFileSync(".github/workflows/deploy-queue-hotfix.yml","utf8");
@@ -61,4 +64,5 @@ test("build metadata binds diagnostics to one commit and never exposes trigger d
  assert.deepEqual(found.possibleCauses,["preview-config-missing"]);
  const status=await localPreviewStatus();
  assert.equal(status.previewUrls,false);assert.equal(status.hasD1,true);
+ assert.equal(status.previewsBlock,true);assert.equal(status.previewHasD1,false);assert.equal(status.closedPreviewConfig,true);
 });

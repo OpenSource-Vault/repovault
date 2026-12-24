@@ -1,5 +1,15 @@
 # 开发日记
 
+## 2026-12-24 · 第四阶段，封闭预览、任务记录与恢复确认
+
+沿用 [草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42) 与 `codex/repovault-resume`，从 `209f9d5` 继续。[先重跑原 iOS 作业](https://github.com/OpenSource-Vault/repovault/actions/runs/51580346580/attempts/3)，GitHub 提示 macOS ARM64 容量不足，等待约 15 分钟后取消，零步骤执行。为应对多次 ARM64 容量不足，PR 改用 GitHub 标准 macos-15-intel，main 与手动构建保留 macos-15。未更改 iOS 源码、Swift 测试、模拟器与 arm64 设备编译、IPA 检查及发布条件。最新提交各项结果见 PR 的同一 SHA。
+
+- 为 Wrangler 默认预览路径加入独立配置和两层保护。不开预览 URL，不绑定生产 D1，关闭调度与 AI。预览代码在读取环境前拒绝请求，定时入口直接退出。生产路由与 Access 检查保留。见[部署说明](DEPLOYMENT.md)。
+- 队列占位和额度记录在同一事务提交。模拟记录失败时两者都回滚。模拟事务成功但响应丢失时保留原编号，阻止重复提交。新增每任务本地请求记录、游标分页、编号复制及待确认提示。
+- 文件与 Index 预检展示将跳过的冲突数。网页确认绑定快照及待恢复范围，范围变化时需重新预检。并发删除不能扩大恢复范围或留下无资源的置顶。旧客户端只传文件校验值时仍按原语义补缺。见[接口说明](APP-API.md)。
+- Windows / Node 24.24.0 本地验证通过。类型检查、192/192、两种 dry-run、编译产物、禁用外部网络的 Wrangler 预览检查、Chromium / WebKit 各三个视口、PWA 离线与重连、两个本地 D1 的应用恢复及模拟请求、19 个迁移和 20 张表的合成整库演练。生产四个匿名 GET 正常跳转 Access。预览测试在本机临时目录和回环地址执行，覆盖旧配置失败与新配置编译产物。
+- 当前没有账户内构建日志凭据，仍需核对远端预览基础设置、真实命令和首个失败步骤。没有新迁移、跨仓写入、真实远端备份、生产部署或发行。未做生产登录、真机、真实 Git / 附件或真实 D1 副本恢复、2027 年 1 月真实刷新。
+
 ## 2026-12-24 · 第三阶段，归档范围与隔离恢复
 
 沿用 [草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42) 和 `codex/repovault-resume`。从 `8c13ff7` 继续。[该提交的 iOS 重跑](https://github.com/OpenSource-Vault/repovault/actions/runs/51576270003/attempts/2) 在 macos-15 通过 Swift 11/11、模拟器和 arm64 设备编译、未签名 IPA 校验，发布跳过。本轮未改 iOS 源码或切换运行器。新提交的 CI 以 PR 记录为准。

@@ -35,6 +35,32 @@ const canSkip=`deleted_at=0 AND skipped=0 AND lock_id=''
  OR (phase='archive' AND ${failedJob("archive_jobs")}))))`;
 const pending="skipped=0 AND state<>'completed'";
 const attention="lock_id<>'' OR (skipped=0 AND state IN ('paused','blocked'))";
+// The attempt ledger survives phase changes. Read stored evidence only. A
+// reservation without a matching job cannot establish either failure or success.
+export async function automationHistory(env:Env,key:string,before=0){
+ if(!Number.isSafeInteger(before)||before<0)throw new InputError("无效请求游标");
+ const rows=await all<{cursor:number;requestId:string;createdAt:number;kind:string|null;state:string|null;runId:number|null;conclusion:string|null;manifest:number}>(env.DB!,`
+ SELECT a.rowid cursor,a.job_id requestId,a.created_at createdAt,
+  CASE WHEN m.id IS NOT NULL AND r.id IS NULL THEN CASE m.publish WHEN 1 THEN 'mirror' ELSE 'validate' END
+       WHEN r.id IS NOT NULL AND m.id IS NULL THEN 'archive' END kind,
+  coalesce(m.state,r.state) state,coalesce(m.run_id,r.run_id) runId,
+  coalesce(m.conclusion,r.conclusion) conclusion,coalesce(r.archive_url,'')<>'' manifest
+ FROM automation_attempts a JOIN automation_queue q ON q.id=a.queue_id
+ LEFT JOIN mirror_jobs m ON m.id=a.job_id AND m.resource_id=q.resource_id AND m.source=q.source AND m.target=q.target
+ LEFT JOIN archive_jobs r ON r.id=a.job_id AND r.resource_id=q.resource_id AND r.source=q.source AND r.target=q.target
+ WHERE q.id=? AND q.deleted_at=0 AND (?=0 OR a.rowid<?) ORDER BY a.rowid DESC LIMIT 11`,id(key),before,before);
+ const items=rows.slice(0,10).map(r=>{
+  const runId=r.kind&&Number.isSafeInteger(r.runId)&&r.runId!>0?r.runId:null;
+  let status="unknown";
+  if(r.kind&&r.state==="rejected")status="rejected";
+  else if(runId&&r.state==="completed"){
+   if(r.conclusion==="success")status=r.kind==="archive"&&!r.manifest?"manifest-pending":"run-success";
+   else if(["failure","timed_out","cancelled"].includes(r.conclusion??""))status="failed";
+  }else if(r.kind&&r.state==="submitted")status=runId?"linked":"pending";
+  return {requestId:r.requestId,createdAt:r.createdAt,kind:r.kind,runId,status};
+ });
+ return {items,nextBefore:rows.length>10?rows[9].cursor:null};
+}
 export async function automationList(env:Env,offset=0,filter="all",query=""){
  if(!Number.isSafeInteger(offset)||offset<0||offset%100!==0)throw new InputError("无效队列分页");
  if(!["all","pending","attention"].includes(filter))throw new InputError("无效任务筛选");
@@ -330,16 +356,25 @@ async function advance(env:Env,q:Queue,background=false){
   }
   const job=crypto.randomUUID();
   const table=q.phase==="archive"?"archive_jobs":"mirror_jobs";
-  const reserved=await write(db,"UPDATE automation_queue SET job_id=?,updated_at=? WHERE id=? AND lock_id=? AND job_id='' AND NOT EXISTS(SELECT 1 FROM "+table+" j WHERE j.resource_id=automation_queue.resource_id AND j.state IN ('dispatching','submitted','unknown'))",job,now(),q.id,lock);
-  if(!reserved)return finish(q.phase,"blocked","同一资源已有未结束的工作流，请在任务记录中先核对原请求。本次未派发。","",q.retries);
+  if(!db.batch)throw Error("Atomic reservation unavailable");
+  // Do not issue the network request until both the claim and quota ledger commit.
+  const reservation=await db.batch([
+   db.prepare("UPDATE automation_queue SET job_id=?,updated_at=? WHERE id=? AND lock_id=? AND job_id='' AND NOT EXISTS(SELECT 1 FROM "+table+" j WHERE j.resource_id=automation_queue.resource_id AND j.state IN ('dispatching','submitted','unknown')) RETURNING id").bind(job,now(),q.id,lock),
+   db.prepare("INSERT INTO automation_attempts(job_id,queue_id,created_at) SELECT job_id,id,? FROM automation_queue WHERE id=? AND lock_id=? AND job_id=? RETURNING job_id").bind(t,q.id,lock,job)
+  ]);
+  if(!reservation[0]?.success||!reservation[1]?.success||!Array.isArray(reservation[0].results))throw Error("Reservation unconfirmed");
+  if(!reservation[0].results?.length)return finish(q.phase,"blocked","同一资源已有未结束的工作流，请在任务记录中先核对原请求。本次未派发。","",q.retries);
   q.job_id=job;
-  await write(db,"INSERT INTO automation_attempts(job_id,queue_id,created_at) VALUES(?,?,?)",job,q.id,t);
+  if(reservation[1].results?.length!==1)return finish(q.phase,"blocked","请求记录未确认，请按编号核对。本次未派发。",job,q.retries);
   const request={resourceId:q.resource_id,publish:q.phase!=="validate",confirm:q.target,...(q.phase==="archive"&&q.release_id?{releaseId:q.release_id}:{})};
   const submitted=q.phase==="archive"?await submitArchive(env,request,job):await submitJob(db,env.GITHUB_ACTIONS_TOKEN,request,undefined,job);
   return finish(q.phase,submitted.state==="rejected"?"blocked":"waiting",submitted.detail||"已记录工作流请求；核对实际状态后才进入下一阶段",job,q.retries,now()+15);
  }catch(error){
   const reason=error instanceof JobLookupError||error instanceof InputError?error.message:"操作未确认，请检查网络和连接配置";
-  return finish(q.phase,"blocked",reason+"；请核对实际状态，勿重复提交",q.job_id,q.retries);
+  // A batch may have committed even if its response was lost. Never clear
+  // the persisted correlation ID using the pre-reservation snapshot.
+  const recorded=q.job_id||(await row(db,q.id)).job_id;
+  return finish(q.phase,"blocked",reason+"；请核对实际状态，勿重复提交",recorded,q.retries);
  }
 }
 

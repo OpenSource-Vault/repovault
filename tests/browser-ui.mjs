@@ -10,6 +10,7 @@ let writes=0,redirectSession=false,redirectFollowed=0;
 const server=createServer((req,res)=>{
  const url=new URL(req.url,"http://localhost");
  const response=(body,type="application/json")=>{res.writeHead(200,{"content-type":type});res.end(type==="application/json"?JSON.stringify(body):body);};
+ if(req.method==="POST"&&url.pathname==="/api/backup/preview")return response({sha256:"b".repeat(64),planSha256:"c".repeat(64),createdAt:"2026-12-20T11:20:00Z",add:2,skip:3,resourceConflicts:1,preferencesAdd:1,preferencesSkip:1,preferenceConflicts:1,counts:{resources:5,mirror_jobs:2,archive_jobs:1}});
  if(req.method==="POST"&&url.pathname==="/api/recovery-plan")return response({target:"mirror-example-covered",confirm:"a".repeat(64),versions:[{id:7,tag:"v7",assets:[{id:8},{id:9}]}],stats:{versions:1,assets:2,bytes:100,unknownDigest:0,oversized:[],withinBudget:true}});
  if(req.method!=="GET"){writes++;res.writeHead(403);res.end("{}");return;}
  if(url.pathname==="/")return response(HTML,"text/html; charset=utf-8");
@@ -25,6 +26,13 @@ const server=createServer((req,res)=>{
  if(url.pathname==="/api/repositories")return response({repositories:[]});
  if(url.pathname==="/api/resources")return response({resources:[row],nextOffset:null});
  if(url.pathname==="/api/automation"){
+  if(url.searchParams.has("history")){
+   assert.equal(req.method,"GET");
+   const previous=url.searchParams.has("before");
+   return response({items:[{kind:previous?"validate":"archive",runId:previous?41:42,createdAt:previous?1797991200:1797994800,
+     requestId:previous?"11111111-2222-3333-4444-555555555555":"22222222-3333-4444-5555-666666666666",
+     status:previous?"run-success":"manifest-pending"}],nextBefore:previous?null:45});
+  }
   const data={items:[{id:"q1",source:"example/paused",target:"mirror-example-paused",state:"paused",phase:"validate",strategy:"latest",detail:"测试暂停",next_at:0},{id:"q2",source:"example/done",target:"mirror-example-done",state:"completed",phase:"done",strategy:"code",detail:"测试完成",next_at:0}],serialHead:"q1",dispatches:0,limit:10,configured:true,scheduled:false,policies:[{queue_id:"q1",background:1,interval_sec:0}],events:[],indexConfigured:false,barkConfigured:false};
   data.counts={total:2,pending:1,attention:1};
   if(["attention","pending"].includes(url.searchParams.get("filter")))data.items=data.items.slice(0,1);
@@ -159,7 +167,24 @@ try{
    await page.evaluate(()=>window.scrollTo(0,0));
    await page.screenshot({path:process.env.UI_SCREENSHOTS+"/queue-"+process.env.UI_ENGINE+"-"+width+".png",animations:"disabled"});
   }
-  assert.equal(await page.getByRole("button",{name:"恢复队列",exact:true}).count(),0);await page.locator(".task-disclosure").filter({hasText:"example/paused"}).locator("summary").first().click();await page.getByRole("button",{name:"恢复队列",exact:true}).waitFor();await page.locator(".task-disclosure").filter({hasText:"example/paused"}).getByText("自动化设置",{exact:true}).click();const bgSwitch=page.getByRole("switch",{name:"允许后台推进"});assert.equal(await bgSwitch.isChecked(),true);await bgSwitch.uncheck();assert.equal(await bgSwitch.isChecked(),false);
+  assert.equal(await page.getByRole("button",{name:"恢复队列",exact:true}).count(),0);await page.locator(".task-disclosure").filter({hasText:"example/paused"}).locator("summary").first().click();await page.getByRole("button",{name:"恢复队列",exact:true}).waitFor();
+  const ledger=page.locator(".task-disclosure").filter({hasText:"example/paused"}).locator(".request-history");
+  await ledger.locator("summary").click();
+  await ledger.getByText("运行成功，清单待确认",{exact:true}).waitFor();
+  await ledger.getByRole("button",{name:"查看更早记录"}).click();
+  await ledger.getByText("运行 #41",{exact:true}).waitFor();
+  assert.equal(await ledger.locator(".attempt").count(),2);
+  assert.equal(await ledger.getByRole("button",{name:"复制编号"}).count(),2);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  if(process.env.UI_SCREENSHOTS){
+   await ledger.evaluate(item=>{
+    const target=innerHeight>=750?item.closest(".task-disclosure"):item;
+    window.scrollBy({top:target.getBoundingClientRect().top-62,behavior:"instant"});
+   });
+   await page.screenshot({path:process.env.UI_SCREENSHOTS+"/attempts-"+process.env.UI_ENGINE+"-"+width+".png",animations:"disabled"});
+  }
+  await ledger.locator("summary").click();
+  await page.locator(".task-disclosure").filter({hasText:"example/paused"}).getByText("自动化设置",{exact:true}).click();const bgSwitch=page.getByRole("switch",{name:"允许后台推进"});assert.equal(await bgSwitch.isChecked(),true);await bgSwitch.uncheck();assert.equal(await bgSwitch.isChecked(),false);
   await page.locator(".task-disclosure").filter({hasText:"example/paused"}).getByText("有未保存的设置，仅在当前任务页保留。",{exact:true}).waitFor();
   await page.getByRole("button",{name:"刷新状态",exact:true}).click();
   await page.waitForFunction(()=>!document.querySelector(".automation-overview-head button").disabled);
@@ -172,6 +197,19 @@ try{
   await page.locator("#backup-notice").filter({hasText:/私人知识文件/}).waitFor();
   assert.equal(await page.locator("#backup-restore").isDisabled(),true);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.locator("#backup-file").setInputFiles({name:"snapshot.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({payload:{format:"repovault-backup",schemaVersion:2}}))});
+  await page.locator("#backup-preview").click();
+  const conflict=page.locator(".restore-conflicts").filter({hasText:"1 条资源、1 项配置"});
+  await conflict.waitFor();
+  assert.equal(await page.locator("#backup-restore").isEnabled(),true);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  if(process.env.UI_SCREENSHOTS){
+   await conflict.evaluate(item=>window.scrollBy({top:item.closest(".recovery-summary").getBoundingClientRect().top-64,behavior:"instant"}));
+   await page.screenshot({path:process.env.UI_SCREENSHOTS+"/conflicts-"+process.env.UI_ENGINE+"-"+width+".png",animations:"disabled"});
+  }
+  await page.locator("#backup-file").setInputFiles([]);
+  assert.equal(await page.locator("#backup-restore").isDisabled(),true);
+  assert.equal(await conflict.count(),0);
   await page.getByRole("button",{name:"‹ 返回设置",exact:true}).click();await page.locator("#settings-data-shortcut").waitFor();
   await page.locator("#account-open").click();
   await page.locator("#session-security summary").click();await page.locator("#revoke-key").fill("example-only-very-long-secret-1234567890");

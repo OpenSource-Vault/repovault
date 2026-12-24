@@ -1,5 +1,7 @@
 // Local, opt-in read of one Workers Builds log. Do not print credentials,
 // upstream text, command arguments, URLs, or opaque pagination cursors.
+import {readFileSync} from "node:fs";
+import {checkTarget} from "./check-routing.mjs";
 import {pathToFileURL} from "node:url";
 const account = "3513e6198b9b6ee0cd6f6c6400f4c93e";
 class DiagnosticError extends Error {}
@@ -45,8 +47,11 @@ export async function describeBuild(id,token,sha,request=fetch){
 export async function localPreviewStatus(){
  const {default:wrangler}=await import("wrangler");
  const config=wrangler.unstable_readConfig({config:"wrangler.toml"});
+ let reviewed=false;
+ try{checkTarget(readFileSync("wrangler.toml","utf8"));reviewed=true;}catch{/* fixed status only */}
  return {previewsBlock:config.previews!==undefined,previewUrls:config.preview_urls??"default",
-   hasD1:Boolean(config.d1_databases?.length),cronCount:config.triggers?.crons?.length??0};
+   hasD1:Boolean(config.d1_databases?.length),cronCount:config.triggers?.crons?.length??0,
+   previewHasD1:Boolean(config.previews?.d1_databases?.length),closedPreviewConfig:reviewed};
 }
 
 export async function diagnose(id,token,request=fetch) {
@@ -82,7 +87,8 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     if(id==="--local"){
       const state=await localPreviewStatus();
       console.log(state);
-      if(!state.previewsBlock)console.log("本地配置缺少 previews 块，使用 wrangler preview 前须先核对非生产命令和资源隔离。");
+      if(!state.closedPreviewConfig)throw new DiagnosticError("本地配置偏离已核对的生产与预览隔离设置。");
+      console.log("本地预览配置仅用于封闭构建。控制台基础绑定及远端命令需要单独核实。");
     }else{
       if(sha)console.log(await describeBuild(id,token,sha));
       console.log(await diagnose(id,token));

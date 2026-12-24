@@ -102,21 +102,48 @@ export async function verifyIndexBackup(input:unknown){
  const backup=input as {payload:Payload;sha256:string};
  return {sha256:v.sha256,createdAt:v.createdAt,contentSha256:await indexFingerprint(backup.payload.tables)};
 }
+// Keep only row positions and comparison flags. The preview never returns
+// existing note contents or preference values. Both sets share one SQL snapshot.
+async function restorePlan(db:Database,v:Awaited<ReturnType<typeof validate>>){
+ const matches=await all<{kind:string;idx:number;different:number}>(db,`
+  SELECT 'resource' kind,j.key idx,
+   (r.mode<>json_extract(j.value,'$.mode') OR r.category<>json_extract(j.value,'$.category')
+    OR r.tags<>json_extract(j.value,'$.tags') OR r.notes<>json_extract(j.value,'$.notes')) different
+   FROM json_each(?) j JOIN resources r ON r.upstream_url=json_extract(j.value,'$.url')
+  UNION ALL
+  SELECT 'preference',j.key,p.value<>json_extract(j.value,'$.value')
+   FROM json_each(?) j JOIN library_preferences p ON p.kind=json_extract(j.value,'$.kind') AND p.name=json_extract(j.value,'$.name')
+  ORDER BY kind,idx`,JSON.stringify(v.items),JSON.stringify(v.preferences));
+ const resources=new Set<number>(),preferences=new Set<number>();
+ let resourceConflicts=0,preferenceConflicts=0;
+ for(const match of matches){
+  if(match.kind==="resource"){resources.add(match.idx);resourceConflicts+=match.different;}
+  else{preferences.add(match.idx);preferenceConflicts+=match.different;}
+ }
+ const planSha256=await checksum({sha256:v.sha256,rows:matches.map(m=>[m.kind,m.idx,m.different])});
+ return {resources,preferences,resourceConflicts,preferenceConflicts,planSha256};
+}
 export async function previewRestore(db:Database,input:unknown){
- const v=await validate(input);
- const rows=await all<{n:number}>(db,"SELECT COUNT(*) AS n FROM json_each(?) j JOIN resources r ON r.upstream_url=json_extract(j.value,'$.url')",JSON.stringify(v.items));
- const existing=rows[0].n;
- const prefExisting=v.preferences.length?(await all<{n:number}>(db,"SELECT COUNT(*) AS n FROM json_each(?) j JOIN library_preferences p ON p.kind=json_extract(j.value,'$.kind') AND p.name=json_extract(j.value,'$.name')",JSON.stringify(v.preferences)))[0].n:0;
- return {sha256:v.sha256,createdAt:v.createdAt,counts:v.counts,add:v.items.length-existing,skip:existing,preferencesAdd:v.preferences.length-prefExisting,preferencesSkip:prefExisting,restoreStatus:"paused",history:"reference_only"};
+ const v=await validate(input),p=await restorePlan(db,v);
+ return {sha256:v.sha256,planSha256:p.planSha256,createdAt:v.createdAt,counts:v.counts,
+  add:v.items.length-p.resources.size,skip:p.resources.size,resourceConflicts:p.resourceConflicts,
+  preferencesAdd:v.preferences.length-p.preferences.size,preferencesSkip:p.preferences.size,preferenceConflicts:p.preferenceConflicts,
+  restoreStatus:"paused",history:"reference_only"};
 }
 export async function restoreBackup(db:Database,input:unknown){
  if(!object(input)||typeof input.confirm!=="string")throw new InputError("请先预检并确认校验值");
  const v=await validate(input.backup);
  if(input.confirm!==v.sha256)throw new InputError("确认值不一致");
+ // Legacy clients confirm the file only. Current clients also bind the
+ // exact set of approved additions. A concurrent deletion must not expand it.
+ const plan=input.planSha256===undefined?null:await restorePlan(db,v);
+ if(plan&&input.planSha256!==plan.planSha256)throw new InputError("恢复范围已变化，请重新预检");
+ const approvedItems=plan?v.items.filter((_,i)=>!plan.resources.has(i)):v.items;
+ const approvedPrefs=plan?v.preferences.filter((_,i)=>!plan.preferences.has(i)):v.preferences;
  // Never import task success, active jobs, credentials or scheduler state. New local rows start paused.
- const resources=db.prepare("INSERT INTO resources(upstream_url,mode,category,tags,notes,status,created_at) SELECT json_extract(value,'$.url'),json_extract(value,'$.mode'),json_extract(value,'$.category'),json_extract(value,'$.tags'),json_extract(value,'$.notes'),'paused',json_extract(value,'$.created_at') FROM json_each(?) WHERE 1 ON CONFLICT(upstream_url) DO NOTHING RETURNING id").bind(JSON.stringify(v.items));
+ const resources=db.prepare("INSERT INTO resources(upstream_url,mode,category,tags,notes,status,created_at) SELECT json_extract(value,'$.url'),json_extract(value,'$.mode'),json_extract(value,'$.category'),json_extract(value,'$.tags'),json_extract(value,'$.notes'),'paused',json_extract(value,'$.created_at') FROM json_each(?) WHERE 1 ON CONFLICT(upstream_url) DO NOTHING RETURNING id").bind(JSON.stringify(approvedItems));
  const statements=[resources];
- if(v.preferences.length)statements.push(db.prepare("INSERT INTO library_preferences(kind,name,value) SELECT json_extract(value,'$.kind'),json_extract(value,'$.name'),json_extract(value,'$.value') FROM json_each(?) WHERE 1 ON CONFLICT(kind,name) DO NOTHING RETURNING name").bind(JSON.stringify(v.preferences)));
+ if(approvedPrefs.length)statements.push(db.prepare("INSERT INTO library_preferences(kind,name,value) SELECT json_extract(value,'$.kind'),json_extract(value,'$.name'),json_extract(value,'$.value') FROM json_each(?) j WHERE json_extract(j.value,'$.kind')<>'pin' OR EXISTS(SELECT 1 FROM resources r WHERE r.upstream_url=json_extract(j.value,'$.name')) ON CONFLICT(kind,name) DO NOTHING RETURNING name").bind(JSON.stringify(approvedPrefs)));
  // Restore v2 resources and preferences in the same D1 transaction. RETURNING
  // counts only new rows, including when another restore won the race.
  if(statements.length>1&&!db.batch)throw new InputError("当前数据库不支持原子恢复，未写入");
@@ -124,7 +151,9 @@ export async function restoreBackup(db:Database,input:unknown){
  if(results.length!==statements.length||results.some(r=>!r.success||!Array.isArray(r.results)))
   throw new InputError("恢复结果未确认，请重新预检");
  const inserted=results[0].results!,prefs=results[1]?.results??[];
- return {inserted:inserted.length,skipped:v.items.length-inserted.length,preferencesInserted:prefs.length,preferencesSkipped:v.preferences.length-prefs.length,restoredStatus:"paused",history:"reference_only"};
+ return {inserted:inserted.length,skipped:v.items.length-inserted.length,preferencesInserted:prefs.length,preferencesSkipped:v.preferences.length-prefs.length,
+  recheck:Boolean(plan&&(approvedItems.length!==inserted.length||approvedPrefs.length!==prefs.length)),
+  restoredStatus:"paused",history:"reference_only"};
 }
 export async function auditEvent(db:Database,kind:string,id:number,detail:string){
  const r=await db.prepare("INSERT INTO audit_events(kind,resource_id,detail) VALUES(?,?,?)").bind(kind,id,detail).run();

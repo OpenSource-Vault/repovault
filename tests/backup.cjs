@@ -162,7 +162,9 @@ test("Index history verifies remote snapshots, compares and restores missing res
  const detail=await indexDetail(env,digest);assert.equal(detail.preview.add,1);
  const diff=await indexCompare(env,digest,"current");assert.deepEqual(diff.counts,{added:1,missing:1,changed:0,preferencesChanged:0});
  await assert.rejects(indexRestore(env,{digest,confirm:"b".repeat(64)}),/校验值已变化/);
- assert.equal((await indexRestore(env,{digest,confirm:detail.sha256})).inserted,1);
+ await assert.rejects(indexRestore(env,{digest,confirm:detail.sha256,planSha256:"0".repeat(64)}),/恢复范围/);
+ assert.equal((await indexRestore(env,{digest,confirm:detail.sha256,planSha256:detail.preview.planSha256})).inserted,1);
+ await assert.rejects(indexRestore(env,{digest,confirm:detail.sha256,planSha256:detail.preview.planSha256}),/恢复范围/);
  assert.equal(raw.prepare("SELECT status FROM resources WHERE upstream_url=?").get("https://github.com/example/old").status,"paused");
  assert.equal((await indexRestore(env,{digest,confirm:detail.sha256})).inserted,0);
  tamper=true;await assert.rejects(indexDetail(env,digest),/校验不一致/);
@@ -256,7 +258,7 @@ test("smart library v2 backup and non-overwriting restoration, legacy v1 still r
  assert.equal(backup.payload.tables.library_preferences.length,3);
  const v1=await previewRestore(dest.db,legacy);assert.equal(v1.preferencesAdd,0);
  await libraryMutation(dest.db,{action:"preference",preference:{kind:"tag",name:"Swift",value:"pink"},confirm:true});
- const p=await previewRestore(dest.db,backup);assert.equal(p.preferencesAdd,2);assert.equal(p.preferencesSkip,1);
+ const p=await previewRestore(dest.db,backup);assert.equal(p.preferencesAdd,2);assert.equal(p.preferencesSkip,1);assert.equal(p.preferenceConflicts,1);
  const result=await restoreBackup(dest.db,{backup,confirm:backup.sha256});
  assert.equal(result.inserted,1);assert.equal(result.preferencesInserted,2);
  assert.equal(dest.raw.prepare("SELECT value FROM library_preferences WHERE kind='tag'").get().value,"pink");
@@ -1108,4 +1110,80 @@ test("request search uses retained attempts and never reveals deleted queue entr
  await act("delete");
  assert.equal((await lookup()).items.length,0);
  assert.equal(raw.prepare("SELECT count(*) n FROM automation_attempts").get().n,1);
+});
+
+test("reservation and quota ledger roll back together on a failed attempt insert",async t=>{
+ const {raw,act}=await queuedTask(t);
+ let calls=0;global.fetch=async()=>{calls++;throw Error("unexpected dispatch")};
+ raw.exec("CREATE TRIGGER reject_attempt BEFORE INSERT ON automation_attempts BEGIN SELECT RAISE(ABORT,'local write failed'); END");
+ const result=await act("tick");
+ assert.equal(result.state,"blocked");assert.equal(result.job_id,"");
+ assert.equal(raw.prepare("SELECT count(*) n FROM automation_attempts").get().n,0);
+ assert.equal(raw.prepare("SELECT count(*) n FROM mirror_jobs").get().n,0);
+ assert.equal(calls,0);
+});
+test("an unknown reservation commit retains its durable ID and cannot replay",async t=>{
+ const {db,raw,act}=await queuedTask(t);
+ const original=db.batch;
+ let calls=0;global.fetch=async()=>{calls++;throw Error("unexpected dispatch")};
+ db.batch=async statements=>{await original(statements);throw Error("lost database reply")};
+ const blocked=await act("tick");db.batch=original;
+ const recorded=raw.prepare("SELECT job_id FROM automation_attempts").get();
+ assert.equal(blocked.state,"blocked");assert.equal(blocked.job_id,recorded.job_id);
+ assert.equal((await act("reconcile")).state,"blocked");
+ assert.equal((await act("tick")).job_id,recorded.job_id);assert.equal(calls,0);
+});
+test("request history is scoped, stable under inserts and never equates a missing manifest with success",async t=>{
+ const {env,api,q,raw,act}=await queuedTask(t);
+ const history=before=>api.automationHistory(env,q.id,before);
+ const insert=raw.prepare("INSERT INTO automation_attempts(job_id,queue_id,created_at) VALUES(?,?,1)");
+ for(let i=0;i<13;i++)insert.run("request-"+i,q.id);
+ raw.prepare("INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,run_id,conclusion) VALUES('request-12',?,?,?,1,'completed',42,'success')").run(q.resource_id,q.source,q.target);
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,run_id,conclusion) VALUES('request-11',?,?,?,0,'completed',41,'success')").run(q.resource_id,q.source,"different");
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,run_id,conclusion) VALUES('request-10',?,?,?,1,'completed',40,'failure')").run(q.resource_id,q.source,q.target);
+ const first=await history();
+ assert.equal(first.items.length,10);assert.equal(first.items[0].status,"manifest-pending");
+ assert.equal(first.items[1].status,"unknown");assert.equal(first.items[1].runId,null);
+ assert.equal(first.items[2].status,"failed");
+ insert.run("later",q.id);
+ const rest=await history(first.nextBefore);
+ assert.deepEqual(rest.items.map(x=>x.requestId),["request-2","request-1","request-0"]);
+ assert.equal(rest.nextBefore,null);
+ await assert.rejects(history(-1),/游标/);
+ await assert.rejects(api.automationHistory(env,"bad"),/队列编号/);
+ await act("delete");assert.deepEqual((await history()).items,[]);
+});
+
+test("restore confirmation covers exact rows even when totals stay unchanged",async t=>{
+ const source=fixture(t),dest=fixture(t);
+ const a={url:"https://github.com/example/a",mode:"star",notes:"local secret"};
+ const b={url:"https://github.com/example/b",mode:"star",notes:"other secret"};
+ await register(source.db,a);await register(source.db,b);
+ await register(dest.db,{...a,notes:"different"});
+ const backup=await exportBackup(source.db);
+ const first=await previewRestore(dest.db,backup);
+ assert.equal(first.resourceConflicts,1);
+ assert.doesNotMatch(JSON.stringify(first),/secret|different/);
+ dest.raw.exec("DELETE FROM resources");
+ await register(dest.db,{...b,notes:"different"});
+ const second=await previewRestore(dest.db,backup);
+ assert.equal(first.add,second.add);assert.equal(first.skip,second.skip);
+ assert.notEqual(first.planSha256,second.planSha256);
+ await assert.rejects(restoreBackup(dest.db,{backup,confirm:first.sha256,planSha256:first.planSha256}),/重新预检/);
+ assert.equal(dest.raw.prepare("SELECT count(*) n FROM resources").get().n,1);
+});
+test("a late deletion never expands an approved restore or creates orphan pins",async t=>{
+ const source=fixture(t),dest=fixture(t);
+ const a={url:"https://github.com/example/a",mode:"star"};
+ await register(source.db,a);await register(dest.db,a);
+ await register(source.db,{url:"https://github.com/example/b",mode:"mirror"});
+ source.raw.prepare("INSERT INTO library_preferences VALUES('pin',?,'1')").run(a.url);
+ const backup=await exportBackup(source.db),plan=await previewRestore(dest.db,backup);
+ const original=dest.db.batch;dest.db.batch=async statements=>{
+  dest.raw.exec("DELETE FROM resources");return original(statements);
+ };
+ const result=await restoreBackup(dest.db,{backup,confirm:plan.sha256,planSha256:plan.planSha256});
+ assert.equal(result.inserted,1);assert.equal(result.preferencesInserted,0);assert.equal(result.recheck,true);
+ assert.equal(dest.raw.prepare("SELECT upstream_url FROM resources").get().upstream_url,"https://github.com/example/b");
+ assert.equal(dest.raw.prepare("SELECT count(*) n FROM library_preferences").get().n,0);
 });

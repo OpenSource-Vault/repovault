@@ -227,6 +227,22 @@ body input[type=checkbox]:focus-visible{outline:2px solid var(--muted);outline-o
 #automation-panel .queue-search button{min-height:46px;flex:none;padding-inline:13px}
 #automation-panel .queue-results{overflow-wrap:anywhere;margin:10px 2px;line-height:1.55}
 @media(min-width:760px){#automation-panel .queue-search{max-width:480px}}
+.request-history{border:1px solid var(--line);border-radius:14px;padding:0 12px;min-width:0;margin:12px 0;background:var(--panel)}
+.request-history>summary{font-weight:600;min-height:46px;cursor:pointer;line-height:46px}
+.request-history[open]{padding-bottom:12px}
+.request-history .attempt{padding:12px 0;border-top:1px solid var(--line)}
+.request-history .attempt-title,.request-history .attempt-id{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.request-history .attempt-title span,.request-history .attempt-state{font-size:14px}
+.request-history .attempt-state{margin:6px 0;display:flex;align-items:center;gap:7px}
+.request-history .attempt-state::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.request-history [data-evidence=confirmed] .attempt-state::before{background:#36866b}
+.request-history [data-evidence=review] .attempt-state::before{background:#cf8b36}
+.request-history .attempt-title span{font-variant-numeric:tabular-nums}
+.request-history .attempt-id{margin-top:8px;background:var(--soft);padding:6px 8px;border-radius:10px}
+.request-history .attempt-id code{flex:1 1 130px;min-width:0;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;font-size:13px}
+#automation-panel .request-history button{min-height:44px;margin:0}
+#automation-panel .request-history .attempt-id button{width:auto;flex:none;padding:6px 10px;font-size:13px}
+.request-history [role=status]:empty{display:none}
 .queue-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;background:var(--soft);border-radius:16px;margin-block:12px}
 .queue-filters button{min-height:44px;min-width:0;padding:6px 3px;background:transparent;border:0;box-shadow:none;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums;border-radius:12px}
 .queue-filters button[aria-pressed=true]{background:var(--panel);color:var(--text);font-weight:650;box-shadow:0 1px 4px #0001}
@@ -234,6 +250,8 @@ body input[type=checkbox]:focus-visible{outline:2px solid var(--muted);outline-o
 #automation-panel .queue-advice button{margin-top:8px;min-height:44px}
 #automation-panel .task-detail .queue-remove{display:block;color:var(--muted);margin:8px 0 0;background:transparent}
 #backup-panel input[type=file]{min-width:0;width:100%;font-size:16px}
+.restore-conflicts{padding:14px;margin-block:14px;border:1px solid var(--line);border-radius:14px;background:var(--soft);overflow-wrap:anywhere}
+.restore-conflicts p{margin:6px 0 0;line-height:1.55}
 #backup-panel .recovery-summary{overflow-wrap:anywhere;min-width:0}
 @media(min-width:760px){.queue-filters{max-width:480px}}
 `;

@@ -1,9 +1,18 @@
 import {RELEASE_VERSION} from "../version";
-export const RECOVERY = `function recoverySummary(p,version,sha){
+export const RECOVERY = `function restoredSummary(result){
+ return "新增资源 "+result.inserted+" 条（暂停），跳过 "+result.skipped+" 条。新增配置 "+(result.preferencesInserted||0)+" 项，跳过 "+(result.preferencesSkipped||0)+" 项。"+(result.recheck?"恢复期间数据有变化，请重新预检。":"");
+}
+function recoverySummary(p,version,sha){
  const panel=el("section",undefined,"panel recovery-summary"),grid=el("div",undefined,"recovery-metrics");
  panel.append(el("h3","快照核验通过"),el("p","业务快照 v"+version+" · "+p.createdAt,"muted"));
  for(const [label,value] of [["待恢复资源",p.add],["保留现有资源",p.skip],["待恢复配置",p.preferencesAdd||0],["保留现有配置",p.preferencesSkip||0]]){const cell=el("div");cell.append(el("strong",String(value)),el("span",label,"muted"));grid.append(cell);}
- panel.append(grid,el("h3","恢复范围"),el("p","历史镜像任务 "+(p.counts.mirror_jobs||0)+" · 发行归档任务 "+(p.counts.archive_jobs||0)+"，均仅供参考。","muted"),el("p","只补入缺失数据，新资源默认暂停；不会覆盖已有记录、执行远程任务或恢复源代码及附件。"));
+ panel.append(grid);
+ if(p.resourceConflicts||p.preferenceConflicts){
+  const change=el("aside",undefined,"restore-conflicts");
+  change.append(el("strong","保留当前内容"),el("p","已有 "+(p.resourceConflicts||0)+" 条资源、"+(p.preferenceConflicts||0)+" 项配置与快照不同。恢复时会跳过这些差异。"));
+  panel.append(change);
+ }
+ panel.append(el("h3","恢复范围"),el("p","历史镜像任务 "+(p.counts.mirror_jobs||0)+" · 发行归档任务 "+(p.counts.archive_jobs||0)+"，均仅供参考。","muted"),el("p","只补入缺失数据，新资源默认暂停；不会覆盖已有记录、执行远程任务或恢复源代码及附件。"));
  const details=el("details");details.append(el("summary","查看 SHA-256 与数据表"),el("pre",sha,"help-code"));for(const [k,n] of Object.entries(p.counts))details.append(el("p",k+" · "+n,"muted"));panel.append(details);return panel;
 }
 function indexHistoryActive(){return authenticated&&currentPage==="resources"&&resourceView==="index-history";}
@@ -66,9 +75,9 @@ async function loadIndexDetail(row){
  if(indexRestoreBusy||!indexHistoryActive()||indexDetailData!==item)return;
  if(!await askAction("恢复缺失资源","仅补入缺失资源与配置，新资源全部暂停，不覆盖已有记录，不重放历史任务。确认恢复？")||seq!==indexHistoryEpoch||session!==sessionEpoch||indexRestoreBusy||indexDetailData!==item)return;
  indexRestoreBusy=true;restore.disabled=true;notice.textContent="重新校验并恢复…";
- try{const result=await jobRequest("/api/index-restore",{digest:row.digest,confirm:item.sha256});
+ try{const result=await jobRequest("/api/index-restore",{digest:row.digest,confirm:item.sha256,planSha256:item.preview.planSha256});
  if(seq!==indexHistoryEpoch||session!==sessionEpoch)return;
- indexDetailData=null;notice.textContent="已恢复 "+result.inserted+" 条（暂停），保留原有 "+result.skipped+" 条；配置新增 "+(result.preferencesInserted||0)+"。";await loadRegistry();
+ indexDetailData=null;notice.textContent=restoredSummary(result);await loadRegistry();
  }catch(e){if(seq===indexHistoryEpoch&&session===sessionEpoch){notice.textContent=e.message;restore.disabled=false;}}
  finally{if(seq===indexHistoryEpoch&&session===sessionEpoch)indexRestoreBusy=false;}
  };list.append(el("p","历史任务仅供参考；恢复不覆盖原记录。","muted"),restore);
@@ -147,8 +156,8 @@ $("backup-restore").onclick=async()=>{
  const session=sessionEpoch,seq=backupEpoch,data=backupData,proof=backupProof;
  if(!await askAction("恢复缺失资源","只补回缺失资源与配置，新资源全部暂停；不覆盖、不恢复历史任务执行状态。确认继续？")||session!==sessionEpoch||seq!==backupEpoch||!authenticated||backupBusy)return;
  backupBusy=true;$("backup-restore").disabled=true;$("backup-file").disabled=true;$("backup-notice").textContent="正在恢复，请等待结果…";
- try{const result=await jobRequest("/api/backup/restore",{backup:data,confirm:proof.sha256});if(session!==sessionEpoch||seq!==backupEpoch)return;
- backupData=null;backupProof=null;$("backup-summary").replaceChildren();$("backup-notice").textContent="恢复完成："+result.inserted+" 条新增（暂停），"+result.skipped+" 条原有记录保留；配置新增 "+(result.preferencesInserted||0)+"。";await loadRegistry();}
+ try{const result=await jobRequest("/api/backup/restore",{backup:data,confirm:proof.sha256,planSha256:proof.planSha256});if(session!==sessionEpoch||seq!==backupEpoch)return;
+ backupData=null;backupProof=null;$("backup-summary").replaceChildren();$("backup-notice").textContent=restoredSummary(result);await loadRegistry();}
  catch(e){if(session===sessionEpoch&&seq===backupEpoch)$("backup-notice").textContent=e.message;}
  finally{if(session===sessionEpoch){backupBusy=false;$("backup-file").disabled=false;}}
 };

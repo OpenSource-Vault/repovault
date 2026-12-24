@@ -13,7 +13,17 @@
 
 ## 2026-12-24 · PR #42 的 Workers Builds 排查
 
-### 第三阶段的离线复现
+### 第四阶段的封闭预览
+
+`209f9d5` 的 Workers Builds `cfbc2173-ca22-4163-bcc0-01665dc37831` 在 23 秒后失败，GitHub 只提供构建编号和控制台链接。已修复锁定版 Wrangler 在默认预览路径下能复现的配置缺失。该路径的实测范围和账户端设置分开记录。
+
+- 沿用生产 `workers_dev = true`、`preview_urls = false`、原 Access、D1、变量与 Cron。预览只供构建验证，[独立的预览配置](https://developers.cloudflare.com/workers/previews/configuration/)只声明编译保护、运行时标记和关闭的调度、AI 开关。不声明数据库、服务绑定、路由或凭据。没有供用户登录的公开预览页面。
+- Wrangler 在预览构建替换 `REPOVAULT_PREVIEW_BUILD`。即使环境绑定异常，预览也先于会话、静态内容、D1、外部 API 和审计处理返回空白 403，定时入口直接退出。普通构建也识别运行时 `REPOVAULT_PREVIEW` 标记。生产不要设置这个标记。
+- 锁文件安装后依次运行 `npm run build:check`、`node scripts/diagnose-build.mjs --local`、`node tests/preview-isolation.mjs`。最后一项只把 CLI 指向随机本地端口，使用临时配置、虚构账户、独立目录及出站限制。先从配置副本移除预览块，断言旧失败可复现，再按有预览块的普通 CLI 路径检查实际打包的绑定与模块。测试覆盖六个 HTTP 路径、定时入口、运行时标记和普通构建健康检查。不能据此断言云端已经部署或云端没有继承额外设置。
+- 合并前用具体构建 UUID 和完整 SHA 查验真实触发命令及结果。核实控制台的 Previews Base 和既有分支预览没有生产数据库、令牌或服务绑定，不能依赖仓库文件清除控制台已有密钥。不要为解决缺少绑定提示而接入生产 D1，不开启预览 URL。若自定义命令使用 versions upload，需另查命令、权限及上传步骤。对照[构建配置](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/#preview-command)。
+- 原有部署与回滚步骤不变。分支验证异常时保留访问保护，先核查外部构建日志。没有新迁移，无需回滚 D1。PR 改用[标准 macOS Intel 运行器](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)，仅影响 PR 检查，main 和手动路径仍用 macos-15。
+
+### 第三阶段的离线复现（历史配置）
 
 `8c13ff7` 的外部构建 `ffcadf28-741f-4a4f-b5c4-5903f0278729` 在 20 秒后失败，GitHub 检查没有错误注释。本地 Wrangler 4.169.1 读取当前配置，发现预览 URL 关闭、没有 `previews` 块，生产绑定包含 D1 和一个 Cron。`node scripts/diagnose-build.mjs --local` 可在安装锁定依赖后复核，无需令牌。
 

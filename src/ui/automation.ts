@@ -51,7 +51,7 @@ async function openAutomation(initial="control"){
  clearSearch.onclick=()=>safe(()=>render(0,filter,"",true));
  searchForm.append(searchBox,submitSearch,clearSearch);
  let offset=0,filter="all",openedTasks=new Set(),historyExpanded=false,batchExpanded=false;
- const draftPolicies=new Map(),expandedSettings=new Set();
+ const draftPolicies=new Map(),expandedSettings=new Set(),openRequests=new Set();
  control.append(searchForm,list);
  const views={single:form,batch:batchForm,control,notifications};
  function displayView(next){if(!active())return;const view=Object.hasOwn(views,next)?next:"control";for(const [key,node] of Object.entries(views))node.hidden=key!==view;$("resource-title").textContent=backupDestinations.find(x=>x[0]===view)[1];$("resource-back").textContent="‹ 返回管理";window.scrollTo(0,0);}
@@ -114,6 +114,48 @@ async function openAutomation(initial="control"){
   }),"primary"));
   bulkStatus.textContent="预览不会创建仓库或触发 Actions。";
  }),"primary"),bulkStatus,preview);
+ function requestHistory(q){
+  const details=el("details",undefined,"request-history"),summary=el("summary","请求记录");
+  const body=el("div"),notice=el("p","","muted"),more=btn("查看更早记录",()=>load(next));
+  const kinds={validate:"克隆验证",mirror:"正式镜像",archive:"发行归档"};
+  const states={unknown:"结果未确认，请核对原请求",rejected:"派发被拒绝",linked:"已关联运行，等待结果",pending:"已提交，等待关联",failed:"运行未通过","manifest-pending":"运行成功，清单待确认","run-success":"运行成功"};
+  let next=null,loading=false,loaded=false;
+  notice.setAttribute("role","status");more.hidden=true;
+  details.append(summary,el("p","仅展示本地记录，展开不会触发远端操作。","muted"),body,notice,more);
+  async function load(before){
+   if(loading||!active())return;
+   loading=true;more.disabled=true;notice.textContent="正在读取请求记录…";
+   try{
+    const query=new URLSearchParams({history:q.id});if(before)query.set("before",String(before));
+    const result=await jobRequest("/api/automation?"+query);
+    if(!active()||!details.isConnected)return;
+    for(const item of result.items){
+     const entry=el("article",undefined,"attempt"),title=el("div",undefined,"attempt-title");
+     entry.dataset.evidence=item.status==="run-success"?"confirmed":item.status==="linked"||item.status==="pending"?"active":"review";
+     title.append(el("strong",kinds[item.kind]||"未关联请求"),el("span",item.runId?"运行 #"+item.runId:"未关联运行","muted"));
+     const copy=btn("复制编号",async()=>{
+      try{await navigator.clipboard.writeText(item.requestId);notice.textContent="已复制请求编号";}
+      catch{notice.textContent="请长按编号手动复制。";}
+     });
+     copy.setAttribute("aria-label","复制编号 "+item.requestId);
+     const line=el("div",undefined,"attempt-id");line.append(el("code",item.requestId),copy);
+     entry.append(title,el("p",states[item.status]||states.unknown,"attempt-state"),el("small",new Date(item.createdAt*1000).toLocaleString(),"muted"),line);
+     body.append(entry);
+    }
+    loaded=true;next=result.nextBefore;more.hidden=!next;more.textContent="查看更早记录";
+    notice.textContent=body.childElementCount?"":"暂无自动提交记录。";
+   }catch(error){
+    if(active()&&details.isConnected){notice.textContent=error.message;more.textContent="重试读取";more.hidden=false;}
+   }finally{loading=false;more.disabled=false;}
+  }
+  details.ontoggle=()=>{
+   if(!details.isConnected)return;
+   if(details.open){openRequests.add(q.id);if(!loaded)load(null);}
+   else openRequests.delete(q.id);
+  };
+  details.open=openRequests.has(q.id)&&openedTasks.has(q.id);
+  return details;
+ }
  async function render(page=offset,scope=filter,term=searchTerm,submitted=false){
   const seq=++readSeq;
   refresh.disabled=true;
@@ -169,10 +211,12 @@ async function openAutomation(initial="control"){
    const card=el("div",undefined,"task-detail"),phase={validate:"克隆验证",target:"准备目标仓库",mirror:"正式镜像",catalog:"确认发行范围",archive:"发行归档",done:"本次流程结束"}[q.phase]||q.phase;
    const state=q.lock_id?(Date.now()/1000-q.locked_at>=600?"执行锁待核对":"正在处理"):q.skipped?"已跳过":({ready:"待推进",waiting:"等待核对",retry:"待续备",blocked:"需人工核对",completed:"本次流程完成",paused:"暂停"}[q.state]||q.state);
    const wrapper=el("details",undefined,"app-disclosure task-disclosure"),head=el("summary"),label=el("span",undefined,"task-summary");label.append(el("strong",q.source),el("small",(queueHead?.id===q.id?"队首 · ":"")+phase+" · "+state));head.append(label);wrapper.append(head,card);wrapper.open=openedTasks.has(q.id);wrapper.ontoggle=()=>{if(!wrapper.isConnected)return;if(wrapper.open)openedTasks.add(q.id);else openedTasks.delete(q.id);};const parent=!q.lock_id&&(q.skipped||q.state==="completed")?historyBody:list;
-   card.append(el("p",queueHead?.id===q.id?"串行队首":queueHead&&!q.skipped&&q.state!=="completed"?"等待队首结束":"", "muted"),el("p",phase+" · "+state,"muted"),el("p",q.detail||"已登记，等待首次执行"),el("p","目标："+q.target+" · "+(q.target_visibility==="public"?"公开仓库":"私有仓库"),"muted"));
+   if(queueHead&&queueHead.id!==q.id&&!q.skipped&&q.state!=="completed")card.append(el("p","等待队首结束","muted"));
+   card.append(el("p",q.detail||"已登记，等待首次执行"),el("p","目标："+q.target+" · "+(q.target_visibility==="public"?"公开仓库":"私有仓库"),"muted"));
    if(q.phase==="archive"&&q.release_id)card.append(el("p","已固定发行版 ID "+q.release_id,"muted"));
    if(q.batch_id)card.append(el("p","批次："+q.batch_id.slice(0,8),"muted"));
    if(q.job_id)card.append(el("p","工作流请求："+q.job_id,"muted"));
+   card.append(requestHistory(q));
    const remove=btn("删除任务",()=>safe(async()=>{if(!await askAction("删除任务","仅从任务列表移除并停止后续自动推进；仓库、发行归档和请求记录保留。已提交的远端工作流不会被取消，未确认的同一仓库请求仍需核对。")||!active())return;await jobRequest("/api/automation",{action:"delete",id:q.id,confirm:q.target,accept:true});if(selected===q.id)running=false;await render();}));remove.classList.add("queue-remove");
    if(q.skipped){
     card.append(btn("恢复已跳过任务",()=>safe(async()=>{if(!await askAction("恢复任务","当前串行队列结束后才可恢复；原失败仍需核对，不会盲目重发。")||!active())return;await jobRequest("/api/automation",{action:"restoreSkipped",id:q.id,confirm:q.target});await render();})));

@@ -54,6 +54,10 @@ jobs:
         run: npm run build:version:check
         env:
           WRANGLER_SEND_METRICS: "false"
+      - name: Verify closed preview against loopback only
+        run: node tests/preview-isolation.mjs
+        env:
+          WRANGLER_SEND_METRICS: "false"
       - name: Restore synthetic snapshots into isolated local D1
         run: |
           node tests/restore-d1.mjs
