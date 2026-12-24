@@ -63,33 +63,39 @@ export async function knowledgeExport(db:Database,q:URLSearchParams){
 }
 async function importPlan(db:Database,bundle:unknown){
  const wrapper=object(bundle),payload=object(wrapper.payload);
- if(payload.format!=="repovault-knowledge"||payload.schemaVersion!==1||!Array.isArray(payload.rows)||payload.rows.length>3000||bytes(wrapper)>MAX_BYTES||wrapper.sha256!==await checksum(payload))throw new InputError("知识库备份格式或 SHA-256 无效");
+ if(Object.keys(wrapper).length!==2||Object.keys(payload).length!==3||payload.format!=="repovault-knowledge"||payload.schemaVersion!==1||!Array.isArray(payload.rows)||payload.rows.length>3000||bytes(wrapper)>MAX_BYTES||wrapper.sha256!==await checksum(payload))throw new InputError("知识库备份格式或 SHA-256 无效");
  const grouped=new Map<string,Row[]>();
  for(const item of payload.rows){
   const x=object(item),key=id(x.id),rev=revision(x.revision),date=string(x.updated_at,30);
   if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(date)||!Number.isFinite(Date.parse(date)))throw new InputError("无效历史日期");
-  const list=grouped.get(key)||[];list.push({id:key,revision:rev,...fields(x),updated_at:date});grouped.set(key,list);
+  if(Object.keys(x).length!==10||new Date(date).toISOString()!==date)throw new InputError("知识历史字段或日期无效");
+  const f=fields(x);
+  if(f.title!==x.title||f.related!==JSON.stringify(x.related))throw new InputError("笔记标题或关联项目不符合导出格式，无法原样恢复");
+  const list=grouped.get(key)||[];list.push({id:key,revision:rev,...f,updated_at:date});grouped.set(key,list);
  }
  if(grouped.size>MAX_NOTES)throw new InputError("笔记超出容量");
  for(const group of grouped.values()){group.sort((a,b)=>a.revision-b.revision);if(group.some((r,i)=>r.revision!==i+1))throw new InputError("历史版本缺失或重复");}
- const existing=new Set((await all<{id:string}>(db,"SELECT DISTINCT id FROM knowledge_revisions")).map(x=>x.id));
+ // Revisions are append-only. Bind the proof to the same snapshot used to
+ // decide which notes to skip, including edits that leave the IDs unchanged.
+ const snapshot=await all<{id:string;revision:number;n:number}>(db,"SELECT id,MAX(revision) revision,COUNT(*) n FROM knowledge_revisions GROUP BY id ORDER BY id");
+ const existing=new Set(snapshot.map(x=>x.id)),before=snapshot.reduce((n,x)=>n+x.n,0);
  const missing=[...grouped].filter(([k])=>!existing.has(k)),rows=missing.flatMap(([,v])=>v);
  if(existing.size+missing.length>MAX_NOTES)throw new InputError("导入后超出笔记上限");
- return {rows,add:missing.length,skip:grouped.size-missing.length,confirm:await checksum({sha:wrapper.sha256,ids:[...existing].sort()})};
+ return {rows,before,sha256:wrapper.sha256,add:missing.length,skip:grouped.size-missing.length,confirm:await checksum({sha:wrapper.sha256,snapshot})};
 }
 export async function knowledgeAction(db:Database,input:unknown){
  const x=object(input);
  if(x.action==="save")return save(db,x);
  if(x.action==="importPreview"||x.action==="importConfirm"){
-  const p=await importPlan(db,x.bundle);if(x.action==="importPreview")return {add:p.add,skip:p.skip,revisions:p.rows.length,confirm:p.confirm};
+  const p=await importPlan(db,x.bundle);if(x.action==="importPreview")return {add:p.add,skip:p.skip,revisions:p.rows.length,confirm:p.confirm,sha256:p.sha256};
   if(x.confirm!==p.confirm)throw new InputError("导入预览已变化，请重新预览");
-  if(!p.rows.length)return {inserted:0,skipped:p.skip};
+  if(!p.rows.length)return {inserted:0,skipped:p.skip,revisions:0,sha256:p.sha256};
   // Check all new identifiers and capacity in one atomic statement, no partial imports.
   const data=JSON.stringify(p.rows);
-  const sql="WITH incoming AS MATERIALIZED (SELECT json_extract(value,'$.id') id,json_extract(value,'$.revision') revision,json_extract(value,'$.title') title,json_extract(value,'$.body') body,json_extract(value,'$.resource_url') resource_url,json_extract(value,'$.kind') kind,json_extract(value,'$.state') state,json_extract(value,'$.favorite') favorite,json_extract(value,'$.related') related,json_extract(value,'$.updated_at') updated_at FROM json_each(?)) INSERT INTO knowledge_revisions("+COLS+") SELECT "+COLS+" FROM incoming WHERE NOT EXISTS(SELECT 1 FROM knowledge_revisions k JOIN incoming i ON k.id=i.id) AND (SELECT COUNT(DISTINCT id) FROM knowledge_revisions)+(SELECT COUNT(DISTINCT id) FROM incoming)<=?";
-  const changed=await write(db,sql,data,MAX_NOTES);
+  const sql="WITH incoming AS MATERIALIZED (SELECT json_extract(value,'$.id') id,json_extract(value,'$.revision') revision,json_extract(value,'$.title') title,json_extract(value,'$.body') body,json_extract(value,'$.resource_url') resource_url,json_extract(value,'$.kind') kind,json_extract(value,'$.state') state,json_extract(value,'$.favorite') favorite,json_extract(value,'$.related') related,json_extract(value,'$.updated_at') updated_at FROM json_each(?)) INSERT INTO knowledge_revisions("+COLS+") SELECT "+COLS+" FROM incoming WHERE NOT EXISTS(SELECT 1 FROM knowledge_revisions k JOIN incoming i ON k.id=i.id) AND (SELECT COUNT(DISTINCT id) FROM knowledge_revisions)+(SELECT COUNT(DISTINCT id) FROM incoming)<=? AND (SELECT COUNT(*) FROM knowledge_revisions)=?";
+  const changed=await write(db,sql,data,MAX_NOTES,p.before);
   if(changed!==p.rows.length)throw new InputError("导入结果未确认或存在并发冲突，请重新核对");
-  return {inserted:p.add,skipped:p.skip,revisions:changed};
+  return {inserted:p.add,skipped:p.skip,revisions:changed,sha256:p.sha256};
  }
  throw new InputError("无效知识库操作");
 }

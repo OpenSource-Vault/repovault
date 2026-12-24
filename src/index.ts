@@ -6,7 +6,7 @@ import { RELEASE_VERSION } from "./version";
 import {personalList,personalAction} from "./discovery-personal";
 import {discoverPublic,DiscoveryError} from "./discovery";
 import {inspectRepository} from "./repository-kind";
-import {automationList,automationAction,scheduledAutomation} from "./automation";
+import {automationHistory,automationList,automationAction,scheduledAutomation} from "./automation";
 import {libraryState,libraryMutation,searchLibrary} from "./library";
 import { syncStatus, checkSync, trackedSync, releaseWatchProjects, checkRelease, acknowledgeRelease } from "./sync-status";
 import { inventoryPage, inventoryProjects, referenceCoverage } from "./inventory";
@@ -25,7 +25,10 @@ import { inspectTarget, prepareTarget, TargetError } from "./targets";
 import { monitorStatus, configureMonitor, checkNow, scheduledMonitor } from "./monitor";
 import { listArchives, submitArchive, refreshArchive, releaseCatalog, archiveProjects } from "./archives";
 
-interface Env { AI_ASSIST_ENABLED?:string; AI?:{run(model:string,input:unknown):Promise<unknown>}; REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string; MONITOR_SCHEDULER_ENABLED?: string; GITHUB_STAR_TOKEN?: string; GITHUB_INDEX_TOKEN?: string; AUTOMATION_SCHEDULER_ENABLED?: string; BARK_DEVICE_KEY?: string; MONTHLY_CATALOG_ENABLED?: string }
+// Preview builds stay closed even if the dashboard supplies additional bindings.
+declare const REPOVAULT_PREVIEW_BUILD: boolean;
+const previewBuild=typeof REPOVAULT_PREVIEW_BUILD!=="undefined"&&REPOVAULT_PREVIEW_BUILD;
+interface Env { REPOVAULT_PREVIEW?:string; AI_ASSIST_ENABLED?:string; AI?:{run(model:string,input:unknown):Promise<unknown>}; REPOVAULT_ACCESS_KEY?: string; GITHUB_READ_TOKEN?: string; DB?: Database; GITHUB_ACTIONS_TOKEN?: string; GITHUB_MIRROR_ADMIN_TOKEN?: string; MONITOR_SCHEDULER_ENABLED?: string; GITHUB_STAR_TOKEN?: string; GITHUB_INDEX_TOKEN?: string; AUTOMATION_SCHEDULER_ENABLED?: string; BARK_DEVICE_KEY?: string; MONTHLY_CATALOG_ENABLED?: string }
 
 const headers = {
   "Cache-Control": "no-store",
@@ -38,11 +41,30 @@ function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers });
 }
 
+// Keep at most one sanitized failure per scheduler per UTC day. A logging
+// failure must never suppress another authorized scheduler or a failed run.
+async function schedulerFailure(env:Env,kind:"catalog"|"automation"|"monitor"){
+  const detail={catalog:"月度目录更新未确认，请核对 Index 历史与人工说明",automation:"自动化调度中断，请查看任务控制和请求锁",monitor:"监控调度中断，请核对监控配置"}[kind];
+  console.warn(detail);
+  if(!env.DB)return;
+  try{
+    const event="scheduler_"+kind;
+    await env.DB.prepare("INSERT INTO audit_events(kind,detail) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM audit_events WHERE kind=? AND created_at>=date('now'))").bind(event,detail,event).run();
+  }catch{console.warn("Scheduler audit unavailable");}
+}
+
 const worker = {
   async scheduled(_event:unknown,env:Env):Promise<void>{
     try{const result=await monthlyCatalog(env);if(result.state!=="disabled-or-not-due"&&result.state!=="current")console.log("Monthly catalog",result.state);}
-    catch{console.warn("Monthly catalog update needs review");}
-    if(env.AUTOMATION_SCHEDULER_ENABLED==="true")await scheduledAutomation(env);else if(env.MONITOR_SCHEDULER_ENABLED==="true")await scheduledMonitor(env);
+    catch{await schedulerFailure(env,"catalog");}
+    const automation=env.AUTOMATION_SCHEDULER_ENABLED==="true";
+    try{
+      if(automation)await scheduledAutomation(env);
+      else if(env.MONITOR_SCHEDULER_ENABLED==="true")await scheduledMonitor(env);
+    }catch{
+      await schedulerFailure(env,automation?"automation":"monitor");
+      throw Error("Scheduled operation needs review");
+    }
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
@@ -95,7 +117,10 @@ const worker = {
       if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
       if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
       if(!env.DB)return json({error:"Database not configured"},503);
-      try{return json(request.method==="GET"?await automationList(env):await automationAction(env,await readInput(request,16384)));}
+      const query=new URL(request.url).searchParams;
+      try{
+        if(request.method==="GET"&&query.has("history"))return json(await automationHistory(env,query.get("history")!,Number(query.get("before"))));
+        return json(request.method==="GET"?await automationList(env,Number(query.get("offset")),query.get("filter")??"all",query.get("q")??""):await automationAction(env,await readInput(request,16384)));}
       catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"自动化请求未确认，请检查队列与实际任务，不要重复提交"},502);}
     }
     if(["/api/sync-status","/api/sync-check","/api/release-watch","/api/release-check","/api/release-ack"].includes(path)){
@@ -251,7 +276,7 @@ const worker = {
         if(request.headers.get("Origin")&&request.headers.get("Origin")!==new URL(request.url).origin)return json({error:"Forbidden origin"},403);
         if(archiveId)return json(await refreshArchive(env,archiveId[1]));
         return json(await submitArchive(env,await readInput(request)),202);
-      }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"归档请求异常，核对实际工作流记录后再操作"},502);}
+      }catch(e){return e instanceof InputError?json({error:e.message},400):e instanceof JobLookupError?json({error:e.message},502):json({error:"归档请求异常，核对实际工作流记录后再操作"},502);}
     }
     const monitorId=/^\/api\/monitor\/([1-9][0-9]*)(\/check)?$/.exec(path);
     if(monitorId){
@@ -384,8 +409,12 @@ const worker = {
 };
 
 export default {
- scheduled:worker.scheduled,
+ async scheduled(event:unknown,env:Env){
+  if(previewBuild||env.REPOVAULT_PREVIEW==="true")return;
+  return worker.scheduled(event,env);
+ },
  async fetch(request:Request,env:Env){
+  if(previewBuild||env.REPOVAULT_PREVIEW==="true")return new Response(null,{status:403,headers});
   const response=await worker.fetch(request,env);
   const route=auditRoute(new URL(request.url).pathname,request.method);
   // Best effort request audit; never misreport a successful remote operation if logging fails.

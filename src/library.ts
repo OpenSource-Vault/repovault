@@ -1,5 +1,5 @@
 import {Database,InputError,normalize,formatResourceExport} from "./resources";
-type Row={id:number;upstream_url:string;category:string;tags:string};
+type Row={id:number;upstream_url:string;category:string;tags:string;mode:"star"|"fork"|"mirror"|"snapshot"};
 export type Preference={kind:string;name:string;value:string};
 const MAX=2000;
 export const COLORS=["gray","teal","blue","purple","pink","amber","green"];
@@ -21,16 +21,17 @@ export function validatePreference(input:unknown):Preference{
  throw new InputError("无效资源库配置");
 }
 function tags(s:string){return [...new Set(s.split(",").map(t=>t.trim()).filter(Boolean))];}
-async function resources(db:Database){const rows=await all<Row>(db,"SELECT id,upstream_url,category,tags FROM resources ORDER BY id LIMIT "+(MAX+1));if(rows.length>MAX)throw new InputError("资源超过2000条管理上限，请分批或使用离线工具");return rows;}
+async function resources(db:Database){const rows=await all<Row>(db,"SELECT id,upstream_url,category,tags,mode FROM resources ORDER BY id LIMIT "+(MAX+1));if(rows.length>MAX)throw new InputError("资源超过2000条管理上限，请分批或使用离线工具");return rows;}
 export async function libraryState(db:Database){
  const rows=await resources(db),prefs=await all<Preference>(db,"SELECT kind,name,value FROM library_preferences ORDER BY kind,name LIMIT "+(MAX+1));
  if(prefs.length>MAX)throw new InputError("配置超过2000条");
  const cats=new Map<string,number>(),ts=new Map<string,number>();
+ const modes={star:0,fork:0,mirror:0,snapshot:0};
  const prefMap=new Map(prefs.map(p=>[JSON.stringify([p.kind,p.name]),p.value]));
- for(const r of rows){cats.set(r.category,(cats.get(r.category)||0)+1);for(const t of tags(r.tags))ts.set(t,(ts.get(t)||0)+1);}
+ for(const r of rows){modes[r.mode]++;cats.set(r.category,(cats.get(r.category)||0)+1);for(const t of tags(r.tags))ts.set(t,(ts.get(t)||0)+1);}
  for(const p of prefs){if(p.kind==="category"&&!cats.has(p.name))cats.set(p.name,0);if(p.kind==="tag"&&!ts.has(p.name))ts.set(p.name,0);}
  for(const key of [...cats.keys()]){const parts=key.split(" / ");if(parts.length===2){if(!cats.has(parts[0]))cats.set(parts[0],0);}}
- return {total:rows.length,categories:[...cats].map(([name,count])=>({name,count,icon:prefMap.get(JSON.stringify(["category",name]))||"📁"})).sort((a,b)=>a.name.localeCompare(b.name)),tags:[...ts].map(([name,count])=>({name,count,color:prefMap.get(JSON.stringify(["tag",name]))||"gray"})).sort((a,b)=>a.name.localeCompare(b.name)),icons:ICONS,colors:COLORS};
+ return {total:rows.length,modes,categories:[...cats].map(([name,count])=>({name,count,icon:prefMap.get(JSON.stringify(["category",name]))||"📁"})).sort((a,b)=>a.name.localeCompare(b.name)),tags:[...ts].map(([name,count])=>({name,count,color:prefMap.get(JSON.stringify(["tag",name]))||"gray"})).sort((a,b)=>a.name.localeCompare(b.name)),icons:ICONS,colors:COLORS};
 }
 async function digest(x:unknown){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(x)))),b=>b.toString(16).padStart(2,"0")).join("");}
 export async function libraryMutation(db:Database,input:unknown){
@@ -152,7 +153,11 @@ export async function searchLibrary(db:Database,q:URLSearchParams){
  if(pin)w.push(pin==="yes"?"p.name IS NOT NULL":"p.name IS NULL");
  if(backup)w.push(backup==="yes"?saved:"NOT "+saved);
  const orders:Record<string,string>={newest:"r.id DESC",oldest:"r.id ASC",name:"r.upstream_url ASC",stars:"coalesce(m.stars,-1) DESC,r.id DESC",checked:"coalesce(m.checked_at,'') DESC,r.id DESC"};
- const order=orders[q.get("sort")||"newest"]||orders.newest;
- const rows=await all(db,"SELECT r.*,m.description,m.language,m.stars,m.license,m.topics,m.suggested_category,m.checked_at,CASE WHEN p.name IS NULL THEN 0 ELSE 1 END pinned,CASE WHEN "+saved+" THEN 1 ELSE 0 END backed_up FROM resources r LEFT JOIN resource_metadata m ON m.resource_id=r.id LEFT JOIN library_preferences p ON p.kind='pin' AND p.name=r.upstream_url"+(w.length?" WHERE "+w.join(" AND "):"")+" ORDER BY pinned DESC,"+order+" LIMIT 13 OFFSET ?",...a,offset);
- return {resources:rows.slice(0,12),nextOffset:rows.length>12?offset+12:null};
+ const sort=q.get("sort")||"newest";
+ const order=sort==="recent"?orders.newest:"pinned DESC,"+(Object.hasOwn(orders,sort)?orders[sort]:orders.newest);
+ // Compute the filtered totals in the same read as the page, before LIMIT.
+ const rows=await all<Record<string,unknown>&{matched:number;paused_count:number;pinned_count:number}>(db,"SELECT count(*) OVER() matched,sum(r.status='paused') OVER() paused_count,count(p.name) OVER() pinned_count,r.*,m.description,m.language,m.stars,m.license,m.topics,m.suggested_category,m.checked_at,CASE WHEN p.name IS NULL THEN 0 ELSE 1 END pinned,CASE WHEN "+saved+" THEN 1 ELSE 0 END backed_up FROM resources r LEFT JOIN resource_metadata m ON m.resource_id=r.id LEFT JOIN library_preferences p ON p.kind='pin' AND p.name=r.upstream_url"+(w.length?" WHERE "+w.join(" AND "):"")+" ORDER BY "+order+" LIMIT 13 OFFSET ?",...a,offset);
+ const first=rows[0];
+ const summary=first?{total:first.matched,paused:first.paused_count,pinned:first.pinned_count}:offset?null:{total:0,paused:0,pinned:0};
+ return {resources:rows.slice(0,12).map(({matched,paused_count,pinned_count,...resource})=>resource),summary,nextOffset:rows.length>12?offset+12:null};
 }

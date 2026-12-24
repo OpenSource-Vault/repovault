@@ -35,7 +35,14 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     private var pendingDownload: WKDownload?
     private var destination: URL?
     private var sharedDirectory: URL?
-    private let exportRoot = FileManager.default.temporaryDirectory.appendingPathComponent("RepoVaultExports", isDirectory: true)
+    private var expectedBytes: Int64 = -1
+    // Initialize once per process. Opening a second iPad window must not
+    // remove an export that the first window is still sharing.
+    private static let exportRoot: URL = {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("RepoVaultExports", isDirectory: true)
+        try? FileManager.default.removeItem(at: root)
+        return root
+    }()
     let webView: WKWebView
 
     override init() {
@@ -47,7 +54,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         configuration.applicationNameForUserAgent = "RepoVaultIOS/1.7.0-rc.3"
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
-        try? FileManager.default.removeItem(at: exportRoot)
+        _ = Self.exportRoot
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = false
@@ -56,11 +63,13 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         webView.scrollView.backgroundColor = .systemBackground
         // The native safe area is respected by the wrapper; the web app manages its own tabs.
         webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.scrollView.keyboardDismissMode = .interactive
         networkMonitor.pathUpdateHandler = { [weak self] path in
             let isOffline = path.status != .satisfied
             Task { @MainActor in
                 guard let self, self.offline != isOffline else { return }
                 self.offline = isOffline
+                self.refreshBack()
                 self.record(isOffline ? "网络离线" : "网络恢复")
             }
         }
@@ -98,7 +107,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         openHome()
     }
     func openHome() {
-        guard !offline else { warn("网络已断开", "请联网后手动重新打开首页。不会自动提交请求。"); return }
+        guard !offline else { if webView.url == nil { loading = false }; warn("网络已断开", "请联网后手动重新打开首页。不会自动提交请求。"); return }
         authActive = false
         onAccessPage = false
         canGoBack = false
@@ -109,7 +118,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     // Always navigate with a new GET; do not reload a possible authentication POST.
     func reloadHome() { openHome() }
     private func refreshBack() {
-        canGoBack = !authActive && webView.url.map(NavigationPolicy.isBusinessPage) == true &&
+        canGoBack = !loading && !offline && !authActive && webView.url.map(NavigationPolicy.isBusinessPage) == true &&
             webView.backForwardList.backItem.map { NavigationPolicy.isBusinessPage($0.url) } == true
     }
     func back() {
@@ -209,8 +218,10 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { handleFailure(error) }
     private func handleFailure(_ error: Error) {
-        loading = false
         let e = error as NSError
+        if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled && webView.isLoading { return }
+        loading = false
+        refreshBack()
         if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
         record("连接失败")
         // Do not show raw request URLs or error bodies; they may contain session parameters.
@@ -219,6 +230,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         loading = false
         authActive = false
+        onAccessPage = false
         canGoBack = false
         cancelDownload()
         record("网页进程停止")
@@ -243,7 +255,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             warn("不支持此导出", "只允许本站生成的 JSON、CSV 和 Markdown，最大 4 MiB。")
             return
         }
-        let folder = exportRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = Self.exportRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                     attributes: [.protectionKey: FileProtectionType.complete])
@@ -252,6 +264,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             values.isExcludedFromBackup = true
             try protectedFolder.setResourceValues(values)
             destination = folder.appendingPathComponent(suggestedFilename)
+            expectedBytes = response.expectedContentLength
             completionHandler(destination)
         } catch {
             completionHandler(nil)
@@ -270,9 +283,10 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         do {
             let attrs = try FileManager.default.attributesOfItem(atPath: file.path)
             guard let count = (attrs[.size] as? NSNumber)?.int64Value,
-                  count >= 0, count <= NavigationPolicy.exportLimit,
+                  NavigationPolicy.validCompletedExport(bytes: count, expected: expectedBytes),
                   attrs[.type] as? FileAttributeType == .typeRegular else {
-                clearDownload(); warn("文件超出限制", "请按项目或笔记分批导出。"); return
+                clearDownload(); record("导出失败")
+                warn("导出大小异常", "文件为空、未完整下载或超过 4 MiB。请重试或分批导出。"); return
             }
             try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: file.path)
             sharedDirectory = file.deletingLastPathComponent()
@@ -306,6 +320,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     }
     private func clearDownload() {
         downloadGeneration += 1
+        expectedBytes = -1
         expectedExportURL = nil
         if let destination { try? FileManager.default.removeItem(at: destination.deletingLastPathComponent()) }
         destination = nil

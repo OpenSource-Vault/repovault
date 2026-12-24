@@ -1,5 +1,9 @@
 export const OPERATIONS = `function resourceCard(r,mirror,back){
- const card=el("article",undefined,"repo detail-card"),link=el("a","打开 GitHub 原始仓库 ›"),hero=el("div",undefined,"detail-hero"),mark=el("span",undefined,"resource-mark"),body=el("div");mark.append(iconNode("folder"));body.append(el("h2",r.upstream_url.replace("https://github.com/","")),el("p",modeLabel(r.mode)+" · "+(r.status==="paused"?"已暂停":"已登记"),"muted"));hero.append(mark,body);card.append(hero);
+ const card=el("article",undefined,"repo detail-card resource-profile"),link=el("a","打开 GitHub 原始仓库 ›"),hero=el("div",undefined,"detail-hero"),body=el("div");
+ const mode={star:["bookmark","teal"],mirror:["mirror","blue"],fork:["fork","indigo"],snapshot:["archive","amber"]}[r.mode]||["folder","teal"];
+ const mark=sectionSymbol(...mode);
+ body.append(el("h2",r.upstream_url.replace("https://github.com/","")),el("p",modeLabel(r.mode)+" · "+(r.status==="paused"?"已暂停":"已登记"),"muted"));
+ hero.append(mark,body);card.append(hero);
  link.href=r.upstream_url;link.target="_blank";link.rel="noopener noreferrer";
  const info=el("section",undefined,"detail-group"),classification=el("div",undefined,"detail-group-row"),notes=el("div",undefined,"detail-group-row"),tags=el("div",undefined,"detail-tags");
  classification.append(el("h3","分类与标签"),el("p",r.category||"未分类"));
@@ -8,13 +12,41 @@ export const OPERATIONS = `function resourceCard(r,mirror,back){
  classification.append(tags);notes.append(el("h3","个人备注"),el("p",r.notes||"无备注","detail-note"));info.append(classification,notes);card.append(link,info);
  const detailBack=()=>{if(back){back();return;}if(mirror){showPage("mirrors");return;}resourceOwner="resources";resourceView="menu";showPage("resources");};
  const openContext=(view,setup)=>{if(mirror)resourceOwner="manage";resourceView=view;showPage("resources",{skipLibrary:true});resourceFrom(view,detailBack,setup);};
- const edit=el("button","编辑资料 / 暂停管理");edit.onclick=()=>openContext("form",()=>editResource(r));card.append(edit);
+ const edit=el("button","编辑资料 / 暂停管理","profile-edit");edit.onclick=()=>openContext("form",()=>editResource(r));card.append(edit);
  const metadataGroup=el("section",undefined,"detail-group project-metadata-group"),metadataHead=el("div",undefined,"detail-group-row"),metadata=el("div",undefined,"detail-metadata-body");
  metadataHead.append(el("h3","项目资料"),metadata);metadata.append(el("p","从公开 GitHub 读取","muted"));
  const read=el("button","获取 / 更新项目资料"),readRow=el("div",undefined,"detail-group-row detail-group-action");read.onclick=()=>readMetadata(r,metadata);readRow.append(read);metadataGroup.append(metadataHead,readRow);card.append(metadataGroup);
  if(r.checked_at)showMetadata(r,metadata);else loadCachedMetadata(r,metadata);
- const identity=el("section",undefined,"panel"),inspectKind=el("button","识别仓库类型");identity.append(el("h3","仓库类型与公开范围"),el("p","按默认分支文件树和发行信息核对，不根据名称猜测。","muted"),inspectKind);card.append(identity);
- inspectKind.onclick=async()=>{if(!authenticated||inspectKind.disabled)return;const session=sessionEpoch;inspectKind.disabled=true;try{const d=await jobRequest("/api/resources/"+r.id+"/identity");if(session!==sessionEpoch||!identity.isConnected||!authenticated)return;identity.replaceChildren(el("h3",({release_only:"软件发行仓库",source_visible:"可见源码 / 工程文件",documentation:"文档资料仓库",unknown:"待核实"})[d.kind]||"待核实"),el("p",d.reason),el("p","默认分支文件 "+d.fileCount+" · 源码或工程文件 "+d.sourceFiles,"muted"));if(d.sha)identity.append(el("p",d.branch+" · "+d.sha.slice(0,12),"muted"));if(d.latest)identity.append(el("p","最近发行："+d.latest.tag+" · "+d.latest.assets+" 个附件"));identity.append(inspectKind);if(d.kind==="release_only")identity.append(el("p","镜像不会恢复未公开的开发源码；发行附件覆盖率需单独核验。","muted"));}catch(e){if(session===sessionEpoch&&identity.isConnected)identity.append(el("p",e.message,"muted"));}finally{inspectKind.disabled=false;}};
+ const identity=el("section",undefined,"panel profile-identity"),inspectKind=el("button","识别仓库类型");identity.append(el("h3","仓库类型与公开范围"),el("p","按默认分支文件树和发行信息核对，不根据名称猜测。","muted"),inspectKind);card.append(identity);
+ const evidence=el("div",undefined,"profile-evidence");
+ evidence.setAttribute("role","status");identity.insertBefore(evidence,inspectKind);
+ inspectKind.onclick=async()=>{
+  if(!authenticated||inspectKind.disabled)return;
+  const session=sessionEpoch;inspectKind.disabled=true;
+  evidence.replaceChildren(el("p","正在核对默认分支与公开发行信息…","muted"));
+  try{
+   const d=await jobRequest("/api/resources/"+r.id+"/identity");
+   if(session!==sessionEpoch||!identity.isConnected||!authenticated)return;
+   if(d.source!==(r.upstream_url.replace("https://github.com/",""))||!Number.isSafeInteger(d.fileCount)||d.fileCount<0||
+      !Number.isSafeInteger(d.sourceFiles)||d.sourceFiles<0||d.sourceFiles>d.fileCount)throw Error("项目身份或文件统计变化，请重新核对。");
+   const title=({release_only:"软件发行仓库",source_visible:"可见源码 / 工程文件",documentation:"文档资料仓库",unknown:"待核实"})[d.kind]||"待核实";
+   evidence.replaceChildren(el("h3",title),el("p",d.reason,"muted"));
+   if(d.fileCount>0){
+    const chart=el("div",undefined,"profile-chart"),legend=el("div",undefined,"profile-legend");
+    const total=el("strong",d.fileCount.toLocaleString()+" 个文件");
+    chart.setAttribute("aria-hidden","true");
+    for(const [label,n,tone] of [["源码或工程文件",d.sourceFiles,"teal"],["其他文件",d.fileCount-d.sourceFiles,"blue"]]){
+     const part=el("span"),key=el("span",label+" "+n.toLocaleString());
+     part.dataset.tone=key.dataset.tone=tone;part.style.flexGrow=String(n);if(n)chart.append(part);legend.append(key);
+    }
+    evidence.append(total,chart,legend);
+   }
+   if(d.sha)evidence.append(el("p",d.branch+" · "+d.sha.slice(0,12),"muted"));
+   if(d.latest)evidence.append(el("p","最近发行 "+d.latest.tag+(d.latest.prerelease?"（预发布）":"")+" · "+d.latest.assets+" 个附件"));
+   if(d.kind==="release_only")evidence.append(el("p","镜像不会恢复未公开的开发源码，发行附件覆盖率需单独核验。","muted"));
+  }catch(e){if(session===sessionEpoch&&identity.isConnected)evidence.replaceChildren(el("p",e.message,"muted"));}
+  finally{inspectKind.disabled=false;}
+ };
  if(r.status==="registered"&&["star","fork"].includes(r.mode)){const box=el("div",undefined,"archive-picker");const action=el("button",r.mode==="star"?"同步个人 GitHub 星标":"创建公开 Fork"),check=el("button","核对 GitHub 状态");action.onclick=()=>runResourceOperation(r,box,true);check.onclick=()=>runResourceOperation(r,box,false);card.append(action,check,box);loadResourceOperation(r,box);}
  if(r.mode==="mirror"&&r.status==="registered"){
   card.append(el("h3","独立备份"));const mon=el("div",undefined,"muted"),inspect=el("button","监控 / 同步"),check=el("button","检查更新"),verify=el("button","验证镜像");
@@ -26,19 +58,25 @@ export const OPERATIONS = `function resourceCard(r,mirror,back){
 }
 let managementBusy=false,discoverEpoch=0,globalSearchOpen=false,searchDetailBack=null,searchOrigin=null,searchScroll=0;
 function showMetadata(m,box){
- box.replaceChildren(el("p",m.description||"暂无公开描述"),el("p",(m.language||"未知语言")+" · ★ "+m.stars+" · "+(m.license||"许可证未识别"),"muted"),el("p",m.topics||"无公开主题","muted"),el("p","建议分类："+m.suggested_category+"（不会覆盖原分类）","muted"));
+ const facts=el("div",undefined,"profile-facts");
+ for(const [ic,label] of [["bookmark",Number.isSafeInteger(m.stars)?"★ "+m.stars.toLocaleString():"星标未知"],["tools",m.language||"未知语言"],["book",m.license||"许可证未识别"]]){
+  const badge=el("span",label);if(ic!=="bookmark")badge.prepend(iconNode(ic));facts.append(badge);
+ }
+ box.replaceChildren(facts,el("p",m.description||"暂无公开描述"),el("p",m.topics||"无公开主题","muted"));
+ if(m.suggested_category)box.append(el("p","建议分类："+m.suggested_category+"（不会覆盖原分类）","muted"));
+ if(m.checked_at)box.append(el("small","资料更新于 "+String(m.checked_at).slice(0,10),"muted"));
 }
 async function loadCachedMetadata(r,box){
  const session=sessionEpoch;
  try{
   const data=await jobRequest("/api/resources/"+r.id+"/metadata");
-  if(session!==sessionEpoch||!box.isConnected||!authenticated)return;
+  if(box.dataset.requested||session!==sessionEpoch||!box.isConnected||!authenticated)return;
   if(data.metadata)showMetadata(data.metadata,box);else await readMetadata(r,box);
- }catch(e){if(session===sessionEpoch&&box.isConnected)box.textContent=e.message;}
+ }catch(e){if(!box.dataset.requested&&session===sessionEpoch&&box.isConnected)box.textContent=e.message;}
 }
 async function readMetadata(r,box){
  if(!authenticated||managementBusy)return;
- const session=sessionEpoch;managementBusy=true;box.textContent="正在读取…";
+ const session=sessionEpoch;managementBusy=true;box.dataset.requested="1";box.textContent="正在读取…";
  try{const m=await jobRequest("/api/resources/"+r.id+"/metadata",{});if(session===sessionEpoch&&box.isConnected)showMetadata(m,box);}
  catch(e){if(session===sessionEpoch&&box.isConnected)box.textContent=e.message;}
  finally{if(session===sessionEpoch)managementBusy=false;}
@@ -181,23 +219,70 @@ function renderMirrors(){
  if(!rows.length)list.append(el("p","该分类暂无已加载记录","muted"));
 }
 const taskKinds=[["validate","克隆验证","check"],["publish","代码备份 / 同步","mirror"],["archive","发行归档历史","archive"]];
-function statusLabel(j){const state=taskState(j);return el("span",j.conclusion==="publish_unverified"?"推送未核实":state==="success"?"执行成功":state==="active"?"待核对":state==="partial"?"未全部成功 · 索引已保存":"执行失败","state-label "+state);}
+function needsManifest(j){return j.publish&&j.state==="completed"&&j.conclusion==="success"&&("archive_url" in j||j.kind==="archive")&&!j.archive_url;}
+function statusLabel(j){const state=taskState(j);return el("span",needsManifest(j)?"清单待核对":j.conclusion==="publish_unverified"?"推送未核实":state==="success"?"执行成功":state==="active"?"待核对":state==="partial"?"未全部成功 · 索引已保存":"执行失败","state-label "+state);}
 function renderHomeActivity(){
  const box=$("home-activity");box.replaceChildren();
  const rows=[...mirrorJobs.map(j=>({...j,kind:j.publish?"publish":"validate"})),...archiveJobs.map(j=>({...j,kind:"archive"}))].sort((a,b)=>String(b.updated_at||b.created_at||"").localeCompare(String(a.updated_at||a.created_at||""))).slice(0,3);
  const toggle=$("home-tasks");toggle.hidden=rows.length<2;toggle.textContent=homeTasksExpanded?"收起":"查看全部";toggle.setAttribute("aria-expanded",String(homeTasksExpanded));
  if(!rows.length){box.append(el("p","暂无已读取的近期任务","muted"));return;}
- for(const j of rows.slice(0,homeTasksExpanded?3:1)){const item=compactRow(j.source,taskKinds.find(x=>x[0]===j.kind)?.[1]||"任务",()=>{showPage("jobs");openJobs(j.kind);jobDetail=j.id;renderJobMenu();window.scrollTo(0,0);});item.querySelector(".item-main").append(statusLabel(j));box.append(item);}
+ for(const j of rows.slice(0,homeTasksExpanded?3:1)){const item=compactRow(j.source,taskKinds.find(x=>x[0]===j.kind)?.[1]||"任务",()=>{showPage("jobs");openJobs(j.kind);jobDetail=j.id;renderJobMenu();window.scrollTo(0,0);});item.prepend(iconNode(j.kind==="archive"?"archive":"fork"));item.querySelector(".item-main").append(statusLabel(j));box.append(item);}
 }
-function taskState(j){if(["dispatching","submitted","unknown"].includes(j.state))return "active";if(j.state==="completed"&&j.conclusion==="success")return "success";if(j.state==="completed"&&j.archive_url)return "partial";return "failed";}
+function taskState(j){if(needsManifest(j))return "active";if(["dispatching","submitted","unknown"].includes(j.state))return "active";if(j.state==="completed"&&j.conclusion==="success")return "success";if(j.state==="completed"&&j.archive_url)return "partial";return "failed";}
 function taskRows(type){return type==="archive"?archiveJobs:mirrorJobs.filter(j=>type==="publish"?j.publish:!j.publish);}
-function openJobs(view){jobView=view;jobDetail=null;jobPage=0;jobStatus="all";renderJobMenu();window.scrollTo(0,0);}
+function renderTaskShortcuts(){
+ const tasks=$("manage-tasks");tasks.replaceChildren();for(const [kind,label,icon] of taskKinds){const rows=taskRows(kind);tasks.append(menuTile(label,icon,rows.length+" 条近期 · "+rows.filter(j=>taskState(j)==="active").length+" 待核对",()=>{openJobs(kind);showPage("jobs");loadJobs();}));}
+}
+function taskTime(value){
+ const raw=String(value||"");
+ if(!raw)return "";
+ const d=new Date(raw.includes("T")?raw:raw.replace(" ","T")+"Z");
+ return Number.isNaN(d.valueOf())?raw:d.toLocaleString("zh-CN",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false});
+}
+function taskHint(j){
+ if(needsManifest(j))return "运行已结束，请核对清单和读取权限。";
+ if(j.state==="rejected")return "请求被拒绝，请检查权限、额度和参数。";
+ if(!j.run_id&&taskState(j)==="active")return "未关联运行，请按原请求编号核对，勿重复提交。";
+ if(taskState(j)==="active")return "已关联运行，可核对最新结果。";
+ if(j.conclusion==="publish_unverified")return "推送步骤未核实，请查看运行记录。";
+ if(j.conclusion==="cancelled")return "运行已取消，请先核对已有产物。";
+ if(j.conclusion==="timed_out")return "运行超时，请核对日志和已保存内容。";
+ if(taskState(j)==="partial")return "请检查已保存的索引和缺失附件。";
+ if(taskState(j)==="failed")return "请查看运行日志，核对失败步骤。";
+ return j.archive_url?"已记录清单，请另行核验恢复范围。":"执行已结束，独立恢复需另行验证。";
+}
+function taskDistribution(rows){
+ const tabs=$("job-tabs"),bar=el("div",undefined,"task-band");
+ tabs.replaceChildren();bar.setAttribute("aria-hidden","true");
+ const counts={all:rows.length,active:0,success:0,partial:0,failed:0};
+ for(const j of rows)counts[taskState(j)]++;
+ for(const [key,title] of [["all","全部"],["active","待核对"],["success","执行成功"],["partial","部分完成"],["failed","失败"]]){
+  const button=el("button");button.dataset.state=key;
+  button.append(el("strong",String(counts[key])),el("span",title));
+  button.setAttribute("aria-pressed",String(jobStatus===key));
+  button.onclick=()=>{
+   jobStatus=key;jobPage=0;renderJobMenu();
+   tabs.querySelector("[aria-pressed=true]")?.focus({preventScroll:true});
+  };
+  tabs.append(button);
+  if(key!=="all"&&counts[key]){
+   const seg=el("span");seg.dataset.state=key;seg.style.flexGrow=String(counts[key]);bar.append(seg);
+  }
+ }
+ if(rows.length)tabs.append(bar);
+}
+$("job-query").before(iconNode("search"));
+$("job-query").oninput=()=>{jobPage=0;renderJobMenu();};
+function openJobs(view){
+ $("job-query").value="";jobScroll=0;
+ $("jobs-notice").textContent=$("archive-notice").textContent="";
+ jobView=view;jobDetail=null;jobPage=0;jobStatus="all";renderJobMenu();window.scrollTo(0,0);}
 function renderJobMenu(){
  const navigate=managedResource;
  $("manage-primary").replaceChildren(menuTile("发行归档","archive","Release 与附件",()=>startArchive()),menuTile("监控与同步","clock","手动检查更新",()=>navigate("sync-status",()=>loadSyncStatus(0))));
  $("manage-tools").replaceChildren(menuTile("历史快照与恢复","clock","核验并恢复缺失数据",()=>navigate("index-history",()=>loadIndexHistory(1))),menuTile("备份清单","list","核对已保存数据",()=>navigate("inventory",()=>loadInventoryProjects(0))),menuTile("项目备份完整性","check","扫描已知覆盖范围",()=>navigate("coverage",()=>loadCoverageProjects(0))));
  $("manage-resource-tools").replaceChildren(menuTile("分类管理","folder","名称、图标、迁移",()=>managedTaxonomy("category")),menuTile("标签管理","tag","颜色、重命名、合并",()=>managedTaxonomy("tag")),menuTile("导出资料","download","JSON / CSV / Markdown",()=>navigate("export")),menuTile("独立索引备份","library","OpenSource Index 业务快照",()=>navigate("index")));
- const tasks=$("manage-tasks");tasks.replaceChildren();for(const [kind,label,icon] of taskKinds){const rows=taskRows(kind);tasks.append(menuTile(label,icon,rows.length+" 条近期 · "+rows.filter(j=>taskState(j)==="active").length+" 待核对",()=>{openJobs(kind);showPage("jobs");loadJobs();}));}
+ renderTaskShortcuts();showFeed();
  $("manage-tasks-back").hidden=jobView!=="menu";
  $("jobs-refresh").hidden=jobView==="archive-create";
  renderHomeActivity();
@@ -205,32 +290,76 @@ function renderJobMenu(){
  $("job-back").textContent=jobDetail!==null?"‹ 返回任务列表":"‹ 返回管理";
  $("job-title").textContent=jobView==="menu"?"任务中心":jobView==="archive-create"?"发行文件备份":taskKinds.find(x=>x[0]===jobView)?.[1]||"任务中心";
  if(jobView==="menu"){menu.append(menuTile("发行文件备份","archive","全部 / 最新 / 指定版本",()=>startArchive()));for(const [kind,label,icon] of taskKinds){const rows=taskRows(kind);menu.append(menuTile(label,icon,rows.length+" 条近期 · "+rows.filter(j=>taskState(j)==="active").length+" 待核对",()=>openJobs(kind)));}return;}
- $("archive-wizard").hidden=jobView!=="archive-create";
+ $("archive-wizard").hidden=jobView!=="archive-create";$("job-overview").hidden=true;
  if(jobView==="archive-create"){$("archive-body").hidden=true;list.hidden=true;$("jobs-notice").hidden=true;$("job-tabs").hidden=true;$("job-pager").replaceChildren();$("job-back").textContent="‹ 返回上一级";return;}
  $("archive-body").hidden=jobView!=="archive";list.hidden=jobView==="archive";$("jobs-notice").hidden=jobView==="archive";list.replaceChildren();archive.replaceChildren();$("job-pager").replaceChildren();
- const tabs=$("job-tabs");tabs.replaceChildren();tabs.hidden=jobDetail!==null;
- for(const [value,label] of [["all","全部"],["active","待核对"],["success","执行成功"],["partial","未全部成功"],["failed","失败"]]){const b=el("button",label);b.setAttribute("aria-current",String(value===jobStatus));b.onclick=()=>{jobStatus=value;jobPage=0;renderJobMenu();};tabs.append(b);}
  const target=jobView==="archive"?archive:list,rows=taskRows(jobView),selected=rows.find(j=>j.id===jobDetail);
- if(selected){const card=el("article",undefined,"repo detail-card");card.append(statusLabel(selected));if(jobView==="archive")renderArchiveJob(selected,card);else renderMirrorJob(selected,card);target.append(card);return;}
- const filtered=rows.filter(j=>jobStatus==="all"||taskState(j)===jobStatus);
- for(const j of paginate(filtered,jobPage,$("job-pager"),p=>{jobPage=p;renderJobMenu();})){const item=compactRow(j.source,(j.state==="completed"?(j.conclusion==="success"?"执行成功":j.archive_url?"未全部成功":"执行失败"):j.state==="unknown"?"待核实":j.state==="rejected"?"请求拒绝":"待核对")+(j.updated_at?" · "+j.updated_at:""),()=>{jobDetail=j.id;renderJobMenu();});item.querySelector(".item-main").append(statusLabel(j));target.append(item);}
- if(!filtered.length)target.append(el("p","该分类暂无近期任务","muted"));
+ if(selected){
+  const card=el("article",undefined,"repo detail-card job-detail");
+  const lead=el("div",undefined,"task-lead");
+  lead.append(statusLabel(selected),el("p",taskHint(selected)));
+  if(selected.run_id)lead.append(el("small","Actions #"+selected.run_id,"muted"));
+  card.append(lead);
+  if(jobView==="archive")renderArchiveJob(selected,card);else renderMirrorJob(selected,card);
+  target.append(card);return;
+ }
+ if(jobDetail!==null){
+  jobDetail=null;jobScroll=0;$("job-back").textContent="‹ 返回管理";
+  $(jobView==="archive"?"archive-notice":"jobs-notice").textContent="该记录已不在近期列表，请到 Actions 核对原请求。";
+ }
+ $("job-overview").hidden=false;$("job-tabs").hidden=false;
+ const term=$("job-query").value.trim().toLowerCase();
+ const matches=rows.filter(j=>!term||[j.source,j.target,j.id,j.run_id].some(v=>String(v??"").toLowerCase().includes(term)));
+ taskDistribution(matches);
+ const filtered=matches.filter(j=>jobStatus==="all"||taskState(j)===jobStatus);
+ jobPage=Math.min(jobPage,Math.max(0,Math.ceil(filtered.length/12)-1));
+ if(filtered.length){
+  const caption=el("p","近期记录 · "+filtered.length+" 条"+(term?"匹配":"")+" · 最多读取最近 100 条","task-caption muted");
+  target.append(caption);
+ }
+ for(const j of paginate(filtered,jobPage,$("job-pager"),p=>{
+  jobPage=p;renderJobMenu();
+  const first=target.querySelector("button");first?.focus({preventScroll:true});first?.scrollIntoView({block:"start"});
+ })){
+  const state=taskState(j),time=taskTime(j.updated_at||j.created_at);
+  const item=compactRow(j.source,[j.run_id?"#"+j.run_id:"未关联运行",time].filter(Boolean).join(" · "),()=>{
+   jobScroll=window.scrollY;jobDetail=j.id;renderJobMenu();window.scrollTo(0,0);
+   $("job-back").focus({preventScroll:true});
+  });
+  item.classList.add("task-row");item.dataset.state=state;item.dataset.request=j.id;
+  item.prepend(sectionSymbol(({active:"clock",success:"check",partial:"archive",failed:"list"})[state],({active:"amber",success:"teal",partial:"indigo",failed:"red"})[state]));
+  const body=item.querySelector(".item-main");
+  body.append(statusLabel(j));if(state!=="success")body.append(el("span",taskHint(j),"task-advice"));
+  target.append(item);
+ }
+ if(!filtered.length){
+  const reset=el("button","清除筛选","text-action");
+  reset.onclick=()=>{$("job-query").value="";jobStatus="all";jobPage=0;renderJobMenu();};
+  const empty=el("div",undefined,"empty-library");
+  empty.append(iconNode("clock"),el("strong",term||jobStatus!=="all"?"没有匹配的近期任务":"暂无近期任务"));
+  if(term||jobStatus!=="all")empty.append(reset);
+  if(rows.length||!jobFeeds[jobView==="archive"?"archive":"mirror"])target.append(empty);
+ }
 }
 $("resource-back").onclick=()=>{if(resourceDetail!==null){resourceDetail=null;renderResource();}else returnResource();};
 $("mirror-back").onclick=()=>{if(mirrorDetail!==null){mirrorDetail=null;renderMirrors();}else showPage("manage");};
-$("job-back").onclick=()=>{if(jobView==="archive-create"){wizardBack();return;}if(jobDetail!==null){jobDetail=null;renderJobMenu();}else showPage("manage");};
+$("job-back").onclick=()=>{if(jobView==="archive-create"){wizardBack();return;}if(jobDetail!==null){
+ const previous=jobDetail;jobDetail=null;renderJobMenu();window.scrollTo(0,jobScroll);
+ Array.from($("job-body").querySelectorAll(".task-row")).find(b=>b.dataset.request===previous)?.focus({preventScroll:true});
+ }else showPage("manage");};
 $("resource-search").oninput=()=>{resourcePage=0;renderResource();};
 $("mirror-search").oninput=()=>{mirrorPage=0;renderMirrors();};
 function startArchive(j=null){
+ wizardPicked.clear();wizardOrigin="versions";wizardProjectPage=wizardVersionPage=1;
  wizardProject=j;wizardStep=j?"scope":"projects";wizardPage=1;wizardRelease=0;wizardLabel="";
  showPage("jobs");openJobs("archive-create");renderArchiveWizard();
 }
 function openReleasePicker(j){startArchive(j);}
 function wizardBack(){
- if(wizardStep==="assets"){wizardStep="versions";wizardRelease=0;wizardPage=1;}
- else if(wizardStep==="versions"||wizardStep==="latest"||wizardStep==="all"){wizardStep="scope";wizardPage=1;}
+ if(wizardStep==="assets"){wizardStep=wizardOrigin;wizardRelease=0;wizardPage=wizardOrigin==="versions"?wizardVersionPage:1;}
+ else if(wizardStep==="versions"||wizardStep==="latest"||wizardStep==="all"){wizardPicked.clear();wizardStep="scope";wizardPage=1;}
 
- else if(wizardStep==="scope"){wizardStep="projects";wizardProject=null;wizardPage=1;}
+ else if(wizardStep==="scope"){wizardPicked.clear();wizardStep="projects";wizardProject=null;wizardPage=wizardProjectPage;}
  else{wizardEpoch++;showPage("manage");return;}renderArchiveWizard();
 }
 function wizardTile(box,label,icon,desc,fn){box.append(menuTile(label,icon,desc,fn));}
@@ -239,11 +368,106 @@ function wizardNav(box,next,fn){
  if(wizardPage>1){const b=el("button","上一页");b.onclick=()=>{wizardPage--;fn();};nav.append(b);}
  if(next){const b=el("button","下一页");b.onclick=()=>{wizardPage++;fn();};nav.append(b);}box.append(nav);
 }
+function showWizardAssets(item){
+ wizardOrigin=wizardStep;wizardVersionPage=wizardPage;
+ wizardRelease=item.id;wizardLabel=item.tag;wizardStep="assets";wizardPage=1;
+ renderArchiveWizard();
+}
+function archiveFiles(box,data,j){
+ const limit=536870912,items=data.assets,oversized=items.filter(a=>a.size>limit).length;
+ const summary=el("section",undefined,"panel file-summary"),title=el("div",undefined,"inventory-head");
+ const text=el("div");text.append(el("strong",wizardLabel),el("small","第 "+wizardPage+" 页 · "+items.length+" 份附件 · "+displaySize(items.reduce((n,a)=>n+a.size,0))));
+ title.append(sectionSymbol("download","indigo"),text);summary.append(title);
+ const list=el("div",undefined,"file-list");
+ if(items.length){
+  const distribution=pageBreakdown("本页附件大小",[["fits","限额内",items.length-oversized,"teal"],["large","超限",oversized,"amber"]],key=>{
+   for(const row of list.children)row.hidden=key!=="all"&&row.dataset.kind!==key;
+  });
+  summary.append(distribution);
+ }
+ summary.append(el("p","进度条表示单个文件占 512 MiB 上限的比例。","muted"));
+ if(oversized)summary.append(el("p","本页有 "+oversized+" 份超限。整版备份可能仅部分完成，超限文件需要另行处理。","inventory-reason"));
+ const all=el("button",items.length||data.next||wizardPage!==1?"备份此版本全部附件":"备份版本元数据","primary");
+ all.onclick=()=>submitRelease(j,0,0,wizardLabel+"（整版，包含未显示的附件）",[wizardRelease]);
+ summary.append(all);box.append(summary,list);
+ for(const item of items){
+  const large=item.size>limit,kind=large?"large":"fits",row=el("article",undefined,"repo file-record");
+  row.dataset.kind=kind;row.dataset.tone=large?"amber":"teal";
+  const name=el("strong",item.name),meter=el("div",undefined,"file-meter"),fill=el("span");
+  meter.setAttribute("aria-hidden","true");fill.style.width=Math.min(100,100*item.size/limit)+"%";meter.append(fill);
+  const amount=el("div",undefined,"file-amount"),ratio=100*item.size/limit;
+  const share=large?"超过上限":ratio>0&&ratio<1?"不足 1%":Math.floor(ratio)+"%";
+  amount.append(el("strong",displaySize(item.size)),el("span",share));
+  const b=el("button",large?"超限":"备份");
+  b.disabled=large;b.setAttribute("aria-label",(large?"超限 ":"备份 ")+item.name);
+  b.onclick=()=>submitRelease(j,wizardRelease,item.id,wizardLabel+" / "+item.name);
+  const detail=el("details");detail.append(el("summary","附件 #"+item.id+" · "+(item.digest?"上游 SHA-256":"未提供摘要")));
+  detail.append(el("p",item.size.toLocaleString()+" B","muted"));
+  if(item.digest)detail.append(el("pre",item.digest,"help-code"));
+  else detail.append(el("p","上游未提供摘要，需在备份后核对实际归档。","muted"));
+  row.append(name,b,amount,meter,detail);list.append(row);
+ }
+ if(!items.length)list.append(el("p","本页没有附件，可保存版本元数据。","empty-state"));
+}
+function archiveVersions(box,data,j){
+ const panel=el("section",undefined,"panel version-selection"),rows=el("div",undefined,"version-list"),notice=el("p","","muted");
+ notice.setAttribute("role","status");
+ const selected=el("button","备份所选版本（0）","primary"),clear=el("button","清空所选"),summary=el("div",undefined,"version-picked");
+ const checks=[];
+ const update=()=>{
+  selected.textContent="备份所选版本（"+wizardPicked.size+"）";selected.disabled=clear.disabled=!wizardPicked.size;
+  summary.replaceChildren();
+  for(const [id,tag] of wizardPicked){
+   const remove=el("button",tag+" ×");remove.setAttribute("aria-label","移除 "+tag);
+   remove.onclick=()=>{wizardPicked.delete(id);notice.textContent="";update();};summary.append(remove);
+  }
+  for(const [id,check] of checks)check.checked=wizardPicked.has(id);
+ };
+ selected.onclick=()=>submitRelease(j,0,0,"所选 "+wizardPicked.size+" 个发行版 · "+[...wizardPicked.values()].join("、"),[...wizardPicked.keys()]);
+ clear.onclick=()=>{wizardPicked.clear();notice.textContent="";update();};
+ const head=el("div",undefined,"version-header");head.append(el("strong","第 "+wizardPage+" 页 · "+data.releases.length+" 个版本"),clear);
+ panel.append(head,summary,selected,el("p","可跨页选取 20 版 · 每次下载预算 4 GiB","muted"),notice);
+ if(data.releases.length){
+  const more=el("details");more.append(el("summary","按页或全部备份"));
+  const batch=el("button","备份本页 "+data.releases.length+" 个版本");
+  batch.onclick=()=>submitRelease(j,0,0,"本页全部发行版",data.releases.map(x=>x.id));more.append(batch);
+  if(wizardPage===1){const all=el("button","逐版本备份全部发行版");all.onclick=()=>submitRelease(j,0,0,"全部发行版");more.append(all);}
+  more.append(el("p","全部模式最多 100 版，不受勾选影响。","muted"));panel.append(more);
+ }
+ box.append(panel,rows);
+ for(const item of data.releases){
+  const row=el("div",undefined,"release-select-row"),check=el("input"),touch=el("label");
+  check.type="checkbox";check.setAttribute("aria-label","选择 "+item.tag);checks.push([item.id,check]);
+  if(wizardPicked.has(item.id)&&wizardPicked.get(item.id)!==item.tag){wizardPicked.delete(item.id);notice.textContent="版本标签已变化，请重新选择。";}
+  check.onchange=()=>{
+   notice.textContent="";
+   if(check.checked&&wizardPicked.size>=20){notice.textContent="已选 20 版，请移除部分版本后再选。";check.checked=false;notice.scrollIntoView({block:"center"});clear.focus({preventScroll:true});return;}
+   if(check.checked)wizardPicked.set(item.id,item.tag);else wizardPicked.delete(item.id);
+   update();
+  };
+  touch.append(check);
+  const open=compactRow(item.tag,[item.name||"发行版",item.published].filter(Boolean).join(" · "),()=>showWizardAssets(item));
+  row.append(touch,open);rows.append(row);
+ }
+ update();
+ if(!data.releases.length)rows.append(el("p","本页没有公开发行版本","empty-state"));
+}
 async function renderArchiveWizard(){
  const session=sessionEpoch,seq=++wizardEpoch,screen=$("archive-screen"),step=$("archive-step");
- const valid=()=>session===sessionEpoch&&seq===wizardEpoch&&authenticated&&jobView==="archive-create";
- screen.replaceChildren();step.textContent="发行文件备份 / "+({projects:"选择项目",scope:"备份范围",versions:"发行版本",assets:"附件详情",latest:"最新正式版",all:"全部发行版"}[wizardStep]);
- if(wizardProject){const hero=el("article",undefined,"repo");hero.append(el("strong",wizardProject.source),el("p","独立镜像 · 已有成功代码备份","muted"));screen.append(hero);}
+ const valid=()=>session===sessionEpoch&&seq===wizardEpoch&&authenticated&&currentPage==="jobs"&&jobView==="archive-create";
+ screen.replaceChildren();window.scrollTo(0,0);
+ const stage=wizardStep==="projects"?0:wizardStep==="scope"?1:wizardStep==="assets"?3:2;
+ step.replaceChildren();step.setAttribute("aria-label","归档步骤");
+ for(const [n,name] of ["项目","范围","版本","附件"].entries()){
+  const label=el("span",name);if(n===stage)label.setAttribute("aria-current","step");
+  if(n<stage)label.className="visited";step.append(label);
+ }
+ $("job-back").textContent="‹ 返回"+({projects:"管理",scope:"项目列表",versions:"备份范围",all:"备份范围",latest:"备份范围",assets:wizardOrigin==="latest"?"最新正式版":"版本列表"}[wizardStep]);
+ if(wizardProject){
+  const hero=el("article",undefined,"archive-project inventory-head"),body=el("div");
+  body.append(el("strong",wizardProject.source),el("small","独立镜像 · 已有成功代码备份"));
+  hero.append(sectionSymbol("mirror","teal"),body);screen.append(hero);
+ }
  if(wizardStep==="all"){
   const card=el("article",undefined,"repo detail-card");card.append(el("strong","逐版本保存全部公开发行版"),el("p","每个版本独立归档；新批次核验已有清单，复用相同 SHA-256 附件。超过512 MiB的版本按附件拆分。"),el("p","单次最多100版、4 GiB尝试下载、60分钟。超过限制需按页继续；单个超过512 MiB的附件仍需另行处理。","muted"));const b=el("button","开始全部版本备份","primary");b.onclick=()=>submitRelease(wizardProject,0,0,"全部公开发行版");card.append(b);const select=el("button","改为分组选取版本");select.onclick=()=>{wizardStep="versions";wizardPage=1;renderArchiveWizard();};card.append(select);screen.append(card);return;
  }
@@ -259,32 +483,25 @@ async function renderArchiveWizard(){
  try{
   if(wizardStep==="projects"){
    const data=await jobRequest("/api/archive-projects?offset="+((wizardPage-1)*12));if(!valid())return;box.replaceChildren();
-   for(const j of data.projects)box.append(compactRow(j.source,"已备份代码 · 选择发行文件",()=>{wizardProject=j;wizardStep="scope";wizardPage=1;renderArchiveWizard();}));
+   for(const j of data.projects)box.append(compactRow(j.source,"已备份代码 · 选择发行文件",()=>{wizardProjectPage=wizardPage;wizardProject=j;wizardStep="scope";wizardPage=1;renderArchiveWizard();}));
    if(!data.projects.length)box.append(el("p","没有已成功备份的镜像项目","muted"));wizardNav(box,data.nextOffset!==null,renderArchiveWizard);return;
   }
   const j=wizardProject;
   if(wizardStep==="latest"){
    const data=await jobRequest("/api/archive-catalog/"+j.resource_id+"?latest=1");if(!valid())return;box.replaceChildren();
+   if(data.source!==j.source)throw Error("项目来源已变化，请重新选择项目。");
    const v=data.latest,card=el("article",undefined,"repo detail-card");card.append(el("strong",v.tag),el("p",v.name||"最新正式版"),el("p",v.published||"","muted"));
-   const b=el("button","备份最新版本（超限按附件拆分）","primary");b.onclick=()=>submitRelease(j,0,0,"最新正式版 "+v.tag,[v.id]);card.append(b);const detail=el("button","查看附件");detail.onclick=()=>{wizardRelease=v.id;wizardLabel=v.tag;wizardStep="assets";wizardPage=1;renderArchiveWizard();};card.append(detail);box.append(card);return;
+   const b=el("button","备份最新版本（超限按附件拆分）","primary");b.onclick=()=>submitRelease(j,0,0,"最新正式版 "+v.tag,[v.id]);card.append(b);const detail=el("button","查看附件");detail.onclick=()=>showWizardAssets(v);card.append(detail);box.append(card);return;
   }
   const data=await jobRequest("/api/archive-catalog/"+j.resource_id+"?release="+(wizardStep==="assets"?wizardRelease:0)+"&page="+wizardPage);if(!valid())return;box.replaceChildren();
-  if(wizardStep==="assets"){
-   const card=el("article",undefined,"repo");card.append(el("strong",wizardLabel),el("p","每个快照最多512 MiB · 单个过大文件不提交","muted"));
-   const all=el("button","备份此版本全部附件","primary");all.onclick=()=>submitRelease(j,0,0,wizardLabel,[wizardRelease]);card.append(all);box.append(card);
-   for(const item of data.assets){const row=el("article",undefined,"repo compact"),main=el("div",undefined,"item-main");main.append(el("strong",item.name),el("p",(item.size/1048576).toFixed(1)+" MiB"+(item.size>536870912?" · 超限":""),"muted"));const b=el("button","备份");b.disabled=item.size>536870912;b.onclick=()=>submitRelease(j,wizardRelease,item.id,wizardLabel+" / "+item.name);row.append(main,b);box.append(row);}
-   if(!data.assets.length)box.append(el("p","没有附件，可保存版本元数据","muted"));
-  }else{
-   if(data.releases.length){const panel=el("article",undefined,"repo detail-card");
-    if(wizardPage===1){const all=el("button","逐版本备份全部发行版","primary");all.onclick=()=>submitRelease(j,0,0,"全部发行版");panel.append(all);}
-    const batch=el("button","备份本页 "+data.releases.length+" 个版本");batch.onclick=()=>submitRelease(j,0,0,"本页发行版",data.releases.map(x=>x.id));panel.append(batch);
-    panel.append(el("p","本页最多20个版本；全部模式最多100个版本。每次4 GiB总预算。","muted"));box.append(panel);}
-   const picked=new Set();const selected=el("button","备份所选版本（0）","primary");selected.disabled=true;selected.onclick=()=>submitRelease(j,0,0,"所选 "+picked.size+" 个发行版",[...picked]);if(data.releases.length)box.append(selected);
-   for(const item of data.releases){const row=el("div",undefined,"release-select-row"),check=el("input");check.type="checkbox";check.setAttribute("aria-label","选择 "+item.tag);check.onchange=()=>{if(check.checked)picked.add(item.id);else picked.delete(item.id);selected.textContent="备份所选版本（"+picked.size+"）";selected.disabled=!picked.size;};row.append(check,compactRow(item.tag,(item.name||"发行版")+" · "+item.published,()=>{wizardRelease=item.id;wizardLabel=item.tag;wizardPage=1;wizardStep="assets";renderArchiveWizard();}));box.append(row);}
-   if(!data.releases.length)box.append(el("p","没有公开发行版本","muted"));
-  }
+  if(data.source!==j.source||(wizardStep==="assets"&&data.release!==wizardRelease))
+   throw Error("项目或发行版本已变化，请返回重新核对。");
+  if(wizardStep==="assets")archiveFiles(box,data,j);else archiveVersions(box,data,j);
   wizardNav(box,data.next,renderArchiveWizard);
- }catch(e){if(valid())box.textContent=e.message;}
+ }catch(e){if(valid()){
+  const retry=el("button","重新读取");retry.onclick=()=>renderArchiveWizard();
+  box.replaceChildren(el("p",e.message,"inventory-reason"),retry);
+ }}
 }
 async function runMonitor(r,box,check){
   const session=sessionEpoch;try{
@@ -402,8 +619,8 @@ function resetBackup(){
  clearMaintenance();
  clearIndexPreview();
  helpEpoch++;helpGroup=null;helpQuestion=null;$("help-search").value="";$("help-content").replaceChildren();$("help-notice").textContent="";
- backupEpoch++;auditEpoch++;backupBusy=false;backupData=null;backupProof=null;auditCursor=0;
- $("backup-file").value="";$("backup-summary").replaceChildren();$("backup-notice").textContent="";
+ restoreStep(0);$("download-notice").textContent="";backupEpoch++;auditEpoch++;backupBusy=false;backupData=null;backupProof=null;auditCursor=0;
+ $("backup-file").disabled=false;$("backup-file").value="";$("backup-filename").textContent="尚未选择文件";$("backup-summary").replaceChildren();$("backup-notice").textContent="";
  $("backup-restore").disabled=true;$("backup-preview").disabled=false;$("backup-download").disabled=false;
  $("audit-list").replaceChildren();$("audit-notice").textContent="";$("audit-more").hidden=true;
 }
@@ -488,13 +705,13 @@ $("help-open").onclick=()=>openHelp();
 $("bulk-help").onclick=()=>openHelp("resources","syntax");
 $("help-search").oninput=()=>{helpGroup=null;helpQuestion=null;renderHelp();};
 
-let inventoryEpoch=0,inventoryBusy=false;
+let inventoryEpoch=0,inventoryBusy=false,inventoryOffset=null;
 let syncStatusEpoch=0,syncStatusBusy=false;
 let coverageEpoch=0;
 function clearIndexPreview(){
  coverageEpoch++;$("coverage-list").replaceChildren();$("coverage-pager").replaceChildren();$("coverage-notice").textContent="";
  syncStatusEpoch++;syncStatusBusy=false;$("sync-status-summary").replaceChildren();$("release-watch-list").replaceChildren();$("release-watch-pager").replaceChildren();$("sync-status-notice").textContent="";$("sync-status-check").disabled=false;
- inventoryEpoch++;inventoryBusy=false;$("inventory-list").replaceChildren();$("inventory-pager").replaceChildren();$("inventory-notice").textContent="";
+ inventoryEpoch++;inventoryBusy=false;inventoryOffset=null;$("inventory-list").replaceChildren();$("inventory-pager").replaceChildren();$("inventory-notice").textContent="";
  indexEpoch++;indexConnectionEpoch++;indexHistoryEpoch++;indexHistoryRows=[];indexDetailData=null;indexRestoreBusy=false;$("index-history-list").replaceChildren();$("index-history-pager").replaceChildren();$("index-history-notice").textContent="";indexData=null;indexBusy=false;$("index-connect").disabled=false;$("index-connection-status").textContent="尚未检查专用令牌";$("index-sync-result").replaceChildren();$("index-sync").disabled=true;$("index-summary").replaceChildren();$("index-notice").textContent="";$("index-preview").disabled=false;$("index-download").disabled=true;
 }
 
@@ -518,8 +735,9 @@ function summarizeCoverage(releases,records,complete){
  const versions=releases.map(r=>{
   const assets=r.assets.map(a=>{
    const matches=index.get(r.id+":"+a.id)||[];
-   const match=typeof a.digest==="string"&&/^[a-f0-9]{64}$/.test(a.digest)&&matches.find(m=>m.sha256===a.digest&&m.size===a.size);
-   const state=match?"verified":!complete||!a.digest?"unknown":"unmatched";
+   const validDigest=typeof a.digest==="string"&&/^[a-f0-9]{64}$/.test(a.digest);
+   const match=validDigest&&matches.find(m=>m.sha256===a.digest&&m.size===a.size);
+   const state=match?"verified":!complete||!validDigest?"unknown":"unmatched";
    counts[state]++;counts.total++;counts.bytes+=a.size;if(match)counts.verifiedBytes+=a.size;
    return {...a,state,evidence:match||null};
   });
@@ -530,6 +748,36 @@ function summarizeCoverage(releases,records,complete){
  });
  return {counts,versions,complete};
 }
+function coverageBar(parts){
+ const bar=el("div",undefined,"coverage-bar");
+ bar.setAttribute("aria-hidden","true");
+ for(const [i,count] of parts.entries())if(count>0){
+  const part=el("span");part.dataset.part=String(i);part.style.flexGrow=String(count);bar.append(part);
+ }
+ return bar;
+}
+function coveragePanel(title,icon){
+ const panel=el("section",undefined,"panel coverage-panel"),heading=el("h3",title);
+ heading.prepend(iconNode(icon));panel.append(heading);return panel;
+}
+function coverageBudget(box,o){
+ const header=el("div",undefined,"budget-head");
+ header.append(sectionSymbol("clock","teal"),el("div"));
+ header.lastChild.append(el("h3","运行额度与容量"),el("strong","自动提交 "+o.used+" / "+o.automaticLimit+" · 剩余 "+o.automaticRemaining));
+ const meter=el("div",undefined,"budget-meter");
+ meter.setAttribute("aria-hidden","true");
+ for(let i=0;i<o.automaticLimit;i++){
+  const slot=el("span");slot.dataset.used=String(i<o.used);meter.append(slot);
+ }
+ const stats=el("div",undefined,"budget-stats");
+ for(const [title,count] of [["活动",o.active],["暂停",o.paused],["阻塞",o.blocked],["清单待核对",o.manifestPending]]){
+  const item=el("div");item.append(el("strong",String(count??"—")),el("small",title));stats.append(item);
+ }
+ const limits=el("details",undefined,"app-disclosure");
+ limits.append(el("summary","续备和恢复限制"),el("p","续备预检每批至多 "+o.limits.selectedVersions+" 版、"+o.limits.selectedAssets+" 个附件、4 GiB。单文件或单次恢复上限 512 MiB。","muted"));
+ box.classList.add("budget-card");
+ box.replaceChildren(header,meter,stats,el("p","归档待确认 "+o.archiveActive+" · 镜像待确认 "+o.mirrorActive+" · 历史归档失败 "+o.failedArchives),el("p",o.note,"muted"),limits);
+}
 function coverageActive(){return authenticated&&currentPage==="resources"&&resourceView==="coverage";}
 async function loadCoverageProjects(offset){
  if(!coverageActive())return;
@@ -537,8 +785,11 @@ async function loadCoverageProjects(offset){
  list.replaceChildren();pager.replaceChildren();notice.textContent="读取已备份项目…";
  try{const d=await jobRequest("/api/inventory-projects?offset="+offset);if(!valid())return;
  const budget=el("section",undefined,"panel");budget.append(el("h3","运行额度与容量"),el("p","正在读取本地任务额度…","muted"));list.append(budget);
- for(const j of d.projects)list.append(compactRow(j.source,"附件覆盖率与恢复",()=>scanCoverage(j,offset)));
- jobRequest("/api/backup-overview").then(o=>{if(!valid()||!budget.isConnected)return;budget.replaceChildren(el("h3","运行额度与容量"),el("strong","自动提交 "+o.used+" / "+o.automaticLimit+" · 剩余 "+o.automaticRemaining),el("p","活动 "+o.active+" · 暂停 "+o.paused+" · 阻塞 "+o.blocked),el("p","归档待确认 "+o.archiveActive+" · 镜像待确认 "+o.mirrorActive+" · 历史归档失败 "+o.failedArchives),el("p","续备预检每批至多 "+o.limits.selectedVersions+" 版、"+o.limits.selectedAssets+" 个附件、4 GiB；单文件/单次恢复512 MiB","muted"),el("p",o.note,"muted"));}).catch(e=>{if(valid()&&budget.isConnected)budget.append(el("p",e.message,"muted"));});
+ for(const j of d.projects){
+   const project=compactRow(j.source,"检查 Git 引用、发行附件及恢复记录",()=>scanCoverage(j,offset));
+   project.prepend(sectionSymbol("mirror","blue"));list.append(project);
+  }
+ jobRequest("/api/backup-overview").then(o=>{if(!valid()||!budget.isConnected)return;coverageBudget(budget,o);}).catch(e=>{if(valid()&&budget.isConnected)budget.replaceChildren(el("h3","额度读取失败"),el("p",e.message,"muted"));});
  notice.textContent=d.projects.length?"选择项目开始只读扫描":"暂无已确认的代码备份项目";
  if(offset){const b=el("button","上一页");b.onclick=()=>loadCoverageProjects(Math.max(0,offset-12));pager.append(b);}
  if(d.nextOffset!==null){const b=el("button","下一页");b.onclick=()=>loadCoverageProjects(d.nextOffset);pager.append(b);}
@@ -597,18 +848,44 @@ async function scanCoverage(j,offset){
  if(upstreamPage){upstreamComplete=false;note("上游发行版扫描达到100版或附件预算");}
  }catch(e){upstreamComplete=false;note("上游发行："+e.message);}
  if(!valid())return;
- try{notice.textContent="核对上游及私有镜像的分支与标签…";const r=await jobRequest("/api/reference-coverage?id="+j.resource_id);if(!valid())return;if(r.source!==j.source||r.target!==j.target||(repositoryId!==null&&r.repositoryId!==repositoryId))throw Error("镜像身份变化");refsProof=r;}catch(e){note("Git 引用："+e.message);}
+ try{notice.textContent="核对上游及镜像的分支与标签…";const r=await jobRequest("/api/reference-coverage?id="+j.resource_id);if(!valid())return;if(r.source!==j.source||r.target!==j.target||(repositoryId!==null&&r.repositoryId!==repositoryId))throw Error("镜像身份变化");refsProof=r;}catch(e){note("Git 引用："+e.message);}
  if(!valid())return;
  const d=summarizeCoverage(versions,records,remoteComplete&&upstreamComplete),c=d.counts;
- const git=el("section",undefined,"panel");git.append(el("h3","Git 引用覆盖"));
- if(refsProof?.state==="matched"||refsProof?.state==="different"){for(const [label,g] of [["分支",refsProof.branches],["标签",refsProof.tags]])git.append(el("strong",label+" "+g.matched+" / "+g.total+" 匹配"),el("p","缺失 "+g.missing+" · 不同 "+g.changed+" · 仅镜像保留 "+g.preserved,"muted"));git.append(el("p","当前引用比对不等于 Git 对象完整恢复；归档标签与历史保留引用不计为上游缺失。","muted"));}else git.append(el("p","Git 引用待核验；不根据默认分支或历史任务推断完整。","muted"));
- list.append(git,el("h3","发行版本与附件覆盖"));
- list.append(el("p",d.complete?"已遍历本次可见发行与归档列表（非原子快照）":"扫描不完整；未匹配附件按待核验处理","muted"),
- el("strong","附件 "+c.verified+" / "+c.total+" 已核验"+(d.complete&&c.total?" · "+Math.round(c.verified/c.total*100)+"%":"")),
- el("p","未找到匹配 "+c.unmatched+" · 待核验 "+c.unknown),
- el("p","发行版：完整 "+c.complete+" · 部分 "+c.partial+" · 待核验 "+c.unconfirmed+" · 无附件 "+c.noAssets),
- el("p","当前附件容量 "+(c.bytes/1048576).toFixed(2)+" MiB · 已匹配 "+(c.verifiedBytes/1048576).toFixed(2)+" MiB"),
- el("p","已扫描私有附件副本 "+c.remoteCopies+" · "+(c.remoteBytes/1048576).toFixed(2)+" MiB（含不同归档的重复内容）","muted"),el("p","按 SHA-256 与大小去重 "+c.distinctContent+" 项 · "+(c.distinctBytes/1048576).toFixed(2)+" MiB；非实际计费容量","muted"));
+ const comparisons=el("div",undefined,"coverage-comparison"),git=coveragePanel("Git 引用覆盖","fork");
+ if(refsProof?.state==="matched"||refsProof?.state==="different"){
+  for(const [label,g] of [["分支",refsProof.branches],["标签",refsProof.tags]]){
+   git.append(el("strong",g.total?label+" "+g.matched+" / "+g.total+" 匹配":"上游无"+label));
+   if(g.total)git.append(coverageBar([g.matched,g.missing,g.changed]));
+   git.append(el("p","缺失 "+g.missing+" · 不同 "+g.changed+" · 仅镜像保留 "+g.preserved,"muted"));
+  }
+  git.append(el("p","仅比对引用。镜像保留的历史引用和归档标签单独计数，Git 对象需独立恢复验证。","muted"));
+ }else git.append(el("strong","Git 引用待核验"),el("p","暂时无法比对分支与标签，请核对读取权限后重新扫描。","muted"));
+ const files=coveragePanel("发行版本与附件覆盖","archive");
+ files.append(el("strong","附件 "+c.verified+" / "+c.total+" 已核验"+(d.complete&&c.total?" · "+Math.floor(c.verified/c.total*100)+"%":"")));
+ if(c.total)files.append(coverageBar([c.verified,c.unmatched,c.unknown]));
+ files.append(el("p","未找到匹配 "+c.unmatched+" · 待核验 "+c.unknown),
+  el("p",d.complete?"已遍历可见发行与归档，按摘要与大小匹配。逐字节恢复需另行验证。":"扫描不完整，未匹配附件按待核验处理。","muted"));
+ const stats=el("div",undefined,"release-stats");
+ for(const [title,n] of [["完整",c.complete],["部分",c.partial],["待核验",c.unconfirmed],["无附件",c.noAssets]]){
+  const item=el("div");item.append(el("strong",String(n)),el("small",title));stats.append(item);
+ }
+ files.append(el("h4","发行版"),stats);
+ comparisons.append(git,files);list.append(comparisons);
+ const capacity=el("details",undefined,"app-disclosure");
+ capacity.append(el("summary","容量与去重统计"),
+  el("p","当前附件容量 "+(c.bytes/1048576).toFixed(2)+" MiB · 已匹配 "+(c.verifiedBytes/1048576).toFixed(2)+" MiB"),
+  el("p","已扫描镜像附件副本 "+c.remoteCopies+" · "+(c.remoteBytes/1048576).toFixed(2)+" MiB（含不同归档的重复内容）","muted"),el("p","按 SHA-256 与大小去重 "+c.distinctContent+" 项 · "+(c.distinctBytes/1048576).toFixed(2)+" MiB，实际计费容量请查看账户。","muted"));
+ const recover=el("button","独立恢复验证 ›","open-recovery"),proof=el("div");
+ recover.setAttribute("aria-expanded","false");
+ recover.onclick=()=>{
+  if(!valid())return;
+  if(proof.firstChild){proof.replaceChildren();recover.setAttribute("aria-expanded","false");return;}
+  renderRecoveryLinks(j,proof,valid);recover.setAttribute("aria-expanded","true");
+  proof.scrollIntoView({block:"start"});
+ };
+ list.append(capacity,recover,proof);
+ if(c.unknown)list.append(el("p","待核验可能源于扫描未完成或缺少上游摘要。请核对权限与扫描范围，暂勿判定附件缺失。","muted"));
+ if(c.unmatched)list.append(el("p","所查归档中未匹配相同摘要与大小。可勾选对应版本预检续备，确认后才会提交。","muted"));
  if(code)list.append(el("p",code.state==="default_ref_verified"?"默认分支 "+code.defaultBranch+" · "+code.sha.slice(0,12):"默认分支待核验","muted"));
  for(const issue of issues)list.append(el("p",issue,"muted"));
  const selected=new Set(),retry=el("button","预检续备范围（0）","primary"),planBox=el("section",undefined,"panel");planBox.hidden=true;retry.disabled=true;
@@ -630,11 +907,28 @@ async function scanCoverage(j,offset){
  };list.append(retry,planBox);
  const pending=d.versions.filter(v=>v.assets.some(a=>a.state==="unmatched")&&v.assetsComplete);
  const auto=el("button","选择前8个明确未匹配版本");auto.disabled=!pending.length;
+ const filters=el("div",undefined,"version-filters"),matches=el("p","","muted"),cards=[];
+ filters.setAttribute("role","group");filters.setAttribute("aria-label","按附件状态筛选发行版");
+ matches.setAttribute("role","status");
+ function filterVersions(key){
+  for(const b of filters.children)b.setAttribute("aria-pressed",String(b.dataset.filter===key));
+  let shown=0;
+  for(const [v,node] of cards){
+   node.hidden=key!=="all"&&!(key==="unknown"&&!v.assetsComplete)&&!v.assets.some(a=>a.state===key);
+   if(!node.hidden)shown++;
+  }
+  matches.textContent=shown?"显示 "+shown+" / "+cards.length+" 个发行版，筛选不改变续备选择。":"当前筛选下没有发行版。";
+ }
+ for(const [key,label] of [["all","全部版本"],["unmatched","未匹配"],["unknown","待核验"]]){
+  const b=el("button",label);b.type="button";b.dataset.filter=key;b.onclick=()=>filterVersions(key);filters.append(b);
+ }
+ if(d.versions.length)list.append(filters,matches);
  const inputs=new Map();
  function update(){planSeq++;planBox.hidden=true;planBox.replaceChildren();retry.disabled=!selected.size||planning;retry.textContent="预检续备范围（"+selected.size+"）";}
  auto.onclick=()=>{selected.clear();for(const v of pending.slice(0,8))selected.add(v.id);for(const [id,input] of inputs)input.checked=selected.has(id);update();};list.append(auto,el("p","无摘要、分页不全的版本仅显示待核验，不自动勾选；可用原发行附件入口单独处理。","muted"));
  for(const v of d.versions){
- const card=el("article",undefined,"repo"),details=el("details");
+ const card=el("article",undefined,"repo release-coverage"),details=el("details");
+ cards.push([v,card]);
  details.append(el("summary",v.tag+" · "+v.verified+"/"+v.assets.length+" 已核验"+(v.assetsComplete?"":" · 未扫描完整")));
  for(const a of v.assets){
  const line=el("div",undefined,"detail-card");
@@ -649,19 +943,56 @@ async function scanCoverage(j,offset){
  label.append(check,el("span"," 选择此版本续备"));card.append(label);}
  list.append(card);
  }
- const recover=el("button","独立恢复验证 ›");recover.onclick=()=>{if(valid())renderRecoveryLinks(j,list);};list.append(recover);
+ filterVersions("all");
  notice.textContent="扫描结束。覆盖率仅依据当前上游摘要与已核验远端清单。";
 }
-function renderRecoveryLinks(j,list){
- const card=el("article",undefined,"repo detail-card");
- card.append(el("h3","独立恢复验收"),el("p","在 GitHub Actions 手动运行，只读私有镜像，不依赖上游。任务可能消耗免费额度。"),el("pre",["source: "+j.source,"target: "+j.target].join(String.fromCharCode(10)),"help-code"));
- for(const [name,path] of [["Git 代码独立恢复","recovery-check.yml"],["发行附件实际下载与恢复","release-recovery.yml"]]){
- const a=el("a",name);a.href="https://github.com/OpenSource-Vault/vault-sync/actions/workflows/"+path;a.target="_blank";a.rel="noopener noreferrer";card.append(el("p"),a);
+function renderRecoveryLinks(j,list,valid){
+ const card=el("article",undefined,"repo detail-card recovery-proof");
+ const title=el("h3","独立恢复验收");title.prepend(iconNode("check"));
+ card.append(title,el("p","手动运行只读取镜像，无需访问上游。运行 GitHub Actions 可能消耗额度。"),el("pre",["source: "+j.source,"target: "+j.target].join(String.fromCharCode(10)),"help-code"));
+ const actions=el("div",undefined,"recovery-links");
+ for(const [name,path,icon] of [["Git 代码独立恢复","recovery-check.yml","fork"],["发行附件实际下载与恢复","release-recovery.yml","download"]]){
+  const a=el("a",name);a.href="https://github.com/OpenSource-Vault/vault-sync/actions/workflows/"+path;a.target="_blank";a.rel="noopener noreferrer";a.prepend(iconNode(icon));actions.append(a);
  }
- card.append(el("p","发行恢复另需选择已发布归档 tag；批次索引不是附件备份。实际结果以运行日志为准。","muted"));
- const type=el("select"),tag=el("input"),run=el("input"),result=el("div");for(const [v,t] of [["git","Git 对象恢复"],["release","发行附件恢复"]]){const o=el("option",t);o.value=v;type.append(o);}type.setAttribute("aria-label","恢复类型");tag.placeholder="repovault-archive-...-r...";tag.setAttribute("aria-label","实际归档 tag");tag.hidden=true;type.onchange=()=>{tag.hidden=type.value!=="release";result.replaceChildren();};run.inputMode="numeric";run.placeholder="GitHub Actions 运行编号";run.setAttribute("aria-label","恢复运行编号");
- const verify=el("button","核对历史恢复运行");verify.onclick=async()=>{if(verify.disabled||!authenticated)return;const session=sessionEpoch,kind=type.value,rid=run.value.trim(),t=kind==="release"?tag.value.trim():"";verify.disabled=true;result.replaceChildren(el("p","核对指定运行与成功步骤…","muted"));try{const data=await jobRequest("/api/recovery-evidence?"+new URLSearchParams({id:String(j.resource_id),kind,run:rid,tag:t}));if(session!==sessionEpoch||!card.isConnected)return;result.replaceChildren(el("strong",data.state==="workflow_passed"?"指定历史恢复工作流已通过":"恢复尚未通过"),el("p",data.note||data.status+" / "+(data.conclusion||"待确认"),"muted"));if(data.url){const a=el("a","查看运行记录");a.href=data.url;a.target="_blank";a.rel="noopener noreferrer";result.append(a,el("p",data.checkedAt+" · attempt "+data.attempt,"muted"));}}catch(e){if(session===sessionEpoch&&card.isConnected)result.replaceChildren(el("p",e.message,"muted"));}finally{verify.disabled=false;}};
- card.append(el("h3","历史恢复证据"),el("p","仅新版本带项目范围标识的工作流可自动核对；旧运行请手工查看日志。不会启动任务。","muted"),type,tag,run,verify,result);list.append(card);
+ card.append(actions,el("p","发行恢复需选择含附件的归档标签。批次索引不含附件。","muted"));
+ const type=el("select"),tag=el("input"),run=el("input"),result=el("div",undefined,"proof-result");
+ result.setAttribute("role","status");
+ for(const [v,t] of [["git","Git 对象恢复"],["release","发行附件恢复"]]){const o=el("option",t);o.value=v;type.append(o);}
+ type.setAttribute("aria-label","恢复类型");tag.placeholder="repovault-archive-…-r…";tag.setAttribute("aria-label","实际归档 tag");tag.hidden=true;
+ run.inputMode="numeric";run.placeholder="GitHub Actions 运行编号";run.setAttribute("aria-label","恢复运行编号");
+ for(const input of [tag,run]){input.autocomplete="off";input.autocapitalize="none";input.spellcheck=false;}
+ const verify=el("button","核对历史恢复运行","primary");
+ let seq=0;
+ function invalidate(){
+  seq++;tag.hidden=type.value!=="release";verify.disabled=false;
+  result.replaceChildren();delete result.dataset.state;
+ }
+ type.onchange=tag.oninput=run.oninput=invalidate;
+ verify.onclick=async()=>{
+  if(verify.disabled||!valid())return;
+  const kind=type.value,rid=run.value.trim(),t=kind==="release"?tag.value.trim():"",request=++seq;
+  const current=()=>request===seq&&valid()&&card.isConnected;
+  if(!/^[1-9][0-9]*$/.test(rid)||!Number.isSafeInteger(Number(rid))||(kind==="release"&&!t)){
+   result.replaceChildren(el("p","请填写有效的运行编号和对应恢复范围。"));return;
+  }
+  verify.disabled=true;result.dataset.state="checking";result.replaceChildren(el("p","正在核对指定运行与成功步骤…"));
+  try{
+   const data=await jobRequest("/api/recovery-evidence?"+new URLSearchParams({id:String(j.resource_id),kind,run:rid,tag:t}));
+   if(!current())return;
+   const passed=data.state==="workflow_passed";
+   if(data.runId!==Number(rid)||data.kind!==kind||data.tag!==t||(passed&&(data.source!==j.source||data.target!==j.target)))throw Error("恢复范围已变化，请重新核对。");
+   result.dataset.state=passed?"passed":"review";
+   const heading=el("strong",passed?"指定历史恢复工作流已通过":"恢复尚未通过");heading.prepend(iconNode(passed?"check":"clock"));
+   result.replaceChildren(heading,el("p",(kind==="git"?"Git 对象":"发行附件 · "+t)+" · #"+rid+(passed?" · 第 "+data.attempt+" 次":"")),
+    el("p",data.note||data.status+" / "+(data.conclusion||"待确认"),"muted"));
+   if(passed){
+    const a=el("a","查看运行记录");a.href=data.url;a.target="_blank";a.rel="noopener noreferrer";
+    result.append(el("p",data.checkedAt+" · "+data.sha.slice(0,12),"muted"),a);
+   }
+  }catch(e){if(current()){result.dataset.state="review";result.replaceChildren(el("p",e.message));}}
+  finally{if(current())verify.disabled=false;}
+ };
+ card.append(el("h3","历史恢复证据"),el("p","仅核对已有运行，不启动任务。缺少项目范围标识的旧运行需手工查阅日志。","muted"),type,tag,run,verify,result);list.append(card);
 }
 
 function syncStatusActive(){return authenticated&&currentPage==="resources"&&resourceView==="sync-status";}
@@ -713,43 +1044,112 @@ function inventoryActive(){return authenticated&&currentPage==="resources"&&reso
 async function loadInventoryProjects(offset){
  if(!inventoryActive()||inventoryBusy)return;
  const seq=++inventoryEpoch,session=sessionEpoch,list=$("inventory-list"),pager=$("inventory-pager"),notice=$("inventory-notice");
- list.replaceChildren();pager.replaceChildren();notice.textContent="读取已备份项目…";
+ inventoryOffset=null;$("resource-back").textContent="‹ 返回管理";
+ list.replaceChildren();pager.replaceChildren();notice.textContent="读取已备份项目…";window.scrollTo(0,0);
  try{const d=await jobRequest("/api/inventory-projects?offset="+offset);
  if(seq!==inventoryEpoch||session!==sessionEpoch||!inventoryActive())return;
  notice.textContent=d.projects.length?"选择需要核验的项目":"暂无已成功推送的镜像项目";
- for(const j of d.projects)list.append(compactRow(j.source,"核验 Git 与发行附件",()=>loadInventory(j,1,offset)));
+ for(const j of d.projects){
+  const project=compactRow(j.source,"查看默认分支、归档与附件",()=>loadInventory(j,1,offset));
+  project.prepend(sectionSymbol("mirror","teal"));list.append(project);
+ }
  if(offset){const b=el("button","上一页");b.onclick=()=>loadInventoryProjects(Math.max(0,offset-12));pager.append(b);}
  if(d.nextOffset!==null){const b=el("button","下一页");b.onclick=()=>loadInventoryProjects(d.nextOffset);pager.append(b);}
  }catch(e){if(seq===inventoryEpoch&&session===sessionEpoch)notice.textContent=e.message;}
 }
-async function loadInventory(j,page,offset){
+function inventorySummary(data,select){
+ const {body,counts}=data,verified=body.code.state==="default_ref_verified";
+ const section=el("section",undefined,"panel inventory-summary"),head=el("div",undefined,"inventory-head");
+ const title=el("div");title.append(el("h3",body.source),el("p",body.target,"muted"));
+ head.append(sectionSymbol("archive","teal"),title);
+ const code=el("div",undefined,"inventory-ref");
+ code.append(iconNode(verified?"check":"clock"),el("span",verified?"已核对默认分支 "+body.code.defaultBranch:"默认分支待核验"));
+ if(verified)code.append(el("code",body.code.sha.slice(0,12)));
+ const snapshots=body.records.filter(r=>r.kind==="snapshot"&&r.state==="metadata_verified").length;
+ const overview=pageBreakdown("本页归档状态",[
+  ["snapshot","快照",snapshots,"teal"],["batch_index","批次索引",counts.verified-snapshots,"blue"],
+  ["review","待复核",counts.drafts+counts.unknown,"amber"]
+ ],select);
+ const total=el("div",undefined,"inventory-total");
+ total.append(el("strong",displaySize(counts.bytes)),el("span","本页 "+counts.assets+" 份附件副本 · 含重复内容","muted"));
+ section.append(head,code,overview,total);
+ return section;
+}
+function inventoryKind(row){return row.state==="metadata_verified"?row.kind:"review";}
+function inventoryCard(row,display){
+ const kind=inventoryKind(row),snapshot=kind==="snapshot",batch=kind==="batch_index",draft=row.state==="draft";
+ const card=el("article",undefined,"repo inventory-record"),header=el("div",undefined,"inventory-head"),text=el("div");
+ card.dataset.kind=kind;
+ const title=batch?"发行归档批次":draft?"草稿":snapshot&&row.releases.length===1?row.releases[0].tag:snapshot?"发行快照":"待核验归档";
+ header.append(sectionSymbol(snapshot?"archive":batch?"list":"clock",snapshot?"teal":batch?"blue":"amber"),text);
+ const summary=snapshot?"已核对摘要 · "+row.assets.length+" 份 · "+displaySize(row.assets.reduce((n,a)=>n+a.size,0)):batch?"已核对索引 · "+row.releases.length+" 个版本":"等待复核";
+ text.append(el("strong",title),el("small",summary));
+ card.append(header,el("code",row.tag,"inventory-tag"));
+ if(!snapshot&&!batch){card.append(el("p",draft?"草稿尚未发布，暂不能确认保存。":row.reason||"清单未通过核验，请重试。","inventory-reason"));return card;}
+ if(batch)card.append(el("p","批次索引不包含附件，请查看对应快照。","muted"));
+ if(row.releases.length>1||batch)card.append(el("p",row.releases.map(x=>x.tag).join(" · "),"muted"));
+ for(const r of display?.releases||[]){const detail=el("details");detail.append(el("summary",r.tag+" · 发行说明"),el("p",r.title||"未记录原始标题"),el("p",r.publishedAt||"未记录发布时间","muted"));const notes=el("p",r.notes===null?"此清单未保存原始发行说明":r.notes||"原始说明为空");notes.style.whiteSpace="pre-wrap";detail.append(notes);if(r.notesTruncated)detail.append(el("p","仅展示前4000字符，完整内容以原始清单为准","muted"));card.append(detail);}
+ if(display?.truncated)card.append(el("p","本页最多展示20条发行说明","muted"));
+ for(const a of row.assets){
+  const details=el("details"),name=el("summary",a.name+" · "+displaySize(a.size));
+  details.append(name,el("p",a.release_tag+" · 附件 #"+a.asset_id),el("pre",a.sha256,"help-code"));
+  const link=el("a","打开归档");link.href=a.url;link.target="_blank";link.rel="noopener noreferrer";details.append(link);
+  const file=display?.assets?.find(v=>v.releaseId===a.release_id&&v.assetId===a.asset_id);
+  if(file){
+   details.append(el("p","实际保存名："+file.storedName,"muted"));
+   const download=el("a","下载已核验附件");download.href=file.url;download.target="_blank";download.rel="noopener noreferrer";details.append(download);
+   if(file.storedName!==a.name)details.append(el("p","历史归档保留原存储名，下载后可按上方原始文件名重命名。","muted"));
+  }
+  card.append(details);
+ }
+ return card;
+}
+async function loadInventory(j,page,offset,repositoryId=null){
  if(!inventoryActive()||inventoryBusy)return;
  const seq=++inventoryEpoch,session=sessionEpoch,list=$("inventory-list"),pager=$("inventory-pager"),notice=$("inventory-notice"),valid=()=>seq===inventoryEpoch&&session===sessionEpoch&&inventoryActive();
  list.replaceChildren();pager.replaceChildren();notice.textContent="正在读取并核验远端清单…";
- const back=el("button","‹ 返回项目");back.onclick=()=>loadInventoryProjects(offset);list.append(back);
+ inventoryOffset=offset;
+ const back=$("resource-back");back.textContent="‹ 返回项目列表";window.scrollTo(0,0);
  try{const d=await jobRequest("/api/inventory?id="+j.resource_id+"&page="+page+"&presentation=1");if(!valid())return;
- list.append(el("h3",d.body.source),el("p","镜像："+d.body.target,"muted"),el("p",d.body.code.state==="default_ref_verified"?"默认分支已确认："+d.body.code.defaultBranch+" · "+d.body.code.sha.slice(0,12):"默认分支待核验"),el("p","第 "+page+" 页 · 核验 "+d.counts.verified+" 个归档 · 草稿 "+d.counts.drafts+" · 待核验 "+d.counts.unknown),el("p","本页附件副本 "+d.counts.assets+" · "+(d.counts.bytes/1048576).toFixed(2)+" MiB（可能含重复副本）","muted"));
- for(const row of d.body.records){
- const card=el("article",undefined,"repo");card.append(el("strong",row.releases.length===1?"原始版本 "+row.releases[0].tag:row.kind==="batch_index"?"发行归档批次":"归档记录"),el("p",row.tag,"muted"),el("p",row.state==="metadata_verified"?(row.kind==="batch_index"?"批次索引已核验 · 不代表附件完整":"清单及远端摘要已核验"):row.state==="draft"?"草稿 · 未保存确认":"待核验 · "+row.reason,"muted"));
- if(row.releases.length)card.append(el("p",row.releases.map(x=>x.tag).join(" · "),"muted"));
- const display=d.display?.[String(row.id)];
- for(const r of display?.releases||[]){const detail=el("details");detail.append(el("summary",r.tag+" · 发行说明"),el("p",r.title||"未记录原始标题"),el("p",r.publishedAt||"未记录发布时间","muted"));const notes=el("p",r.notes===null?"此清单未保存原始发行说明":r.notes||"原始说明为空");notes.style.whiteSpace="pre-wrap";detail.append(notes);if(r.notesTruncated)detail.append(el("p","仅展示前4000字符，完整内容以原始清单为准","muted"));card.append(detail);}
- if(display?.truncated)card.append(el("p","本页最多展示20条发行说明","muted"));
- for(const a of row.assets){const details=el("details");details.append(el("summary",a.name+" · "+(a.size/1048576).toFixed(2)+" MiB"),el("p",a.release_tag+" · 附件 #"+a.asset_id),el("pre",a.sha256,"help-code"));const link=el("a","打开归档");link.href=a.url;link.target="_blank";link.rel="noopener noreferrer";details.append(link);const file=display?.assets?.find(v=>v.releaseId===a.release_id&&v.assetId===a.asset_id);if(file){details.append(el("p","实际保存名："+file.storedName,"muted"));const download=el("a","下载已核验附件");download.href=file.url;download.target="_blank";download.rel="noopener noreferrer";details.append(download);if(file.storedName!==a.name)details.append(el("p","历史归档保留原存储名，下载后可按上方原始文件名重命名。","muted"));}card.append(details);}
- list.append(card);
+ if(d.body.source!==j.source||d.body.target!==j.target||d.body.page!==page||
+    !Number.isSafeInteger(d.body.repositoryId)||d.body.repositoryId<1||(repositoryId!==null&&d.body.repositoryId!==repositoryId))
+  throw Error("项目或镜像身份已变化，请返回项目重新核对。");
+ const records=el("div",undefined,"inventory-records"),report=el("p",undefined,"inventory-report muted");
+ report.setAttribute("role","status");
+ const search=el("input");search.type="search";search.autocapitalize="none";search.spellcheck=false;
+ search.placeholder="搜索本页版本、文件名或归档标签";search.setAttribute("aria-label",search.placeholder);
+ let kind="all";
+ const entries=d.body.records.map(row=>{
+  const display=d.display?.[String(row.id)],card=inventoryCard(row,display);
+  const words=[row.tag,...row.releases.map(r=>r.tag),...row.assets.map(a=>a.name),...(display?.assets||[]).map(a=>a.storedName)];
+  records.append(card);return {card,words:words.join(" ").toLowerCase()};
+ });
+ function filter(){
+  const query=search.value.trim().toLowerCase();let visible=0;
+  for(const {card,words} of entries){
+   card.hidden=!(kind==="all"||kind===card.dataset.kind)||!words.includes(query);
+   if(!card.hidden)visible++;
+  }
+  report.textContent=visible?"第 "+page+" 页 · 显示 "+visible+" / "+entries.length+" 条":"本页没有匹配记录，请调整筛选。";
  }
+ search.oninput=filter;
+ list.append(inventorySummary(d,key=>{kind=key;filter();}));
+ if(entries.length){list.append(search,report,records);filter();}
+ if(d.body.limitReached)list.append(el("p","已达到核验页数上限，剩余归档未读取。","muted"));
  if(!d.body.records.length)list.append(el("p","本页暂无符合归档命名的发行记录；不代表未备份。","muted"));
- const save=el("button","保存本页核验证据至 Index","primary");
+ const save=el("button","保存本页核验证据至 Index","primary"),receipt=el("p",undefined,"inventory-receipt");
+ receipt.setAttribute("role","status");
  save.disabled=!d.counts.verified&&d.body.code.state!=="default_ref_verified";
  save.onclick=async()=>{if(!valid()||inventoryBusy)return;
- if(!await askAction("保存核验证据","将本页镜像与发行附件清单保存到私有 OpenSource Index，不上传附件实体。确认？")||!valid()||inventoryBusy)return;
- inventoryBusy=true;save.disabled=true;
- try{const result=await jobRequest("/api/inventory-save",{confirm:"OpenSource-Vault/opensource-index",resourceId:j.resource_id,page,contentSha256:d.contentSha256});if(!valid())return;notice.textContent=result.state==="unchanged"?"相同清单已存在":"清单已保存并回读核验";const a=el("a","查看 Index 清单");a.href=result.url;a.target="_blank";a.rel="noopener noreferrer";list.append(a);}
- catch(e){if(valid())notice.textContent=e.message;}finally{if(valid()){inventoryBusy=false;save.disabled=false;}}};
- list.append(save);
- if(page>1){const b=el("button","上一页");b.onclick=()=>loadInventory(j,page-1,offset);pager.append(b);}
- if(d.body.nextPage){const b=el("button","下一页");b.onclick=()=>loadInventory(j,d.body.nextPage,offset);pager.append(b);}
- notice.textContent="核验完成：远端摘要核对不等同于下载所有字节或独立恢复。";
+ if(!await askAction("保存核验证据","保存本页全部核验记录到私有 OpenSource Index，包含被筛选隐藏的行。仅保存清单，不上传附件。确认？")||!valid()||inventoryBusy)return;
+ inventoryBusy=true;save.disabled=true;receipt.textContent="正在核对并保存整页清单…";
+ try{const result=await jobRequest("/api/inventory-save",{confirm:"OpenSource-Vault/opensource-index",resourceId:j.resource_id,page,contentSha256:d.contentSha256});if(!valid())return;if(!["unchanged","reconciled","saved"].includes(result.state))throw Error("保存结果尚未确认，请核对 Index。");receipt.textContent=result.state==="unchanged"?"相同清单已存在":"清单已保存并回读核验";const a=el("a","查看 Index 清单");a.href=result.url;a.target="_blank";a.rel="noopener noreferrer";receipt.append(a);}
+ catch(e){if(valid())receipt.textContent=e.message;}finally{if(valid()){inventoryBusy=false;save.disabled=false;}}};
+ list.append(save,receipt);
+ if(page>1){const b=el("button","上一页");b.onclick=()=>loadInventory(j,page-1,offset,d.body.repositoryId);pager.append(b);}
+ if(d.body.nextPage){const b=el("button","下一页");b.onclick=()=>loadInventory(j,d.body.nextPage,offset,d.body.repositoryId);pager.append(b);}
+ notice.textContent="仅核对清单和摘要，尚未下载附件验证恢复。";
+ if(repositoryId!==null)back.focus({preventScroll:true});
  }catch(e){if(valid())notice.textContent=e.message;}
 }
 

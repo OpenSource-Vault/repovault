@@ -54,8 +54,9 @@ public enum NavigationPolicy {
 
     public static func isBusinessPage(_ url: URL) -> Bool {
         guard isSite(url), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
-        return !parts.path.hasPrefix("/cdn-cgi/") && !parts.path.hasPrefix("/api/") &&
-            parts.path != "/app-info" && parts.path != "/health"
+        // The SPA is served at the root. A same-origin asset or callback is
+        // never a history destination or a source of export privileges.
+        return parts.percentEncodedPath == "/" || parts.percentEncodedPath.isEmpty
     }
 
     public static func mayOpenExternal(_ url: URL, source: URL?, method: String, userLink: Bool, authActive: Bool) -> Bool {
@@ -119,6 +120,10 @@ public enum NavigationPolicy {
               raw.range(of: #"^repovault[0-9A-Za-z._-]*\.(json|csv|md)$"#, options: .regularExpression) != nil,
               !raw.contains(".."), !raw.hasSuffix(".") else { return nil }
         return raw
+    }
+
+    public static func validCompletedExport(bytes: Int64, expected: Int64) -> Bool {
+        bytes > 0 && bytes <= exportLimit && (expected == -1 || expected == bytes)
     }
 
     public static func canExport(url: URL, filename: String, size: Int64, mime: String?) -> Bool {

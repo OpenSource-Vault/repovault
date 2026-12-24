@@ -1,3 +1,4 @@
+const {identity,publishedJob,publishedRelease}=require("./fixtures/workflows.cjs");
 const assert=require("node:assert/strict");
 const {test}=require("node:test");
 const {DatabaseSync}=require("node:sqlite");
@@ -12,7 +13,7 @@ process.on("exit",()=>fs.rmSync(out,{recursive:true,force:true}));
 function fixture(t){
  const raw=new DatabaseSync(":memory:");t.after(()=>raw.close());
  for(const name of fs.readdirSync(path.join(__dirname,"../migrations")).filter(x=>x.endsWith(".sql")).sort())raw.exec(fs.readFileSync(path.join(__dirname,"../migrations",name),"utf8"));
- const db={prepare(q){return {bind(...v){return {q,v,async run(){return {success:true,meta:{changes:Number(raw.prepare(q).run(...v).changes)}}},async all(){return {success:true,results:raw.prepare(q).all(...v)}}}}}},async batch(statements){raw.exec("BEGIN");try{for(const s of statements)raw.prepare(s.q).run(...s.v);raw.exec("COMMIT");return statements.map(()=>({success:true}));}catch(e){raw.exec("ROLLBACK");throw e;}}};
+ const db={prepare(q){return {bind(...v){return {q,v,async run(){return {success:true,meta:{changes:Number(raw.prepare(q).run(...v).changes)}}},async all(){return {success:true,results:raw.prepare(q).all(...v)}}}}}},async batch(statements){raw.exec("BEGIN");try{const results=statements.map(s=>({success:true,results:raw.prepare(s.q).all(...s.v)}));raw.exec("COMMIT");return results;}catch(e){raw.exec("ROLLBACK");throw e;}}};
  return {raw,db};
 }
 test("backup includes business history but excludes login credentials",async t=>{
@@ -162,7 +163,9 @@ test("Index history verifies remote snapshots, compares and restores missing res
  const detail=await indexDetail(env,digest);assert.equal(detail.preview.add,1);
  const diff=await indexCompare(env,digest,"current");assert.deepEqual(diff.counts,{added:1,missing:1,changed:0,preferencesChanged:0});
  await assert.rejects(indexRestore(env,{digest,confirm:"b".repeat(64)}),/校验值已变化/);
- assert.equal((await indexRestore(env,{digest,confirm:detail.sha256})).inserted,1);
+ await assert.rejects(indexRestore(env,{digest,confirm:detail.sha256,planSha256:"0".repeat(64)}),/恢复范围/);
+ assert.equal((await indexRestore(env,{digest,confirm:detail.sha256,planSha256:detail.preview.planSha256})).inserted,1);
+ await assert.rejects(indexRestore(env,{digest,confirm:detail.sha256,planSha256:detail.preview.planSha256}),/恢复范围/);
  assert.equal(raw.prepare("SELECT status FROM resources WHERE upstream_url=?").get("https://github.com/example/old").status,"paused");
  assert.equal((await indexRestore(env,{digest,confirm:detail.sha256})).inserted,0);
  tamper=true;await assert.rejects(indexDetail(env,digest),/校验不一致/);
@@ -230,6 +233,8 @@ test("project coverage requires exact digest and size; incomplete scan cannot cl
  const records=[{kind:"snapshot",state:"metadata_verified",assets:[a,a]},{kind:"batch_index",state:"metadata_verified",assets:[{...a,asset_id:3,sha256:"b".repeat(64)}]}];
  const d=summarize(v,records,true);assert.equal(d.counts.verified,1);assert.equal(d.counts.unmatched,1);assert.equal(d.counts.unknown,1);assert.equal(d.counts.remoteCopies,1);assert.equal(d.counts.remoteBytes,10);assert.equal(d.counts.partial,1);assert.equal(d.counts.noAssets,1);
  const p=summarize(v,records,false);assert.equal(p.counts.unmatched,0);assert.equal(p.counts.unknown,2);assert.equal(p.counts.verified,1);
+ const invalid=summarize([{...v[0],assets:[{id:4,size:10,digest:"malformed"}]}],records,true);
+ assert.equal(invalid.counts.unknown,1);assert.equal(invalid.counts.unmatched,0);
  const bad=summarize([{...v[0],assetsComplete:false}],records,true);assert.equal(bad.versions[0].state,"unconfirmed");
 });
 
@@ -254,7 +259,7 @@ test("smart library v2 backup and non-overwriting restoration, legacy v1 still r
  assert.equal(backup.payload.tables.library_preferences.length,3);
  const v1=await previewRestore(dest.db,legacy);assert.equal(v1.preferencesAdd,0);
  await libraryMutation(dest.db,{action:"preference",preference:{kind:"tag",name:"Swift",value:"pink"},confirm:true});
- const p=await previewRestore(dest.db,backup);assert.equal(p.preferencesAdd,2);assert.equal(p.preferencesSkip,1);
+ const p=await previewRestore(dest.db,backup);assert.equal(p.preferencesAdd,2);assert.equal(p.preferencesSkip,1);assert.equal(p.preferenceConflicts,1);
  const result=await restoreBackup(dest.db,{backup,confirm:backup.sha256});
  assert.equal(result.inserted,1);assert.equal(result.preferencesInserted,2);
  assert.equal(dest.raw.prepare("SELECT value FROM library_preferences WHERE kind='tag'").get().value,"pink");
@@ -338,18 +343,18 @@ test("automation first backup: validate, private target, publish, latest archive
   const method=opt.method||"GET",path=new URL(url).pathname;
   if(path.endsWith("/dispatches")){
    const x=JSON.parse(opt.body).inputs,n=++runId;dispatches++;
-   runs.set(n,{id:n,status:"completed",conclusion:"success",run_attempt:1,display_title:(path.includes("release-archive")?"RepoVault archive ":"RepoVault ")+x.request_id});
+   runs.set(n,{...identity(path.includes("release-archive")?"release-archive":"manual-mirror"),id:n,status:"completed",conclusion:"success",run_attempt:1,display_title:(path.includes("release-archive")?"RepoVault archive ":"RepoVault ")+x.request_id});
    if(path.includes("release-archive"))assert.equal(x.release_id,"91");
    return Response.json({workflow_run_id:n});
   }
-  if(path.endsWith("/jobs"))return Response.json({jobs:[{name:"mirror",conclusion:"success",steps:[{name:"Verify destination and publish",conclusion:"success"}]}]});
+  if(path.endsWith("/jobs"))return Response.json(publishedJob(Number(path.split("/").at(-4)),1));
   if(/\/runs\/\d+$/.test(path))return Response.json(runs.get(Number(path.split("/").at(-1))));
   if(path==="/orgs/OpenSource-Vault/repos"){assert.equal(method,"POST");assert.equal(JSON.parse(opt.body).private,true);created=true;return Response.json(repo,{status:201});}
   if(path.endsWith("/actions/permissions")){if(method==="PUT"){enabled=false;return new Response(null,{status:204});}return Response.json({enabled});}
   if(path==="/repos/OpenSource-Vault/"+p.target)return created?Response.json(repo):new Response(null,{status:404});
   if(path.endsWith("/releases/latest"))return Response.json({id:91,tag_name:"v1",draft:false,prerelease:false});
   if(path==="/repos/example/a/releases")return Response.json([{id:91,tag_name:"v1",draft:false}]);
-  if(path.includes("/releases/tags/repovault-archive-"))return Response.json({tag_name:path.split("/").at(-1),draft:false,assets:[{name:"manifest.json",state:"uploaded",digest:"sha256:"+"a".repeat(64)}]});
+  if(path.includes("/releases/tags/repovault-archive-"))return Response.json(publishedRelease(path.split("/").at(-1)));
   throw Error("Unexpected request "+path);
  };
  async function tick(){raw.prepare("UPDATE automation_queue SET next_at=0 WHERE id=?").run(q.id);q=await automationAction(env,{action:"tick",id:q.id});return q;}
@@ -486,7 +491,7 @@ test("inventory accepts exact original filename mapping and legacy archives with
  const {verifyManifest}=require(path.join(out,"inventory.js"));const source="example/a",target="mirror-example",row={id:10,draft:false,tag_name:"repovault-archive-1-1-r2"};
  const file={path:"assets/2/3",size:4,sha256:"a".repeat(64),asset:{id:3,size:4,name:"Hongguo-1.3.41-75-unsigned.ipa"}};
  const data={version:1,source,releases:[{id:2,tag_name:"v1"}],files:[file]};
- const meta={name:"manifest.json"},asset={id:5,name:"asset-2-3.bin",state:"uploaded",size:4,digest:"sha256:"+"a".repeat(64)};
+ const meta={id:4,name:"manifest.json"},asset={id:5,name:"asset-2-3.bin",state:"uploaded",size:4,digest:"sha256:"+"a".repeat(64)};
  assert.equal(verifyManifest(source,target,row,[meta,asset],data).assets[0].name,file.asset.name);
  const named={...data,files:[{...file,archive_name:file.asset.name}]};
  assert.equal(verifyManifest(source,target,row,[meta,{...asset,name:file.asset.name}],named).assets[0].name,file.asset.name);
@@ -525,6 +530,11 @@ test("release priority ignores ref-only changes but requeues actual release meta
  assert.equal((await scheduledAutomation(env)).state,"current");assert.equal(calls,0);
  assert.match(raw.prepare("SELECT check_note FROM automation_policies").get().check_note,/发行优先/);
  change=true;raw.prepare("UPDATE automation_policies SET next_check=0").run();
+ raw.exec("CREATE TRIGGER fail_requeue BEFORE UPDATE OF phase ON automation_queue WHEN NEW.phase='catalog' BEGIN SELECT RAISE(ABORT,'requeue failed');END");
+ assert.equal((await scheduledAutomation(env)).state,"review");
+ assert.equal(raw.prepare("SELECT pending_digest FROM automation_policies").get().pending_digest,"");
+ assert.equal(raw.prepare("SELECT phase FROM automation_queue").get().phase,"done");
+ raw.exec("DROP TRIGGER fail_requeue;UPDATE automation_policies SET next_check=0");
  assert.equal((await scheduledAutomation(env)).state,"queued");assert.equal(raw.prepare("SELECT phase FROM automation_queue").get().phase,"catalog");assert.equal(calls,0);
 });
 
@@ -828,7 +838,7 @@ test("recovery preflight refuses stale scope, paused queue and unconfirmed histo
   if(url==="https://api.github.com/repos/"+source+"/releases/7")return Response.json({id:7,draft:false,tag_name:"v7"});
   if(url==="https://api.github.com/repos/"+source+"/releases/7/assets?per_page=20&page=1")return Response.json([{id:8,name:"file",size,digest:"sha256:"+"a".repeat(64)}]);
   if(url===base+"/actions/runs/123")return Response.json({id:123,display_title:wrong?"RepoVault attachment recovery":"RepoVault recovery release "+source+" "+target+" repovault-archive-1-1-r7",event:"workflow_dispatch",head_branch:"main",repository:{full_name:"OpenSource-Vault/vault-sync"},path:".github/workflows/release-recovery.yml",status:"completed",conclusion:"success",run_attempt:1,head_sha:"a".repeat(40),updated_at:"2026-12-03T00:00:00Z"});
-  if(url===base+"/actions/runs/123/attempts/1/jobs?per_page=20")return Response.json({total_count:1,jobs:[{conclusion:"success",steps:[{name:"Test recovery safeguards",conclusion:"success"},{name:"Restore from private archive and verify every byte",conclusion:"success"}]}]});
+  if(url===base+"/actions/runs/123/attempts/1/jobs?per_page=20")return Response.json({total_count:1,jobs:[{run_id:123,run_attempt:1,head_sha:"a".repeat(40),status:"completed",conclusion:"success",steps:[{number:2,name:"Test recovery safeguards",status:"completed",conclusion:"success"},{number:3,name:"Restore from private archive and verify every byte",status:"completed",conclusion:"success"}]}]});
   throw Error("Unexpected "+url);
  };
  const p=await recoveryPlan(env,{resourceId:1,ids:[7]});assert.equal(p.stats.bytes,100);assert.equal(p.stats.withinBudget,true);
@@ -836,6 +846,22 @@ test("recovery preflight refuses stale scope, paused queue and unconfirmed histo
  const proof=await recoveryEvidence(env,1,"release",123,"repovault-archive-1-1-r7");assert.equal(proof.state,"workflow_passed");wrong=true;await assert.rejects(()=>recoveryEvidence(env,1,"release",123,"repovault-archive-1-1-r7"),/范围不匹配/);
  const n=Math.floor(Date.now()/1000);raw.prepare("INSERT INTO automation_queue(id,resource_id,source,target,strategy,retry_limit,phase,state,created_at,updated_at) VALUES(?,?,?,?, 'full',0,'archive','paused',?,?)").run("paused",1,source,target,n,n);
  await assert.rejects(()=>recoveryPlan(env,{resourceId:1,ids:[7]}),/暂停或阻塞/);assert.equal(dispatch,0);
+ raw.exec("UPDATE automation_queue SET deleted_at=1,skipped=1,job_id='still-reserved'");
+ await assert.rejects(recoveryPlan(env,{resourceId:1,ids:[7]}),/暂停或阻塞/);
+ raw.exec("UPDATE automation_queue SET job_id='',phase='target'");
+ await assert.rejects(recoveryPlan(env,{resourceId:1,ids:[7]}),/暂停或阻塞/);
+ raw.exec("UPDATE automation_queue SET phase='validate'");
+ size=100;
+ assert.equal((await recoveryPlan(env,{resourceId:1,ids:[7]})).confirm,p.confirm);
+ // A new reservation arriving between confirmation and the final INSERT wins.
+ const get=global.fetch;
+ let checks=0;
+ global.fetch=async(url,opts)=>{
+  if(url===remote&&++checks===2)raw.exec("UPDATE automation_queue SET deleted_at=0,skipped=0");
+  return get(url,opts);
+ };
+ await assert.rejects(recoverySubmit(env,{resourceId:1,ids:[7],confirm:p.confirm}),/已有活动归档/);
+ assert.equal(checks,2);assert.equal(dispatch,0);
  const auth={DB:db,REPOVAULT_ACCESS_KEY:"test-advanced-backup-secret-1234567890"};
  assert.equal((await worker.fetch(new Request("https://example.test/api/backup-overview"),auth)).status,401);
  const bad=await worker.fetch(new Request("https://example.test/api/recovery-submit",{method:"POST",headers:{Authorization:"Bearer "+auth.REPOVAULT_ACCESS_KEY,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),auth);assert.equal(bad.status,403);
@@ -869,4 +895,479 @@ test("maintenance report fails safely when database is absent or read fails",asy
  const result=await maintenanceReport({DB:broken},"recovery");
  assert.equal(result.report.checks.business.state,"unknown");assert.equal(result.report.checks.knowledge.state,"unknown");
  assert(!JSON.stringify(result).includes("sensitive internal"));
+});
+
+async function queuedTask(t){
+ const {db,raw}=fixture(t),api=require(path.join(out,"automation.js"));
+ const env={DB:db,GITHUB_ACTIONS_TOKEN:"a".repeat(32),GITHUB_READ_TOKEN:"r".repeat(32),GITHUB_MIRROR_ADMIN_TOKEN:"m".repeat(32)};
+ const input={url:"https://github.com/example/queued",strategy:"latest"};
+ const plan=await api.automationAction(env,{...input,action:"preview"});
+ const q=await api.automationAction(env,{...input,action:"enqueue",confirm:plan.target,accept:true});
+ const act=action=>api.automationAction(env,{action,id:q.id,confirm:q.target,accept:true});
+ const original=global.fetch;t.after(()=>global.fetch=original);
+ return {db,raw,env,api,q,act};
+}
+test("concurrent ticks dispatch once, stale unknown requests block and detach without replay",async t=>{
+ const {raw,act,q}=await queuedTask(t);
+ let posts=0;
+ global.fetch=async(url,opts)=>{
+  if(opts.method==="POST"){posts++;throw Error("delivery unknown");}
+  return Response.json({workflow_runs:[]});
+ };
+ await Promise.all([act("tick"),act("tick")]);
+ assert.equal(posts,1);
+ raw.exec("UPDATE automation_attempts SET created_at=1; UPDATE automation_queue SET next_at=0");
+ const blocked=await act("tick");assert.equal(blocked.state,"blocked");assert.match(blocked.detail,/15 分钟/);
+ await assert.rejects(act("skip"),/未知/);
+ assert.equal((await act("reconcile")).state,"waiting");
+ assert.equal((await act("tick")).job_id,blocked.job_id);
+ const detached=await act("detach");assert.equal(detached.skipped,1);assert.equal(detached.job_id,blocked.job_id);
+ assert.equal(raw.prepare("SELECT queue_id FROM automation_attempts").get().queue_id,q.id);
+ assert.equal(posts,1);
+});
+test("paused retries keep their deadline and an expired periodic lock cannot replay a completed job",async t=>{
+ const {raw,act}=await queuedTask(t);
+ let calls=0;global.fetch=async()=>{calls++;throw Error("unexpected network");};
+ const deadline=Math.floor(Date.now()/1000)+600;
+ raw.prepare("UPDATE automation_queue SET state='retry',next_at=?").run(deadline);
+ await act("pause");assert.equal((await act("resume")).next_at,deadline);
+ assert.equal((await act("tick")).state,"retry");
+ raw.exec("UPDATE automation_queue SET state='completed',phase='done',lock_id='old',locked_at=unixepoch(),job_id='history'");
+ await assert.rejects(act("reconcile"),/仍在执行/);
+ raw.exec("UPDATE automation_queue SET locked_at=1");
+ const done=await act("reconcile");
+ assert.equal(done.lock_id,"");assert.equal(done.state,"completed");assert.equal(done.job_id,"history");
+ assert.equal(calls,0);
+});
+test("missing request ledger releases only the expired lock and keeps the reservation",async t=>{
+ const {raw,act}=await queuedTask(t);
+ raw.exec("UPDATE automation_queue SET lock_id='old',locked_at=1,job_id='missing'");
+ const result=await act("reconcile");
+ assert.equal(result.state,"blocked");assert.equal(result.lock_id,"");assert.equal(result.job_id,"missing");
+ assert.equal((await act("tick")).state,"blocked");
+ await assert.rejects(act("skip"),/未知/);
+});
+test("scheduler exceptions produce a bounded sanitized audit and remain failed",async t=>{
+ const {raw,env}=await queuedTask(t);
+ env.AUTOMATION_SCHEDULER_ENABLED="true";
+ raw.exec("DROP TABLE automation_events");
+ for(let i=0;i<2;i++)await assert.rejects(worker.scheduled({},env),/needs review/);
+ const rows=raw.prepare("SELECT * FROM audit_events WHERE kind='scheduler_automation'").all();
+ assert.equal(rows.length,1);assert.match(rows[0].detail,/调度中断/);assert.doesNotMatch(rows[0].detail,/automation_events|aaa/);
+});
+test("business and knowledge imports refuse mixed envelopes even if a checksum is recomputed",async t=>{
+ const {db,raw}=fixture(t),{knowledgeAction}=require(path.join(out,"knowledge.js"));
+ const backup=await exportBackup(db);
+ backup.payload.knowledge={rows:[]};backup.sha256=await checksum(backup.payload);
+ await assert.rejects(previewRestore(db,backup),/结构/);
+ const payload={format:"repovault-knowledge",schemaVersion:1,rows:[],tables:{}};
+ await assert.rejects(knowledgeAction(db,{action:"importPreview",bundle:{payload,sha256:await checksum(payload)}}),/格式/);
+ assert.equal(raw.prepare("SELECT count(*) n FROM knowledge_revisions").get().n,0);
+});
+
+test("foreground reconciliation reads the original workflow with no new dispatch",async t=>{
+ const {act,raw}=await queuedTask(t);
+ let writes=0,reads=0;
+ global.fetch=async()=>{writes++;throw Error("interrupted");};
+ const pending=await act("tick");
+ raw.exec("UPDATE automation_queue SET state='blocked'");
+ const run={id:42,display_title:"RepoVault "+pending.job_id,status:"completed",conclusion:"success"};
+ global.fetch=async(url,opts)=>{
+   if(opts.method==="POST")writes++;
+   assert.equal(opts.method??"GET","GET");
+   reads++;
+   if(url.includes("workflows")){
+     assert.match(new URL(url).searchParams.get("created"),/^>=/);
+     return Response.json({workflow_runs:[run]});
+   }
+   return Response.json(run);
+ };
+ const updated=await act("reconcile");
+ assert.match(updated.detail,/#42/);assert.equal(updated.job_id,pending.job_id);
+ assert.equal(reads,2);assert.equal(writes,1);
+ assert.equal((await act("tick")).phase,"target");assert.equal(writes,1);
+});
+
+test("a failing preferences write rolls back the entire business restore",async t=>{
+ const source=fixture(t),dest=fixture(t);
+ await register(source.db,{url:"https://github.com/example/batch",mode:"mirror"});
+ source.raw.exec("INSERT INTO library_preferences VALUES('tag','Swift','blue')");
+ await register(dest.db,{url:"https://github.com/example/preserved",mode:"star"});
+ const backup=await exportBackup(source.db);
+ const restore=()=>restoreBackup(dest.db,{backup,confirm:backup.sha256});
+ dest.raw.exec("CREATE TRIGGER test_rollback BEFORE INSERT ON library_preferences BEGIN SELECT RAISE(ABORT,'simulated second write failure'); END;");
+ await assert.rejects(restore(),/second write failure/);
+ assert.deepEqual((await exportBackup(dest.db)).payload.tables.resources.map(r=>r.upstream_url),["https://github.com/example/preserved"]);
+ dest.raw.exec("DROP TRIGGER test_rollback");
+ const result=await restore();
+ assert.equal(result.inserted,1);assert.equal(result.preferencesInserted,1);
+ assert.equal((await restore()).inserted,0);
+});
+
+test("a previous manual workflow blocks reservation without consuming dispatch budget",async t=>{
+ const {raw,act,q}=await queuedTask(t);
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state) VALUES('manual',?,?,?,0,'unknown')").run(q.resource_id,q.source,q.target);
+ let calls=0;global.fetch=async()=>{calls++;throw Error("unexpected request")};
+ const result=await act("tick");
+ assert.equal(result.state,"blocked");assert.equal(result.job_id,"");assert.match(result.detail,/本次未派发/);
+ assert.equal(raw.prepare("SELECT count(*) n FROM automation_attempts").get().n,0);
+ assert.equal(calls,0);
+});
+test("skip and list both require a failed workflow for the original operation",async t=>{
+ const {raw,api,env,act,q}=await queuedTask(t);
+ const allowed=async()=>(await api.automationList(env)).items[0].can_skip;
+ assert.equal(await allowed(),1);
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,run_id,conclusion) VALUES('other',?,?,?,1,'completed',23,'failure')").run(q.resource_id,q.source,q.target);
+ raw.exec("UPDATE automation_queue SET job_id='other',state='blocked'");
+ assert.equal(await allowed(),0);await assert.rejects(act("skip"),/未知/);
+ raw.exec("UPDATE mirror_jobs SET publish=0");
+ assert.equal(await allowed(),1);assert.equal((await act("skip")).skipped,1);
+});
+test("a superseded periodic check cannot move the deadline or unlock another owner",async t=>{
+ const {raw,env,q,api}=await queuedTask(t);
+ env.AUTOMATION_SCHEDULER_ENABLED="true";
+ await api.automationAction(env,{action:"policy",id:q.id,confirm:q.target,background:true,interval:21600,indexSync:false,bark:false});
+ raw.exec("UPDATE automation_queue SET state='completed',phase='done';UPDATE automation_policies SET next_check=0");
+ global.fetch=async()=>{
+  raw.exec("UPDATE automation_queue SET lock_id='new-owner';UPDATE automation_policies SET check_note='newer',next_check=42");
+  throw Error("old request interrupted");
+ };
+ assert.equal((await api.scheduledAutomation(env)).state,"superseded");
+ assert.equal(raw.prepare("SELECT lock_id FROM automation_queue").get().lock_id,"new-owner");
+ const p=raw.prepare("SELECT check_note,next_check FROM automation_policies").get();
+ assert.equal(p.check_note,"newer");assert.equal(p.next_check,42);
+});
+
+test("a queue reservation prevents manual dispatch and a lost reservation cannot dispatch",async t=>{
+ const {raw,db,env,q}=await queuedTask(t),{submitJob}=require(path.join(out,"jobs.js"));
+ const input={resourceId:q.resource_id,publish:false};
+ let calls=0;global.fetch=async()=>{calls++;return new Response(null,{status:204})};
+ const job=crypto.randomUUID();
+ raw.prepare("UPDATE automation_queue SET lock_id='owner',job_id=?").run(job);
+ await assert.rejects(submitJob(db,env.GITHUB_ACTIONS_TOKEN,input),/Active job/);
+ await assert.rejects(submitJob(db,env.GITHUB_ACTIONS_TOKEN,input,undefined,job),/Active job/);
+ raw.prepare("INSERT INTO automation_attempts VALUES(?,?,1)").run(job,q.id);
+ raw.exec("UPDATE automation_queue SET lock_id=''");
+ await assert.rejects(submitJob(db,env.GITHUB_ACTIONS_TOKEN,input,undefined,job),/Active job/);
+ assert.equal(calls,0);
+});
+
+test("archive identity includes release and asset scope before lookup, reconciliation and skipping",async t=>{
+ const {raw,api,env,q,act}=await queuedTask(t);
+ let calls=0;global.fetch=async()=>{calls++;throw Error("wrong release contacted")};
+ raw.prepare("INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,run_id,conclusion,release_id) VALUES('wrong',?,?,?,1,'completed',89,'failure',7)").run(q.resource_id,q.source,q.target);
+ raw.exec("UPDATE automation_queue SET phase='archive',job_id='wrong',state='waiting',release_id=8");
+ const result=await act("tick");
+ assert.equal(result.state,"blocked");assert.match(result.detail,/发行范围/);
+ assert.equal((await act("reconcile")).state,"blocked");
+ assert.equal((await api.automationList(env)).items[0].can_skip,0);
+ await assert.rejects(act("skip"),/未知/);
+ raw.exec("UPDATE archive_jobs SET release_id=8,asset_id=20");
+ await assert.rejects(act("skip"),/未知/);
+ assert.equal((await act("reconcile")).state,"blocked");
+ assert.equal(calls,0);
+ raw.exec("UPDATE archive_jobs SET asset_id=NULL");
+ assert.equal((await api.automationList(env)).items[0].can_skip,1);
+ assert.equal((await act("skip")).skipped,1);
+});
+test("failed completion leaves schedule and pending digest intact until explicit reconciliation",async t=>{
+ const {raw,api,env,q,act}=await queuedTask(t);
+ await api.automationAction(env,{action:"policy",id:q.id,confirm:q.target,background:true,interval:21600,indexSync:false,bark:false});
+ raw.prepare("INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,run_id,conclusion,archive_url,release_id) VALUES('verified',?,?,?,1,'completed',99,'success','https://github.com/example/verified',8)").run(q.resource_id,q.source,q.target);
+ raw.exec("UPDATE automation_queue SET phase='archive',job_id='verified',state='waiting',release_id=8;UPDATE automation_policies SET next_check=12,release_digest='old',pending_digest='new'");
+ raw.exec("CREATE TRIGGER fail_finish BEFORE UPDATE OF state ON automation_queue WHEN NEW.state='completed' BEGIN SELECT RAISE(ABORT,'atomic completion');END");
+ await assert.rejects(act("tick"),/atomic completion/);
+ const policy=()=>raw.prepare("SELECT * FROM automation_policies").get();
+ assert.equal(policy().next_check,12);assert.equal(policy().release_digest,"old");assert.equal(policy().pending_digest,"new");
+ assert.equal(raw.prepare("SELECT state FROM automation_queue").get().state,"waiting");
+ assert.equal(raw.prepare("SELECT count(*) n FROM automation_events").get().n,0);
+ raw.exec("DROP TRIGGER fail_finish;UPDATE automation_queue SET locked_at=1");
+ assert.equal((await act("reconcile")).state,"waiting");
+ assert.equal((await act("tick")).state,"completed");
+ assert.equal(policy().pending_digest,"");assert.equal(policy().release_digest,"new");
+ assert.ok(policy().next_check>12);
+});
+test("a worker that lost its catalog lock cannot overwrite the pending release digest",async t=>{
+ const {raw,api,env,q,act}=await queuedTask(t);
+ await api.automationAction(env,{action:"policy",id:q.id,confirm:q.target,background:true,interval:21600,indexSync:false,bark:false});
+ raw.exec("UPDATE automation_queue SET phase='catalog'");
+ let calls=0;
+ global.fetch=async()=>{
+  calls++;
+  raw.exec("UPDATE automation_queue SET lock_id='other';UPDATE automation_policies SET pending_digest='keep'");
+  return Response.json([]);
+ };
+ const result=await act("tick");
+ assert.equal(result.lock_id,"other");assert.equal(calls,1);
+ assert.equal(raw.prepare("SELECT pending_digest FROM automation_policies").get().pending_digest,"keep");
+});
+test("backup preflight rejects impossible calendar dates even with valid checksums",async t=>{
+ const {db}=fixture(t);await register(db,{url:"https://github.com/example/date",mode:"star"});
+ const b=await exportBackup(db);
+ for(const date of ["2026-02-29 00:00:00","2026-01-10 24:00:00","2026-04-31 09:20:00"]){
+  b.payload.tables.resources[0].created_at=date;b.sha256=await checksum(b.payload);
+  await assert.rejects(previewRestore(db,b),/资源字段/);
+  await assert.rejects(restoreBackup(db,{backup:b,confirm:b.sha256}),/资源字段/);
+ }
+});
+
+test("a paused registration invalidates in-flight checks without changing their policy",async t=>{
+ const {raw,env,q,api}=await queuedTask(t);
+ env.AUTOMATION_SCHEDULER_ENABLED="true";
+ await api.automationAction(env,{action:"policy",id:q.id,confirm:q.target,background:true,interval:21600,indexSync:false,bark:false});
+ raw.exec("UPDATE automation_queue SET state='completed',phase='done';UPDATE automation_policies SET next_check=0,check_note='preserve'");
+ global.fetch=async()=>{raw.exec("UPDATE resources SET status='paused'");throw Error("interrupted")};
+ assert.equal((await api.scheduledAutomation(env)).state,"superseded");
+ assert.equal(raw.prepare("SELECT check_note FROM automation_policies").get().check_note,"preserve");
+ assert.equal(raw.prepare("SELECT lock_id FROM automation_queue").get().lock_id,"");
+});
+test("request search uses retained attempts and never reveals deleted queue entries",async t=>{
+ const {raw,env,q,api,act}=await queuedTask(t);
+ raw.prepare("INSERT INTO automation_attempts(job_id,queue_id,created_at) VALUES('history-abc',?,1)").run(q.id);
+ const lookup=()=>api.automationList(env,0,"all","HISTORY-ABC");
+ assert.equal((await lookup()).items[0].id,q.id);
+ await act("delete");
+ assert.equal((await lookup()).items.length,0);
+ assert.equal(raw.prepare("SELECT count(*) n FROM automation_attempts").get().n,1);
+});
+
+test("reservation and quota ledger roll back together on a failed attempt insert",async t=>{
+ const {raw,act}=await queuedTask(t);
+ let calls=0;global.fetch=async()=>{calls++;throw Error("unexpected dispatch")};
+ raw.exec("CREATE TRIGGER reject_attempt BEFORE INSERT ON automation_attempts BEGIN SELECT RAISE(ABORT,'local write failed'); END");
+ const result=await act("tick");
+ assert.equal(result.state,"blocked");assert.equal(result.job_id,"");
+ assert.equal(raw.prepare("SELECT count(*) n FROM automation_attempts").get().n,0);
+ assert.equal(raw.prepare("SELECT count(*) n FROM mirror_jobs").get().n,0);
+ assert.equal(calls,0);
+});
+test("an unknown reservation commit retains its durable ID and cannot replay",async t=>{
+ const {db,raw,act}=await queuedTask(t);
+ const original=db.batch;
+ let calls=0;global.fetch=async()=>{calls++;throw Error("unexpected dispatch")};
+ db.batch=async statements=>{await original(statements);throw Error("lost database reply")};
+ const blocked=await act("tick");db.batch=original;
+ const recorded=raw.prepare("SELECT job_id FROM automation_attempts").get();
+ assert.equal(blocked.state,"blocked");assert.equal(blocked.job_id,recorded.job_id);
+ assert.equal((await act("reconcile")).state,"blocked");
+ assert.equal((await act("tick")).job_id,recorded.job_id);assert.equal(calls,0);
+});
+test("request history is scoped, stable under inserts and never equates a missing manifest with success",async t=>{
+ const {env,api,q,raw,act}=await queuedTask(t);
+ const history=before=>api.automationHistory(env,q.id,before);
+ const insert=raw.prepare("INSERT INTO automation_attempts(job_id,queue_id,created_at) VALUES(?,?,1)");
+ for(let i=0;i<13;i++)insert.run("request-"+i,q.id);
+ raw.prepare("INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,run_id,conclusion) VALUES('request-12',?,?,?,1,'completed',42,'success')").run(q.resource_id,q.source,q.target);
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,run_id,conclusion) VALUES('request-11',?,?,?,0,'completed',41,'success')").run(q.resource_id,q.source,"different");
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,run_id,conclusion) VALUES('request-10',?,?,?,1,'completed',40,'failure')").run(q.resource_id,q.source,q.target);
+ const first=await history();
+ assert.equal(first.items.length,10);assert.equal(first.items[0].status,"manifest-pending");
+ assert.equal(first.items[1].status,"unknown");assert.equal(first.items[1].runId,null);
+ assert.equal(first.items[2].status,"failed");
+ insert.run("later",q.id);
+ const rest=await history(first.nextBefore);
+ assert.deepEqual(rest.items.map(x=>x.requestId),["request-2","request-1","request-0"]);
+ assert.equal(rest.nextBefore,null);
+ await assert.rejects(history(-1),/游标/);
+ await assert.rejects(api.automationHistory(env,"bad"),/队列编号/);
+ await act("delete");assert.deepEqual((await history()).items,[]);
+});
+
+test("restore confirmation covers exact rows even when totals stay unchanged",async t=>{
+ const source=fixture(t),dest=fixture(t);
+ const a={url:"https://github.com/example/a",mode:"star",notes:"local secret"};
+ const b={url:"https://github.com/example/b",mode:"star",notes:"other secret"};
+ await register(source.db,a);await register(source.db,b);
+ await register(dest.db,{...a,notes:"different"});
+ const backup=await exportBackup(source.db);
+ const first=await previewRestore(dest.db,backup);
+ assert.equal(first.resourceConflicts,1);
+ assert.doesNotMatch(JSON.stringify(first),/secret|different/);
+ dest.raw.exec("DELETE FROM resources");
+ await register(dest.db,{...b,notes:"different"});
+ const second=await previewRestore(dest.db,backup);
+ assert.equal(first.add,second.add);assert.equal(first.skip,second.skip);
+ assert.notEqual(first.planSha256,second.planSha256);
+ await assert.rejects(restoreBackup(dest.db,{backup,confirm:first.sha256,planSha256:first.planSha256}),/重新预检/);
+ assert.equal(dest.raw.prepare("SELECT count(*) n FROM resources").get().n,1);
+});
+test("a late deletion never expands an approved restore or creates orphan pins",async t=>{
+ const source=fixture(t),dest=fixture(t);
+ const a={url:"https://github.com/example/a",mode:"star"};
+ await register(source.db,a);await register(dest.db,a);
+ await register(source.db,{url:"https://github.com/example/b",mode:"mirror"});
+ source.raw.prepare("INSERT INTO library_preferences VALUES('pin',?,'1')").run(a.url);
+ const backup=await exportBackup(source.db),plan=await previewRestore(dest.db,backup);
+ const original=dest.db.batch;dest.db.batch=async statements=>{
+  dest.raw.exec("DELETE FROM resources");return original(statements);
+ };
+ const result=await restoreBackup(dest.db,{backup,confirm:plan.sha256,planSha256:plan.planSha256});
+ assert.equal(result.inserted,1);assert.equal(result.preferencesInserted,0);assert.equal(result.recheck,true);
+ assert.equal(dest.raw.prepare("SELECT upstream_url FROM resources").get().upstream_url,"https://github.com/example/b");
+ assert.equal(dest.raw.prepare("SELECT count(*) n FROM library_preferences").get().n,0);
+});
+
+test("a workflow recorded on another queue cannot release, advance or skip this queue",async t=>{
+ const {raw,api,env,q,act}=await queuedTask(t);
+ let calls=0;global.fetch=async()=>{calls++;throw Error("unexpected remote operation");};
+ raw.exec(`INSERT INTO automation_queue(id,resource_id,source,target,strategy,retry_limit,phase,state,created_at,updated_at)
+ SELECT 'older',resource_id,source,target,strategy,0,'done','completed',1,1 FROM automation_queue;
+ INSERT INTO automation_attempts VALUES('foreign','older',1);
+ UPDATE automation_queue SET job_id='foreign',state='waiting' WHERE id<>'older';`);
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,run_id,conclusion) VALUES('foreign',?,?,?,0,'completed',88,'success')").run(q.resource_id,q.source,q.target);
+ assert.equal((await act("tick")).state,"blocked");
+ assert.equal((await act("reconcile")).state,"blocked");
+ raw.exec("UPDATE mirror_jobs SET conclusion='failure'");
+ const canSkip=async()=>(await api.automationList(env)).items.find(row=>row.id===q.id).can_skip;
+ assert.equal(await canSkip(),0);
+ await assert.rejects(act("skip"),/未知/);
+ raw.prepare("UPDATE automation_attempts SET queue_id=?").run(q.id);
+ assert.equal(await canSkip(),1);
+ raw.prepare("INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,run_id,conclusion) VALUES('foreign',?,?,?,1,'completed',90,'failure')").run(q.resource_id,q.source,q.target);
+ assert.equal(await canSkip(),0);
+ assert.equal((await api.automationHistory(env,q.id)).items[0].status,"unknown");
+ raw.exec("UPDATE archive_jobs SET target='different'");
+ const collision=(await api.automationHistory(env,q.id)).items[0];
+ assert.equal(collision.status,"unknown");assert.equal(collision.runId,null);
+ await assert.rejects(act("skip"),/未知/);
+ assert.equal(calls,0);
+});
+
+test("Git recovery proof requires the same completed attempt, commit and ordered steps throughout",async t=>{
+ const {db,env,q}=await queuedTask(t);
+ const {recoveryEvidence}=require(path.join(out,"advanced-backup.js"));
+ const run={id:305,display_title:"RepoVault recovery git "+q.source+" "+q.target,event:"workflow_dispatch",head_branch:"main",repository:{full_name:"OpenSource-Vault/vault-sync"},path:".github/workflows/recovery-check.yml",status:"completed",conclusion:"success",run_attempt:2,head_sha:"a".repeat(40),updated_at:"2026-12-03T00:00:00Z"};
+ const steps=["Check exact private mirror identity","Verify Git objects and branch/tag refs offline"].map((name,i)=>({number:i+1,name,status:"completed",conclusion:"success"}));
+ const job={run_id:305,run_attempt:2,head_sha:run.head_sha,status:"completed",conclusion:"success",steps};
+ let result=job,reads=0,rerun=false;
+ global.fetch=async(url,opts)=>{
+  assert.equal(opts.redirect,"manual");assert.equal(opts.method??"GET","GET");
+  if(url.endsWith("/"+q.target))return Response.json({id:77,full_name:"OpenSource-Vault/"+q.target,private:true,fork:false,archived:false,disabled:false,description:"RepoVault source: "+q.source});
+  if(url.endsWith("/actions/permissions"))return Response.json({enabled:false});
+  if(url.endsWith("/actions/runs/305"))return Response.json(rerun&&reads++?{...run,run_attempt:3,status:"queued"}:run);
+  if(url.endsWith("/actions/runs/305/attempts/2/jobs?per_page=20"))return Response.json({total_count:1,jobs:[result]});
+  throw Error("Unexpected read");
+ };
+ const read=()=>recoveryEvidence({...env,DB:db},q.resource_id,"git",305,"");
+ assert.match((await read()).url,/305\/attempts\/2$/);
+ for(const patch of [{run_id:306},{run_attempt:1},{head_sha:"b".repeat(40)},{status:"in_progress"},{steps:[]},{steps:[...steps,steps[1]]},{steps:[steps[0],{...steps[1],number:1}]},{steps:[steps[0],{...steps[1],conclusion:"skipped"}]}]){
+  result={...job,...patch};await assert.rejects(read,/恢复作业|恢复步骤/);
+ }
+ result=job;rerun=true;await assert.rejects(read,/运行已变化/);
+});
+
+test("dashboard modes cover all pages and count registrations independently of backup evidence",async t=>{
+ const {db,raw}=fixture(t),{libraryState,searchLibrary}=require(path.join(out,"library.js"));
+ for(let i=0;i<20;i++)await register(db,{url:"https://github.com/example/r"+i,mode:["star","mirror","fork","snapshot"][i%4],category:i%2?"开发 / iOS":"开发"});
+ raw.exec("UPDATE resources SET status='paused' WHERE mode='mirror'");
+ const data=await libraryState(db);
+ assert.equal(data.total,20);assert.deepEqual(data.modes,{star:5,fork:5,mirror:5,snapshot:5});
+ for(const [mode,n] of Object.entries(data.modes)){
+  const page=await searchLibrary(db,new URLSearchParams({mode}));assert.equal(page.resources.length,n);
+  assert.ok(page.resources.every(item=>!item.backed_up));
+ }
+ const source=require("./ui-fixture.cjs").JS;
+ assert.equal(source,require(path.join(out,"ui.js")).JS,"browser fixtures and production fragments must stay aligned");
+ const roots=new Function("categories",source.slice(source.indexOf("function rootCategories("),source.indexOf("function libraryBreakdown("))+"return rootCategories(categories)") ;
+ assert.deepEqual(roots(data.categories),[{name:"开发",count:20}]);
+});
+
+test("library counters share the filtered result across pages, including pinned paused items",async t=>{
+ const {db,raw}=fixture(t),{searchLibrary}=require(path.join(out,"library.js"));
+ for(let i=0;i<17;i++)await register(db,{url:"https://github.com/example/r"+i,mode:"star",category:i<15?"开发 / iOS":"文档"});
+ raw.exec("UPDATE resources SET status='paused' WHERE id IN (2,3,17);INSERT INTO library_preferences(kind,name,value) SELECT 'pin',upstream_url,'1' FROM resources WHERE id IN (2,13,15,17)");
+ const read=(extra={})=>searchLibrary(db,new URLSearchParams({category:"开发",...extra}));
+ const first=await read(),last=await read({offset:"12"});
+ assert.deepEqual(first.summary,{total:15,paused:2,pinned:3});
+ assert.deepEqual(first.resources.slice(0,3).map(r=>r.id),[15,13,2]);
+ const recent=await read({sort:"recent"});
+ assert.deepEqual(recent.resources.slice(0,3).map(r=>r.id),[15,14,13]);
+ assert.deepEqual(recent.summary,first.summary);
+ assert.deepEqual(last.summary,first.summary);assert.equal(last.resources.length,3);
+ assert.equal("matched" in first.resources[0],false);
+ assert.deepEqual((await read({status:"paused",pinned:"yes"})).summary,{total:1,paused:1,pinned:1});
+ assert.deepEqual((await read({q:"nothing-matches"})).summary,{total:0,paused:0,pinned:0});
+ assert.equal((await read({offset:"24"})).summary,null);
+});
+
+test("coverage excludes hidden queue entries but retains rolling usage and unresolved archive evidence",async t=>{
+ const {db,raw}=fixture(t),{backupOverview}=require(path.join(out,"advanced-backup.js"));
+ for(const [i,state] of ["ready","paused","blocked","waiting","paused","blocked"].entries()){
+  await register(db,{url:"https://github.com/example/r"+i,mode:"mirror"});
+  raw.prepare("INSERT INTO automation_queue(id,resource_id,source,target,strategy,retry_limit,phase,state,created_at,updated_at,deleted_at,skipped) VALUES(?,?,'example/project','target','full',0,'archive',?,1,1,?,?)")
+   .run("task"+i,i+1,state,i===3?1:0,i>=3?1:0);
+ }
+ raw.prepare("INSERT INTO automation_attempts VALUES ('old-request','task3',?)").run(Math.floor(Date.now()/1000));
+ raw.exec("INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,conclusion) VALUES ('pending',4,'example/r3','target',1,'completed','success'),('download',5,'example/r4','target',0,'completed','success'),('unknown',6,'example/r5','target',1,'unknown',null)");
+ const o=await backupOverview(db);
+ assert.deepEqual([o.active,o.paused,o.blocked,o.archiveActive,o.manifestPending,o.recordedArchives,o.used,o.automaticRemaining],[1,1,1,1,1,0,1,9]);
+});
+
+test("archive retry rechecks the latest owned failed run after backoff before reserving another dispatch",async t=>{
+ const {db,raw}=fixture(t),{automationAction}=require(path.join(out,"automation.js"));
+ const env={DB:db,GITHUB_ACTIONS_TOKEN:"actions-token-123456789012345",GITHUB_MIRROR_ADMIN_TOKEN:"admin-token-123456789012345",GITHUB_READ_TOKEN:"read-token-123456789012345"};
+ const input={url:"https://github.com/example/retry",strategy:"full",retryLimit:1};
+ const p=await automationAction(env,{...input,action:"preview"});
+ const q=await automationAction(env,{...input,action:"enqueue",confirm:p.target,accept:true});
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,conclusion,run_id) VALUES('code',?,?,?,1,'completed','success',12)").run(q.resource_id,q.source,q.target);
+ raw.prepare("INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,conclusion,run_id,archive_url) VALUES('first',?,?,?,1,'completed','failure',13,'partial')").run(q.resource_id,q.source,q.target);
+ raw.prepare("UPDATE automation_queue SET phase='archive',job_id='',state='retry',retries=1,next_at=0 WHERE id=?").run(q.id);
+ const repo={id:123,full_name:"OpenSource-Vault/"+p.target,private:true,fork:false,archived:false,disabled:false,description:"RepoVault source: "+p.source};
+ const failed={...identity("release-archive"),id:13,status:"completed",conclusion:"failure",run_attempt:1,display_title:"RepoVault archive first"};
+ let reads=[],posts=0;
+ const old=global.fetch;t.after(()=>global.fetch=old);
+ global.fetch=async(url,opt={})=>{
+  if(opt.method==="POST"){posts++;return Response.json({workflow_run_id:14});}
+  if(url.endsWith("/actions/permissions"))return Response.json({enabled:false});
+  if(url.endsWith("/runs/13"))return Response.json(reads.shift());
+  if(url.endsWith("/"+p.target))return Response.json(repo);
+  throw Error("Unexpected request "+url);
+ };
+ const act=action=>automationAction(env,{action,id:q.id,confirm:q.target});
+ const blocked=async reason=>{
+  const result=await act("tick");assert.equal(result.state,"blocked");assert.match(result.detail,reason);
+  assert.equal(posts,0);assert.equal(result.job_id,"");assert.equal(reads.length,0);
+  assert.equal((await act("reconcile")).state,"ready");
+ };
+ await blocked(/缺少/);
+ raw.prepare("INSERT INTO automation_attempts(job_id,queue_id,created_at) VALUES('first',?,10)").run(q.id);
+ raw.exec("UPDATE archive_jobs SET release_id=91 WHERE id='first'");
+ await blocked(/缺少/);
+ raw.exec("UPDATE archive_jobs SET release_id=NULL WHERE id='first'");
+ reads=[{...failed,status:"in_progress",conclusion:null,run_attempt:2}];await blocked(/重跑/);
+ reads=[{...failed,conclusion:"success",run_attempt:2}];await blocked(/重跑/);
+ reads=[failed,{...failed,run_attempt:2}];await blocked(/核对期间/);
+ assert.equal(raw.prepare("SELECT count(*) n FROM automation_attempts").get().n,1);
+ reads=[failed,failed];const result=await act("tick");
+ assert.equal(result.state,"waiting");assert.equal(posts,1);assert.equal(reads.length,0);
+ assert.equal(raw.prepare("SELECT count(*) n FROM automation_attempts").get().n,2);
+});
+
+test("knowledge preview protects exact text and concurrent revisions, including the final write",async t=>{
+ const {knowledgeAction,knowledgeExport}=require(path.join(out,"knowledge.js"));
+ const {checksum}=require(path.join(out,"backup.js"));
+ const src=fixture(t),dest=fixture(t);
+ const note={action:"save",id:crypto.randomUUID(),expected:0,title:"笔记",body:"正文  \n",resource_url:"",related:["https://github.com/example/b"],kind:"note",state:"reading",favorite:0};
+ await knowledgeAction(src.db,note);
+ await knowledgeAction(src.db,{...note,id:crypto.randomUUID()});
+ await knowledgeAction(dest.db,note);
+ const bundle=JSON.parse((await knowledgeExport(src.db,new URLSearchParams({format:"json"}))).body);
+ for(const changes of [{title:" 笔记 "},{related:[...note.related,...note.related]}]){
+  const payload=structuredClone(bundle.payload);Object.assign(payload.rows[0],changes);
+  await assert.rejects(knowledgeAction(dest.db,{action:"importPreview",bundle:{payload,sha256:await checksum(payload)}}),/原样恢复/);
+ }
+ const preview=()=>knowledgeAction(dest.db,{action:"importPreview",bundle});
+ const apply=(db,p)=>knowledgeAction(db,{action:"importConfirm",bundle,confirm:p.confirm});
+ const before=await preview();
+ await knowledgeAction(dest.db,{...note,expected:1,body:"newer"});
+ await assert.rejects(apply(dest.db,before),/重新预览/);
+ const current=await preview();
+ const race={prepare(sql){
+  if(sql.startsWith("WITH incoming"))dest.raw.prepare("INSERT INTO knowledge_revisions SELECT id,3,title,'concurrent',resource_url,kind,state,favorite,related,updated_at FROM knowledge_revisions WHERE revision=2").run();
+  return dest.db.prepare(sql);
+ }};
+ await assert.rejects(apply(race,current),/并发冲突/);
+ assert.equal(dest.raw.prepare("SELECT COUNT(DISTINCT id) n FROM knowledge_revisions").get().n,1);
+ assert.equal((await apply(dest.db,await preview())).inserted,1);
+ assert.equal(dest.raw.prepare("SELECT body FROM knowledge_revisions WHERE id!=?").get(note.id).body,note.body);
 });

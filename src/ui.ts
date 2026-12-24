@@ -1,10 +1,11 @@
 export {HTML} from "./ui/html";
 export {CSS} from "./ui/styles";
 import {CORE} from "./ui/core";
+import {OVERVIEW} from "./ui/overview";
 import {LIBRARY} from "./ui/library";
 import {OPERATIONS} from "./ui/operations";
 import {RECOVERY} from "./ui/recovery";
 import {AUTOMATION} from "./ui/automation";
 import {DISCOVERY} from "./ui/discovery";
 import {KNOWLEDGE} from "./ui/knowledge";
-export const JS = CORE + LIBRARY + OPERATIONS + AUTOMATION + DISCOVERY + KNOWLEDGE + RECOVERY;
+export const JS = CORE + OVERVIEW + LIBRARY + OPERATIONS + AUTOMATION + DISCOVERY + KNOWLEDGE + RECOVERY;

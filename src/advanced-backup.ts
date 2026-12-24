@@ -1,6 +1,6 @@
 import {Database,InputError} from "./resources";
 import {checksum} from "./backup";
-import {releaseCatalog,submitArchive} from "./archives";
+import {releaseCatalog,submitArchive,RECOVERY_QUEUE_BLOCKER} from "./archives";
 import {inspectTarget} from "./targets";
 import {publicGithub} from "./public-github";
 type Env={DB?:Database;GITHUB_READ_TOKEN?:string;GITHUB_MIRROR_ADMIN_TOKEN?:string;GITHUB_ACTIONS_TOKEN?:string};
@@ -34,11 +34,22 @@ export function assessBatch(versions:Version[]){
  return {versions:versions.length,assets,bytes,unknownDigest,oversized,withinBudget:bytes<=MAX_BATCH&&assets<=MAX_ASSETS&&!oversized.length,limits:{versions:MAX_VERSIONS,assets:MAX_ASSETS,bytes:MAX_BATCH,singleFile:MAX_FILE},basis:"selected_upstream_asset_bytes_before_reuse"};
 }
 export async function backupOverview(db:Database){
- const [a]=await all<{used:number;active:number;paused:number;blocked:number;archiveActive:number;mirrorActive:number;failedArchives:number;recordedArchives:number}>(db,"SELECT (SELECT count(*) FROM automation_attempts WHERE created_at>?) used,(SELECT count(*) FROM automation_queue WHERE state IN ('ready','waiting','retry')) active,(SELECT count(*) FROM automation_queue WHERE state='paused') paused,(SELECT count(*) FROM automation_queue WHERE state='blocked') blocked,(SELECT count(*) FROM archive_jobs WHERE state IN ('dispatching','submitted','unknown')) archiveActive,(SELECT count(*) FROM mirror_jobs WHERE state IN ('dispatching','submitted','unknown')) mirrorActive,(SELECT count(*) FROM archive_jobs WHERE state='completed' AND coalesce(conclusion,'')<>'success') failedArchives,(SELECT count(*) FROM archive_jobs WHERE publish=1 AND state='completed' AND conclusion='success' AND archive_url IS NOT NULL) recordedArchives",Math.floor(Date.now()/1000)-86400);
+ const [a]=await all<{used:number;active:number;paused:number;blocked:number;archiveActive:number;mirrorActive:number;failedArchives:number;recordedArchives:number;manifestPending:number}>(db,`
+  SELECT
+   (SELECT count(*) FROM automation_attempts WHERE created_at>?) used,
+   count(*) FILTER (WHERE state IN ('ready','waiting','retry')) active,
+   count(*) FILTER (WHERE state='paused') paused,
+   count(*) FILTER (WHERE state='blocked') blocked,
+   (SELECT count(*) FROM archive_jobs WHERE state IN ('dispatching','submitted','unknown')) archiveActive,
+   (SELECT count(*) FROM mirror_jobs WHERE state IN ('dispatching','submitted','unknown')) mirrorActive,
+   (SELECT count(*) FROM archive_jobs WHERE state='completed' AND coalesce(conclusion,'')<>'success') failedArchives,
+   (SELECT count(*) FROM archive_jobs WHERE publish=1 AND state='completed' AND conclusion='success' AND archive_url IS NOT NULL) recordedArchives,
+   (SELECT count(*) FROM archive_jobs WHERE publish=1 AND state='completed' AND conclusion='success' AND archive_url IS NULL) manifestPending
+  FROM automation_queue WHERE deleted_at=0 AND skipped=0`,Math.floor(Date.now()/1000)-86400);
  return {...a,automaticLimit:10,automaticRemaining:Math.max(0,10-a.used),limits:{selectedVersions:MAX_VERSIONS,selectedAssets:MAX_ASSETS,maxRunBytes:MAX_BATCH,maxFileBytes:MAX_FILE,restoreBytes:MAX_FILE},note:"本地任务记录与滚动24小时自动提交额度；不是 GitHub 账户账单、存储用量或完整恢复证明"};
 }
 async function queueGate(db:Database,id:number){
- const q=await all<{state:string}>(db,"SELECT state FROM automation_queue WHERE resource_id=? AND state<>'completed' LIMIT 1",id);
+ const q=await all<{state:string}>(db,"SELECT state FROM automation_queue WHERE resource_id=? AND "+RECOVERY_QUEUE_BLOCKER+" LIMIT 1",id);
  if(q.length)throw new InputError("此项目存在未完成、暂停或阻塞的自动化队列；请先在原任务控制中处理，不绕过队列");
  const a=await all<{n:number}>(db,"SELECT count(*) n FROM archive_jobs WHERE resource_id=? AND state IN ('dispatching','submitted','unknown')",id);
  if(a[0].n)throw new InputError("已有归档任务待确认，请先核对实际状态");
@@ -92,6 +103,19 @@ export async function recoveryEvidence(env:Env,id:number,kind:string,runId:numbe
  if(!positive(run.run_attempt)||typeof run.head_sha!=="string"||! /^[a-f0-9]{40}$/.test(run.head_sha)||typeof run.updated_at!=="string")throw new InputError("恢复运行元数据异常");
  const jobs=await get("/actions/runs/"+runId+"/attempts/"+run.run_attempt+"/jobs?per_page=20");
  const expected=kind==="git"?["Check exact private mirror identity","Verify Git objects and branch/tag refs offline"]:["Test recovery safeguards","Restore from private archive and verify every byte"];
- if(!Array.isArray(jobs.jobs)||jobs.total_count!==1||jobs.jobs.length!==1||jobs.jobs[0].conclusion!=="success"||!Array.isArray(jobs.jobs[0].steps)||!expected.every(name=>jobs.jobs[0].steps.some((s:any)=>s.name===name&&s.conclusion==="success")))throw new InputError("恢复步骤证据未完整确认");
- return {state:"workflow_passed",kind,source:t.source,target:t.target,tag,runId,attempt:run.run_attempt,sha:run.head_sha,checkedAt:run.updated_at,url:"https://github.com/OpenSource-Vault/vault-sync/actions/runs/"+runId,note:"已核对指定历史恢复工作流及成功步骤；不代表当前远端状态或其他附件已恢复"};
+ const job=Array.isArray(jobs?.jobs)&&jobs.total_count===1&&jobs.jobs.length===1?jobs.jobs[0]:null;
+ if(job?.run_id!==runId||job.run_attempt!==run.run_attempt||job.head_sha!==run.head_sha||job.status!=="completed"||job.conclusion!=="success"||!Array.isArray(job.steps))
+  throw new InputError("恢复作业与运行编号、尝试次数或提交不匹配");
+ let previous=0;
+ for(const name of expected){
+  const matches=job.steps.filter((s:any)=>s?.name===name),step=matches[0];
+  if(matches.length!==1||step.status!=="completed"||step.conclusion!=="success"||!positive(step.number)||step.number<=previous)
+   throw new InputError("恢复步骤证据未完整确认");
+  previous=step.number;
+ }
+ // A rerun keeps its run ID. Do not attribute the previous attempt to a rerun.
+ const current=await get("/actions/runs/"+runId);
+ if(current?.id!==runId||current.run_attempt!==run.run_attempt||current.head_sha!==run.head_sha||current.status!=="completed"||current.conclusion!=="success")
+  throw new InputError("恢复运行已变化，请重新核对最新尝试");
+ return {state:"workflow_passed",kind,source:t.source,target:t.target,tag,runId,attempt:run.run_attempt,sha:run.head_sha,checkedAt:run.updated_at,url:"https://github.com/OpenSource-Vault/vault-sync/actions/runs/"+runId+"/attempts/"+run.run_attempt,note:"已核对指定历史恢复工作流及成功步骤；不代表当前远端状态或其他附件已恢复"};
 }

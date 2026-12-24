@@ -12,7 +12,7 @@ process.on("exit",()=>fs.rmSync(out,{recursive:true,force:true}));
 const a="a".repeat(40),b="b".repeat(40);
 async function fixture(t,backup=true){
   const raw=new DatabaseSync(":memory:");t.after(()=>raw.close());
-  for(const name of ["0002_resources.sql","0003_mirror_jobs.sql","0004_mirror_monitor.sql"])raw.exec(fs.readFileSync(path.join(__dirname,"../migrations",name),"utf8"));
+  for(const name of ["0002_resources.sql","0003_mirror_jobs.sql","0012_automation.sql","0004_mirror_monitor.sql"])raw.exec(fs.readFileSync(path.join(__dirname,"../migrations",name),"utf8"));
   const db={prepare(q){return {bind(...v){return {async run(){return {success:true,meta:{changes:Number(raw.prepare(q).run(...v).changes)}}},async all(){return {success:true,results:raw.prepare(q).all(...v)}}}}}}};
   await register(db,{url:"https://github.com/example/project",mode:"mirror"});
   const target=await targetFor("example/project");

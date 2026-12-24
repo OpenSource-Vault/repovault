@@ -149,11 +149,12 @@ export async function indexCompare(env:Env,base:unknown,other:unknown){
 export async function indexRestore(env:Env,input:unknown){
  if(!input||typeof input!=="object"||Array.isArray(input))throw new InputError("请先预检快照");
  const x=input as Record<string,unknown>;
- if(Object.keys(x).length!==2||typeof x.confirm!=="string"||!SHA.test(x.confirm))throw new InputError("请确认原始快照校验值");
+ if(Object.keys(x).some(k=>!["confirm","digest","planSha256"].includes(k))||typeof x.confirm!=="string"||!SHA.test(x.confirm)
+  ||(x.planSha256!==undefined&&(typeof x.planSha256!=="string"||!SHA.test(x.planSha256))))throw new InputError("请确认原始快照校验值");
  const t=token(env);await identity(t);
  const item=await getSnapshot(t,digestValue(x.digest));
  if(item.sha256!==x.confirm)throw new InputError("快照校验值已变化，请重新预检");
- return restoreBackup(env.DB!,{backup:item.backup,confirm:x.confirm});
+ return restoreBackup(env.DB!,{backup:item.backup,confirm:x.confirm,planSha256:x.planSha256});
 }
 
 export async function saveInventory(env:Env&{GITHUB_READ_TOKEN?:string;GITHUB_MIRROR_ADMIN_TOKEN?:string},input:unknown){

@@ -1,5 +1,41 @@
 # RepoVault · 开发冻结状态与下次开发入口
 
+## 2026-12-24 · 已正式冻结开发
+
+**生效范围**　项目所有者已决定暂停 RepoVault 的开发，直至其明确要求恢复。冻结期间保留现有站点、服务、数据、Cloudflare Access、账户权限及已授权任务和调度。既有任务仍可能正常写入数据。本次冻结不新增业务任务，不部署生产、不正式发行、不归档仓库。
+
+| 基线 | 冻结时的核对结果 |
+| --- | --- |
+| 代码 | [`46ebbe2653ef0d63bb1ff664127faf7e52c2caad`](https://github.com/OpenSource-Vault/repovault/commit/46ebbe2653ef0d63bb1ff664127faf7e52c2caad) |
+| Git 文件树 | `ed6327ff196d482a1f21d48c0e2d21a5e51ce22f` |
+| main | [`a9162e28d610cae9ad9c4cf878c853992eb60eb0`](https://github.com/OpenSource-Vault/repovault/commit/a9162e28d610cae9ad9c4cf878c853992eb60eb0) 已包含在冻结代码中。已从 main 向开发分支核对同步，无需合并提交，main 保持不变。 |
+| 分支和评审 | 保留 [`codex/repovault-resume`](https://github.com/OpenSource-Vault/repovault/tree/codex/repovault-resume) 和[草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42)。记录本次冻结的文档提交位于代码基线之后。 |
+| 离线交接 | `RepoVault-PR42-46ebbe2-handover.zip` 的 SHA-256 为 `879e3168882b5dd78141f32c3338a3f1b413689bfde361898282d9246ef2445a`。此包在冻结决定前生成，包内状态说明以本记录为准。 |
+
+### 冻结代码的验证证据
+
+以下记录对应 [`46ebbe2`](https://github.com/OpenSource-Vault/repovault/commit/46ebbe2653ef0d63bb1ff664127faf7e52c2caad)。冻结文档提交的检查由 GitHub 单独记录。
+
+- [综合检查](https://github.com/OpenSource-Vault/repovault/actions/runs/51611763245) 通过，213 项测试全部通过。Git、发行附件、双本地 D1 和 SQL 副本使用隔离数据。
+- [浏览器](https://github.com/OpenSource-Vault/repovault/actions/runs/51611762984)、[匿名 Access 探测](https://github.com/OpenSource-Vault/repovault/actions/runs/51611763156)及 [Workers Builds](https://github.com/OpenSource-Vault/repovault/runs/159525758075) 通过。
+- [iOS 第二次运行](https://github.com/OpenSource-Vault/repovault/actions/runs/51611763031/attempts/2) 通过。首次因未分配执行器而取消。重跑使用 Xcode 16.4，Swift 测试 11/11，模拟器及 arm64 未签名编译和 IPA 回读校验通过。部署和发布均跳过。
+
+### 待验收事项
+
+以下保留为交接信息，不启动额外操作。恢复开发前须取得项目所有者的明确指令，之后按[交接说明](FINAL-HANDOVER-2.0.md)核对实际状态及[开发记录](DEVELOPMENT.md)。
+
+| 剩余验收 | 操作与通过依据 |
+| --- | --- |
+| 生产与预览 | 在 Cloudflare 核对实际构建命令、预览基础配置和分支绑定，确认无生产 D1、密钥或调度。核对正式 Worker 版本、流量、Access 与账户登录。匿名跳转只证明入口受拦截。 |
+| 手机与平板 | 用受信签名安装 [SwiftUI + WKWebView 容器](../ios/README.md)。在 iPhone、iPad 和独立 PWA 检查登录续期、键盘、旋转及分屏、分享、断网重连和返回后的筛选。 |
+| 真实恢复 | 经授权后将已有镜像的分支、标签及发行附件恢复到隔离目录，逐项核对提交和摘要。将生产 D1 副本导入无调度、无外连的独立环境，核对表结构、行数、外键及抽样数据。业务快照和私人知识分别验收，禁止重放历史任务。 |
+| 月度目录 | 首次计划在 2027 年 1 月。届时按真实执行记录、索引提交和人工编辑保留情况验收。 |
+| 正式发布 | 合并可能触发生产构建。另行批准后按[上线与回滚](DEPLOYMENT.md)执行。历史发行及热修工作流仍需在复用前单独审阅。 |
+
+---
+
+## 2026-12-03 · 历史冻结记录（以下保留原文）
+
 **冻结日期：2026-12-03。状态：暂停功能开发（维护运行，非停服、非 GitHub Archive）。**
 
 用户决定暂停项目，直至明确要求恢复开发。保留生产站点、已有授权、任务调度、历史记录、所有镜像与归档、发行标签、数据库及原有访问控制。冻结期间不自动开展新版本、不增加后台任务、不更改 Secrets、不停用站点、不改变仓库可写状态。正常既有任务仍可能更新业务数据及索引；这里的冻结是开发基线，而非数据的时间点备份。

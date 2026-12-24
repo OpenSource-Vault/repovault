@@ -2,10 +2,25 @@ name: Verify and deploy RepoVault
 on:
   pull_request:
     branches: [main]
-  workflow_dispatch:
+  workflow_call:
     inputs:
       deploy:
-        description: "Deploy to Cloudflare (public routes remain disabled)"
+        type: boolean
+        default: false
+      expected_sha:
+        type: string
+        required: true
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: "Reviewed main commit SHA (required for fallback deploy)"
+        type: string
+        default: ""
+      deploy:
+        description: "Fallback only after confirming Workers Builds is paused and Access is enabled"
         type: boolean
         default: false
 permissions:
@@ -18,12 +33,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+          package-manager-cache: false
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
@@ -35,22 +51,51 @@ jobs:
         run: npm run build:check
         env:
           WRANGLER_SEND_METRICS: "false"
+      - name: Validate version packaging without a remote upload
+        run: npm run build:version:check
+        env:
+          WRANGLER_SEND_METRICS: "false"
+      - name: Verify closed preview against loopback only
+        run: node tests/preview-isolation.mjs
+        env:
+          WRANGLER_SEND_METRICS: "false"
+      - name: Restore synthetic Git mirror and Release files offline
+        run: node tests/restore-artifacts.mjs
+      - name: Restore synthetic snapshots into isolated local D1
+        run: |
+          node tests/restore-d1.mjs
+          node tests/restore-clone.mjs
+        env:
+          WRANGLER_SEND_METRICS: "false"
+      - name: Verify compiled application and queue controls in isolation
+        run: node scripts/check-production.mjs --bundle
   deploy:
     needs: verify
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+          package-manager-cache: false
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
-      - name: Deploy private Worker
+      - name: Check reviewed revision, binding and Access before fallback
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          node scripts/check-routing.mjs
+      - name: Deploy Access-protected Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -60,6 +105,8 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test "$CLOUDFLARE_ACCOUNT_ID" = "3513e6198b9b6ee0cd6f6c6400f4c93e"
-          grep -qx 'workers_dev = false' wrangler.toml
+          grep -qx 'workers_dev = true' wrangler.toml
           grep -qx 'preview_urls = false' wrangler.toml
           npm run deploy
+      - name: Recheck Access after fallback
+        run: node scripts/check-routing.mjs

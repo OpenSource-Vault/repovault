@@ -1,14 +1,35 @@
+import {dispatchGuard,failureHint,findRun,JobLookupError,verifyWorkflow,terminalResult,verifyPublishedRun,confirmPublishedRun,type CompletedRun} from "./workflow-runs";
 import {publicGithub,githubFailure} from "./public-github";
 import {Database,InputError} from "./resources";
 import {inspectTarget} from "./targets";
 const BASE="https://api.github.com/repos/OpenSource-Vault/vault-sync/actions";
-type Job={id:string;resource_id:number;source:string;target:string;publish:number;state:string;run_id:number|null;conclusion:string|null;archive_url:string|null;release_id:number|null;asset_id:number|null};
+type Job={created_at:string;id:string;resource_id:number;source:string;target:string;publish:number;state:string;run_id:number|null;conclusion:string|null;archive_url:string|null;release_id:number|null;asset_id:number|null};
 type Env={DB?:Database;GITHUB_ACTIONS_TOKEN?:string;GITHUB_READ_TOKEN?:string;GITHUB_MIRROR_ADMIN_TOKEN?:string};
 async function all<T>(db:Database,sql:string,...args:(string|number)[]){const q=await db.prepare(sql).bind(...args).all<T>();if(!q.success)throw Error("Archive DB read failed");return q.results;}
 async function write(db:Database,sql:string,...args:(string|number)[]){const q=await db.prepare(sql).bind(...args).run();if(!q.success)throw Error("Archive DB write failed");return q.meta.changes;}
 function headers(token:string){token=token.trim();if(!/^[A-Za-z0-9_-]{20,1024}$/.test(token))throw new InputError("Invalid token format");return {Authorization:"Bearer "+token,Accept:"application/vnd.github+json","Content-Type":"application/json","User-Agent":"RepoVault","X-GitHub-Api-Version":"2022-11-28"};}
-async function get(url:string,token:string){const response=await fetch(url,{headers:headers(token),redirect:"manual",signal:AbortSignal.timeout(15000)});if(!response.ok)throw new InputError("GitHub 查询失败 (HTTP "+response.status+")");return response;}
+async function get(url:string,token:string){
+ const response=await fetch(url,{headers:headers(token),redirect:"manual",signal:AbortSignal.timeout(15000)})
+  .catch(()=>{throw new JobLookupError("归档查询网络异常，请稍后核对原请求");});
+ if(!response.ok)throw new JobLookupError(failureHint(response));
+ return response;
+}
+// A manual rerun may start during the queue's retry delay. Re-read the
+// original workflow, even when a partial manifest is already recorded.
+export async function confirmFailedArchive(token:string,id:string,runId:number,conclusion:string){
+ const read=(url:string)=>get(url,token);
+ const run=await (await read(BASE+"/runs/"+runId)).json() as CompletedRun;
+ if(run?.id!==runId||run.display_title!=="RepoVault archive "+id||run.status!=="completed"||
+    !["failure","timed_out"].includes(conclusion)||run.conclusion!==conclusion)
+  throw new JobLookupError("原归档运行 #"+runId+" 已变化或正在重跑，请核对原请求，已停止续备");
+ verifyPublishedRun(run,"release-archive");
+ await confirmPublishedRun(run,"release-archive",read);
+}
+
 export async function listArchives(db:Database){return all<Job>(db,"SELECT * FROM archive_jobs ORDER BY rowid DESC LIMIT 100");}
+// Match the durable queue reservation in migration 0018 at preflight and
+// again at insertion. Deletion alone never releases an outstanding request.
+export const RECOVERY_QUEUE_BLOCKER="state<>'completed' AND (deleted_at=0 OR job_id<>'' OR phase='target' OR lock_id<>'')";
 export async function submitArchive(env:Env,input:unknown,requestId?:string,requireIdleQueue=false){
  const db=env.DB!;
  if(!input||typeof input!=="object"||Array.isArray(input))throw new InputError("Invalid archive request");
@@ -26,17 +47,27 @@ export async function submitArchive(env:Env,input:unknown,requestId?:string,requ
  if(!backed.length)throw new InputError("先完成正式 Git 镜像");
  const h=headers(env.GITHUB_ACTIONS_TOKEN),id=requestId??crypto.randomUUID();
  if(!/^[0-9a-f-]{36}$/.test(id))throw new InputError("Invalid request ID");
- const inserted=await write(db,"INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,release_id,asset_id) SELECT ?,id,?,?,?,'dispatching',NULLIF(?,0),NULLIF(?,0) FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=?"+(requireIdleQueue?" AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE resource_id=resources.id AND state<>'completed')":"")+" ON CONFLICT DO NOTHING",id,t.source,t.target,x.publish?1:0,release,asset,x.resourceId,"https://github.com/"+t.source);
+ const inserted=await write(db,"INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,release_id,asset_id) SELECT ?,id,?,?,?,'dispatching',NULLIF(?,0),NULLIF(?,0) FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=?"+(requireIdleQueue?" AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE resource_id=resources.id AND "+RECOVERY_QUEUE_BLOCKER+")":"")+dispatchGuard(requestId)+" ON CONFLICT DO NOTHING",id,t.source,t.target,x.publish?1:0,release,asset,x.resourceId,"https://github.com/"+t.source,...(requestId?[requestId]:[]));
  if(!inserted)throw new InputError("已有活动归档或资源已变更");
- let state="unknown",runId=0;
+ let state="unknown",runId=0,detail="";
  try{
   const res=await fetch(BASE+"/workflows/release-archive.yml/dispatches",{method:"POST",headers:h,redirect:"manual",signal:AbortSignal.timeout(15000),body:JSON.stringify({ref:"main",return_run_details:true,inputs:{source:t.source,target:t.target,publish:x.publish,request_id:id,release_id:release?String(release):"",asset_id:asset?String(asset):"",batch_ids:batch.join(","),original_names:true}})});
   if(res.status===204)state="submitted";
   else if(res.status===200){const data=await res.json() as {workflow_run_id?:number};if(Number.isSafeInteger(data.workflow_run_id)&&data.workflow_run_id!>0){runId=data.workflow_run_id!;state="submitted";}}
-  else if([400,401,403,404,422].includes(res.status))state="rejected";
+  else {
+      detail=failureHint(res);
+      if([400,401,403,404,422].includes(res.status))state="rejected";
+    }
  }catch{/* uncertain dispatch; do not retry */}
- await write(db,"UPDATE archive_jobs SET state=?,run_id=NULLIF(?,0),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='dispatching'",state,runId,id);
- return {id,state,run_id:runId||null};
+ const persisted=await write(db,"UPDATE archive_jobs SET state=?,run_id=NULLIF(?,0),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='dispatching'",state,runId,id);
+  // Reconciliation can finish while the dispatch response is still in flight.
+  if(!persisted){
+    const [saved]=await all<Job>(db,"SELECT * FROM archive_jobs WHERE id=?",id);
+    if(!saved||!saved.run_id||saved.state==="dispatching"||(runId&&saved.run_id!==runId))
+      throw new JobLookupError("派发回执与当前记录不符，请核对原请求，禁止重发");
+    return {id:id,state:saved.state,run_id:saved.run_id,detail:"原请求已由其他核对更新，请查看运行 #"+saved.run_id};
+  }
+ return {id,state,run_id:runId||null,detail:detail||(state==="unknown"?"提交结果未知，请核对原请求，勿重复提交":"")};
 }
 export async function refreshArchive(env:Env,id:string){
  const db=env.DB!,token=env.GITHUB_ACTIONS_TOKEN;
@@ -46,31 +77,35 @@ export async function refreshArchive(env:Env,id:string){
  if(j.state==="rejected"||(j.state==="completed"&&(!j.publish||j.archive_url)))return j;
  let runId=j.run_id;
  if(!runId){
-  const response=await get(BASE+"/workflows/release-archive.yml/runs?event=workflow_dispatch&per_page=100",token);
-  const data=await response.json() as {workflow_runs?:{id:number;display_title:string}[]};
-  if(!Array.isArray(data.workflow_runs))throw Error("Invalid workflow list");
-  const found=data.workflow_runs.filter(x=>x.display_title==="RepoVault archive "+id);
-  if(found.length!==1||!Number.isSafeInteger(found[0].id)||found[0].id<1)return j;
-  runId=found[0].id;
- }
- const response=await get(BASE+"/runs/"+runId,token);
- const run=await response.json() as {id:number;display_title:string;status:string;conclusion:string|null;run_attempt:number};
+    runId=await findRun("release-archive","RepoVault archive "+id,url=>get(url,token),j.created_at);
+    if(!runId)return j;
+  }
+  const response=await get(BASE+"/runs/"+runId,token);
+ const run=await response.json() as CompletedRun;
  if(run.id!==runId||run.display_title!=="RepoVault archive "+id)throw Error("Archive run identity mismatch");
- const done=run.status==="completed";
+ verifyWorkflow(run,"release-archive");
+  const done=run.status==="completed",conclusion=terminalResult(run);
  let archive="";
- if(done&&j.publish&&env.GITHUB_READ_TOKEN&&Number.isSafeInteger(run.run_attempt)&&run.run_attempt>0){
+ if(done&&j.publish)verifyPublishedRun(run,"release-archive");
+ if(done&&j.publish&&env.GITHUB_READ_TOKEN){
   try{
    const t=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,j.resource_id);
    if(t.state==="ready"&&t.target===j.target&&t.source===j.source){
     const tag="repovault-archive-"+runId+"-"+run.run_attempt;
     const res=await get("https://api.github.com/repos/OpenSource-Vault/"+j.target+"/releases/tags/"+tag,env.GITHUB_READ_TOKEN);
-    const release=await res.json() as {tag_name:string;draft:boolean;assets?:{name:string;digest?:string;state?:string}[]};
-    if(release.tag_name===tag&&release.draft===false&&Array.isArray(release.assets)&&release.assets.some(a=>a.name==="manifest.json"&&a.state==="uploaded"&&/^sha256:[0-9a-f]{64}$/.test(a.digest||"")))archive="https://github.com/OpenSource-Vault/"+j.target+"/releases/tag/"+tag;
+    const release=await res.json() as {id:number;tag_name:string;draft:boolean;assets?:{id:number;size:number;name:string;digest?:string;state?:string}[]};
+    const manifests=Array.isArray(release.assets)?release.assets.filter(a=>a.name==="manifest.json"):[];
+    const m=manifests[0];
+    if(Number.isSafeInteger(release.id)&&release.id>0&&release.tag_name===tag&&release.draft===false&&
+       manifests.length===1&&Number.isSafeInteger(m.id)&&m.id>0&&Number.isSafeInteger(m.size)&&m.size>0&&
+       m.state==="uploaded"&&typeof m.digest==="string"&&/^sha256:[0-9a-f]{64}$/.test(m.digest))
+     archive="https://github.com/OpenSource-Vault/"+j.target+"/releases/tag/"+tag;
    }
   }catch{/* execution success is distinct from artifact confirmation */}
  }
- const conclusion=done?(run.conclusion||"unknown"):"";
- await write(db,"UPDATE archive_jobs SET state=?,run_id=?,conclusion=NULLIF(?,''),archive_url=COALESCE(NULLIF(?,''),archive_url),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state IN ('dispatching','submitted','unknown','completed')",done?"completed":"submitted",runId,conclusion,archive,id);
+ if(done&&j.publish)await confirmPublishedRun(run,"release-archive",url=>get(url,token));
+ const changed=await write(db,"UPDATE archive_jobs SET state=?,run_id=?,conclusion=NULLIF(?,''),archive_url=COALESCE(NULLIF(?,''),archive_url),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state=? AND archive_url IS NULL AND (run_id IS NULL OR run_id=?)",done?"completed":"submitted",runId,conclusion,archive,id,j.state,runId);
+  if(!changed)throw new JobLookupError("任务已更新，请刷新后核对");
  return {...j,state:done?"completed":"submitted",run_id:runId,conclusion:conclusion||null,archive_url:archive||j.archive_url};
 }
 

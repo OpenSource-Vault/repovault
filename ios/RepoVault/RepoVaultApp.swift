@@ -19,7 +19,7 @@ struct RootView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Button { browser.back() } label: {
-                    Image(systemName: "chevron.left").frame(width: 40, height: 44)
+                    Image(systemName: "chevron.left").frame(width: 44, height: 44)
                 }
                 .disabled(!browser.canGoBack)
                 .accessibilityLabel("返回网页历史")
@@ -52,7 +52,7 @@ struct RootView: View {
             if browser.offline {
                 HStack(spacing: 8) {
                     Image(systemName: "wifi.slash")
-                    Text("当前离线，页面可能已过时。").font(.caption)
+                    Text("当前离线，页面可能已过时。联网后可从菜单重新打开首页。").font(.caption)
                     Spacer()
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
