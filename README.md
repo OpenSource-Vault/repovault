@@ -54,7 +54,7 @@ SwiftUI + WKWebView，iOS/iPadOS 16+。保留同源登录、官方 Access 认证
 
 不要提交任何真实 Token、Cookie、管理密钥、签名证书或私有导出。配置名称、最小权限、密钥长度（32–1017 字符）、90 天上限、全部应用会话撤销及轮换流程见 [最终交接](docs/FINAL-HANDOVER-2.0.md)。保留 Cloudflare Access；不得用公开入口规避。当前自动化及月度目录使用既有授权和调度；本轮没有新增 Cron、付费服务或迁移。
 
-本地开发（Node.js >=22.13）：
+本地开发（Node.js >=22.19，推荐 24）：
 
 ```sh
 npm ci

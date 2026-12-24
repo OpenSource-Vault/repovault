@@ -1302,3 +1302,43 @@ test("coverage excludes hidden queue entries but retains rolling usage and unres
  const o=await backupOverview(db);
  assert.deepEqual([o.active,o.paused,o.blocked,o.archiveActive,o.manifestPending,o.recordedArchives,o.used,o.automaticRemaining],[1,1,1,1,1,0,1,9]);
 });
+
+test("archive retry rechecks the latest owned failed run after backoff before reserving another dispatch",async t=>{
+ const {db,raw}=fixture(t),{automationAction}=require(path.join(out,"automation.js"));
+ const env={DB:db,GITHUB_ACTIONS_TOKEN:"actions-token-123456789012345",GITHUB_MIRROR_ADMIN_TOKEN:"admin-token-123456789012345",GITHUB_READ_TOKEN:"read-token-123456789012345"};
+ const input={url:"https://github.com/example/retry",strategy:"full",retryLimit:1};
+ const p=await automationAction(env,{...input,action:"preview"});
+ const q=await automationAction(env,{...input,action:"enqueue",confirm:p.target,accept:true});
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,conclusion,run_id) VALUES('code',?,?,?,1,'completed','success',12)").run(q.resource_id,q.source,q.target);
+ raw.prepare("INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,conclusion,run_id,archive_url) VALUES('first',?,?,?,1,'completed','failure',13,'partial')").run(q.resource_id,q.source,q.target);
+ raw.prepare("UPDATE automation_queue SET phase='archive',job_id='',state='retry',retries=1,next_at=0 WHERE id=?").run(q.id);
+ const repo={id:123,full_name:"OpenSource-Vault/"+p.target,private:true,fork:false,archived:false,disabled:false,description:"RepoVault source: "+p.source};
+ const failed={...identity("release-archive"),id:13,status:"completed",conclusion:"failure",run_attempt:1,display_title:"RepoVault archive first"};
+ let reads=[],posts=0;
+ const old=global.fetch;t.after(()=>global.fetch=old);
+ global.fetch=async(url,opt={})=>{
+  if(opt.method==="POST"){posts++;return Response.json({workflow_run_id:14});}
+  if(url.endsWith("/actions/permissions"))return Response.json({enabled:false});
+  if(url.endsWith("/runs/13"))return Response.json(reads.shift());
+  if(url.endsWith("/"+p.target))return Response.json(repo);
+  throw Error("Unexpected request "+url);
+ };
+ const act=action=>automationAction(env,{action,id:q.id,confirm:q.target});
+ const blocked=async reason=>{
+  const result=await act("tick");assert.equal(result.state,"blocked");assert.match(result.detail,reason);
+  assert.equal(posts,0);assert.equal(result.job_id,"");assert.equal(reads.length,0);
+  assert.equal((await act("reconcile")).state,"ready");
+ };
+ await blocked(/缺少/);
+ raw.prepare("INSERT INTO automation_attempts(job_id,queue_id,created_at) VALUES('first',?,10)").run(q.id);
+ raw.exec("UPDATE archive_jobs SET release_id=91 WHERE id='first'");
+ await blocked(/缺少/);
+ raw.exec("UPDATE archive_jobs SET release_id=NULL WHERE id='first'");
+ reads=[{...failed,status:"in_progress",conclusion:null,run_attempt:2}];await blocked(/重跑/);
+ reads=[{...failed,conclusion:"success",run_attempt:2}];await blocked(/重跑/);
+ reads=[failed,{...failed,run_attempt:2}];await blocked(/核对期间/);
+ assert.equal(raw.prepare("SELECT count(*) n FROM automation_attempts").get().n,1);
+ reads=[failed,failed];const result=await act("tick");
+ assert.equal(result.state,"waiting");assert.equal(posts,1);assert.equal(reads.length,0);
+ assert.equal(raw.prepare("SELECT count(*) n FROM automation_attempts").get().n,2);
+});

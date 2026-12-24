@@ -69,15 +69,36 @@ jobs:
           path: ios/build/
           if-no-files-found: error
           retention-days: 14
-      - name: Read back candidate without publishing
+      - &download-candidate
+        name: Download the original candidate ZIP
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: RepoVault-iOS-unsigned
           path: ${{ runner.temp }}/downloaded-candidate
+          skip-decompress: true
+          digest-mismatch: error
+      - &extract-candidate
+        name: Validate and unpack only the three expected files
+        run: |
+          set -euo pipefail
+          python3 -I - "$RUNNER_TEMP/downloaded-candidate" <<'PY'
+          import pathlib, sys, zipfile
+          files = list(pathlib.Path(sys.argv[1]).iterdir())
+          if len(files) != 1 or files[0].is_symlink() or not files[0].is_file():
+              raise SystemExit("Expected one downloaded candidate archive")
+          expected = ["RepoVault-1.7.0-rc.3-unsigned.ipa", "SHA256SUMS.txt", "SOURCE-COMMIT.txt"]
+          with zipfile.ZipFile(files[0]) as archive:
+              if sorted(archive.namelist()) != sorted(expected):
+                  raise SystemExit("Unexpected or duplicate candidate entries")
+              out = pathlib.Path("candidate")
+              out.mkdir()
+              for name in expected:
+                  (out / name).write_bytes(archive.read(name))
+          PY
       - name: Verify downloaded IPA and source
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/downloaded-candidate"
+          cd candidate
           cmp SOURCE-COMMIT.txt "$GITHUB_WORKSPACE/ios/build/SOURCE-COMMIT.txt"
           cmp SHA256SUMS.txt "$GITHUB_WORKSPACE/ios/build/SHA256SUMS.txt"
           test "$(cat SOURCE-COMMIT.txt)" = "$GITHUB_SHA"
@@ -91,10 +112,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: RepoVault-iOS-unsigned
-          path: candidate
+      - *download-candidate
+      - *extract-candidate
       - name: Publish separate unsigned iOS prerelease
         env:
           GH_TOKEN: ${{ github.token }}

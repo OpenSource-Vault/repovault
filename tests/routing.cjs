@@ -90,6 +90,9 @@ test("current PR jobs pin reviewed Node 24 actions and keep publishing manual",(
  const ios=workflow("ios-candidate"),[build,publish]=ios.split("\n  publish:");
  assert.match(build,/actions\/upload-artifact@[\s\S]+actions\/download-artifact@[\s\S]+shasum -a 256 -c SHA256SUMS.txt/);
  assert.doesNotMatch(build,/contents: write|gh release create/);
+ assert.match(build,/&download-candidate[\s\S]+skip-decompress: true\s+digest-mismatch: error/);
+ assert.match(build,/&extract-candidate[\s\S]+sorted\(archive.namelist\(\)\) != sorted\(expected\)/);
+ assert.match(publish,/\*download-candidate\s+- \*extract-candidate[\s\S]+sha256sum -c SHA256SUMS.txt/);
  assert.ok(publish.includes("github.event_name == 'workflow_dispatch' && inputs.publish_candidate && github.ref == 'refs/heads/main'"));
  assert.ok(workflow("verify-deploy").includes("github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'"));
 });

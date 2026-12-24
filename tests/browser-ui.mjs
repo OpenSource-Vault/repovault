@@ -63,7 +63,7 @@ const server=createServer((req,res)=>{
  if(url.pathname==="/api/recovery-evidence")return response({state:"workflow_passed",runId:Number(url.searchParams.get("run")),kind:url.searchParams.get("kind"),tag:url.searchParams.get("tag"),sha:"a".repeat(40),source:"example/covered",target:"mirror-example-covered",note:"历史恢复步骤通过，不代表当前完整性",checkedAt:"2026-12-03T00:00:00Z",attempt:1,url:"https://github.com/OpenSource-Vault/vault-sync/actions/runs/123/attempts/1"});
 
  if(url.pathname.endsWith("/operations"))return response({operations:[]});
- if(url.pathname.endsWith("/identity"))return response({kind:"source_visible",reason:"发现源码或工程文件",fileCount:5,sourceFiles:3,sha:"a".repeat(40),branch:"main",latest:null});
+ if(url.pathname.endsWith("/identity"))return response({source:row.upstream_url.slice("https://github.com/".length),kind:"source_visible",reason:"发现源码或工程文件",fileCount:5,sourceFiles:3,sha:"a".repeat(40),branch:"main",latest:null});
  if(url.pathname.endsWith("/metadata"))return response({metadata:row});
  if(url.pathname==="/sw.js")return response("","text/javascript");
  if(url.pathname.startsWith("/api/"))return response({});
@@ -74,6 +74,103 @@ const engine=process.env.UI_ENGINE==="webkit"?webkit:chromium;
 const browser=await engine.launch({headless:true});
 const base="http://127.0.0.1:"+server.address().port;
 // Local feeds only. A failing mirror read must leave archive history usable.
+async function profileAndArchiveFlow(page,width,check){
+ let wrongProfile=true;
+ await page.route("**/api/resources/1/identity",r=>r.fulfill({json:{
+  source:wrongProfile?"example/different":"example/swift-notes",kind:"source_visible",fileCount:160,sourceFiles:96,branch:"main",sha:"9abcde".repeat(6)+"aa21",
+  reason:"发现源码或工程文件，仍需核对许可证。",latest:{tag:"v3.2.1",assets:4,prerelease:true}
+ }}));
+ await page.locator('button[data-page="home"]').click();
+ await page.locator("#home-recent").getByText("example/swift-notes").click();
+ const profile=page.locator(".resource-profile:visible");
+ await profile.waitFor();await page.evaluate(()=>window.scrollTo(0,0));await check("resource");
+ const layout=await profile.evaluate(node=>{
+  const [a,b]=Array.from(node.querySelectorAll(".detail-group"),n=>n.getBoundingClientRect());
+  return {sameRow:Math.abs(a.top-b.top)<2,difference:Math.abs(a.width-b.width),
+   hero:node.querySelector(".detail-hero").offsetWidth,available:node.clientWidth};
+ });
+ assert.equal(layout.sameRow,width>=760);
+ assert.ok(layout.difference<=2&&layout.hero>=layout.available-2);
+ await profile.getByRole("button",{name:"识别仓库类型"}).click();
+ await profile.getByText(/项目身份或文件统计变化/).waitFor();
+ assert.equal(await profile.locator(".profile-chart").count(),0);
+ wrongProfile=false;
+ await profile.getByRole("button",{name:"识别仓库类型"}).click();
+ await profile.getByRole("heading",{name:"可见源码 / 工程文件"}).waitFor();
+ await profile.getByText("160 个文件").waitFor();
+ assert.equal(await profile.locator(".profile-chart span").evaluateAll(ns=>ns.map(n=>n.style.flexGrow).join(",")),"96,64");
+ await profile.locator(".profile-identity").evaluate(n=>n.scrollIntoView({block:"center"}));
+ await check("identity");
+ await page.unroute("**/api/resources/1/identity");
+ const source="example/swift-notes",project={source,target:"mirror-example-swift-notes",resource_id:1};
+ const versions=Array.from({length:22},(_,i)=>({id:500-i,tag:"v3."+Math.floor((21-i)/4)+"."+(21-i)%4,name:["离线同步与搜索","阅读模式","平板布局","常规更新"][i%4],published:"2026-12-"+(24-i)}));
+ const assets=["SwiftNotes-Universal.ipa","SwiftNotes-iPad.zip","Documents.tar.gz","Source-"+"x".repeat(76)+".zip","notes.md"].map((name,i)=>({
+  id:80+i,name,size:[384,128,620,512,0][i]*1048576,digest:i%2?null:"a".repeat(64)
+ }));
+ let wrong=false;
+ await page.route("**/api/archive-projects?*",r=>r.fulfill({json:{projects:[project],nextOffset:null}}));
+ await page.route("**/api/archive-catalog/1?*",r=>{
+  const q=new URL(r.request().url()).searchParams,n=Number(q.get("page")),release=Number(q.get("release"));
+  if(q.has("latest"))return r.fulfill({json:{source,latest:versions[0]}});
+  if(release)return r.fulfill({json:{source,release:wrong?1:release,assets,next:null}});
+  return r.fulfill({json:{source,releases:n===1?versions.slice(0,20):versions.slice(20),next:n===1?2:null}});
+ });
+ await page.locator('button[data-page="manage"]').click();
+ const menu=page.locator("#manage-primary"),screen=page.locator("#archive-screen"),back=page.locator("#job-back");
+ if(!await menu.isVisible())await page.getByText("发行与同步",{exact:true}).click();
+ await menu.getByRole("button",{name:/发行归档/}).click();
+ await screen.getByRole("button",{name:/swift-notes/}).click();
+ await screen.getByRole("button",{name:/指定版本/}).click();
+ const boxes=screen.getByRole("checkbox");
+ await boxes.first().check();await boxes.nth(2).check();
+ await page.evaluate(()=>window.scrollTo(0,0));await check("versions");
+ await screen.getByRole("button",{name:"下一页"}).click();
+ const ver=screen.getByRole("button",{name:new RegExp("^"+versions[20].tag)});
+ await ver.waitFor();
+ await boxes.first().check();
+ await ver.click();
+ const chart=screen.getByRole("group",{name:"本页附件大小"});
+ await chart.waitFor();
+ assert.equal(await chart.locator(".page-band span").evaluateAll(ns=>ns.map(n=>n.style.flexGrow).join(",")),"4,1");
+ await check("files");
+ assert.ok(await screen.locator(".file-record").evaluateAll((cards,w)=>(Math.abs(cards[0].getBoundingClientRect().top-cards[1].getBoundingClientRect().top)<2)===(w>=760),width));
+ assert.equal(await screen.locator(".file-meter span").evaluateAll(ns=>ns.map(n=>n.style.width).join(",")),"75%,25%,100%,100%,0%");
+ assert.ok(await screen.getByRole("button",{name:/超限 Documents/}).isDisabled());
+ assert.ok(await screen.getByRole("button",{name:/备份 Source-/}).isEnabled());
+ await chart.getByRole("button",{name:/超限/}).click();
+ assert.equal(await screen.locator(".file-record:visible").count(),1);
+ await screen.getByText(/附件 #82/).click();
+ await screen.locator("pre:visible").waitFor();
+ await check("oversize");
+ await back.click();await ver.waitFor();
+ assert.ok(await boxes.first().isChecked());
+ assert.equal(await screen.locator(".version-picked button").count(),3);
+ await screen.getByRole("button",{name:"上一页"}).click();
+ await screen.getByText("第 1 页 · 20 个版本").waitFor();
+ assert.ok(await boxes.first().isChecked());
+ await screen.locator(".version-picked button").first().click();
+ assert.equal(await boxes.first().isChecked(),false);
+ if(width===390){
+  for(let i=0;i<19;i++)if(i!==2)await boxes.nth(i).check();
+  await boxes.nth(19).click();
+  assert.equal(await boxes.nth(19).isChecked(),false);
+  await screen.getByText(/已选 20 版/).waitFor();
+  assert.equal(await screen.locator(".version-picked button").count(),20);
+ }
+ await back.click();
+ await screen.getByRole("button",{name:/仅最新正式版/}).click();
+ await screen.getByRole("button",{name:"查看附件"}).click();await chart.waitFor();
+ await back.click();await screen.getByRole("button",{name:"查看附件"}).waitFor();
+ wrong=true;
+ await screen.getByRole("button",{name:"查看附件"}).click();
+ await screen.getByText(/项目或发行版本已变化/).waitFor();
+ assert.equal(await screen.locator(".file-record").count(),0);
+ assert.equal(await screen.getByRole("button",{name:/备份/}).count(),0);
+ wrong=false;await screen.getByRole("button",{name:"重新读取"}).click();await chart.waitFor();
+ await page.unroute("**/api/archive-projects?*");await page.unroute("**/api/archive-catalog/1?*");
+ await page.locator('button[data-page="settings"]').click();
+}
+
 async function discoveryAndInventoryFlow(page,width,check){
  const position=locator=>locator.evaluate(node=>window.scrollBy(0,node.getBoundingClientRect().top-94));
  const items=["swift-notes","offline-reader","layout-inspector","archive-tools","swift-search","docs"].map((name,i)=>({
@@ -361,6 +458,7 @@ async function overviewFlow(width,height,scheme){
  await page.locator('button[data-page="settings"]').click();
  assert.equal(await page.locator("#settings-main .section-symbol").count(),6);
  await check("settings");
+ await profileAndArchiveFlow(page,width,check);
  await discoveryAndInventoryFlow(page,width,check);
  await taskAndRestoreFlow(page,width,check);
  if(width===390){

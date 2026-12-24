@@ -1,7 +1,7 @@
 import {Database,InputError,normalize,register,INSERT} from "./resources";
 import {targetFor,submitJob,refreshJob,JobLookupError} from "./jobs";
 import {inspectTarget,prepareTarget} from "./targets";
-import {submitArchive,refreshArchive,releaseCatalog} from "./archives";
+import {submitArchive,refreshArchive,releaseCatalog,confirmFailedArchive} from "./archives";
 import {AutoEnv,Policy,policy,configurePolicy,releaseFingerprint,detectChanges,terminalEvent,listEvents,markRead,processEvent,barkKey} from "./automation-support";
 type Env=AutoEnv;
 type Queue={target_visibility:"private"|"public";deleted_at:number;serial_rank:number;skipped:number;batch_id:string;batch_result:string;id:string;resource_id:number;source:string;target:string;strategy:string;retry_limit:number;phase:string;state:string;job_id:string;release_id:number;retries:number;next_at:number;lock_id:string;locked_at:number;detail:string;created_at:number;updated_at:number};
@@ -26,6 +26,17 @@ async function matchesRequest(db:Database,q:Queue){
  if(!archive&&q.phase!=="validate"&&q.phase!=="mirror")return false;
  const rows=await all(db,"SELECT j.id FROM automation_queue JOIN "+(archive?"archive_jobs":"mirror_jobs")+" j ON j.id=automation_queue.job_id WHERE automation_queue.id=? AND j.id=? AND j.resource_id=? AND j.source=? AND j.target=? AND j.publish=?"+requestScope(archive),q.id,q.job_id,q.resource_id,q.source,q.target,q.phase==="validate"?0:1);
  return rows.length===1;
+}
+const lastAttempt="(SELECT a.job_id FROM automation_attempts a WHERE a.queue_id=automation_queue.id ORDER BY a.rowid DESC LIMIT 1)";
+async function retryEvidence(db:Database,q:Queue,token:string){
+ const [prior]=await all<{id:string;run_id:number;conclusion:string}>(db,`
+  SELECT j.id,j.run_id,j.conclusion FROM automation_queue JOIN archive_jobs j ON j.id=${lastAttempt}
+  WHERE automation_queue.id=? AND j.resource_id=? AND j.source=? AND j.target=? AND j.publish=1
+  AND j.state='completed' AND j.conclusion IN ('failure','timed_out') ${requestScope(true)}`,q.id,q.resource_id,q.source,q.target);
+ if(!prior||!Number.isSafeInteger(prior.run_id)||prior.run_id<1)
+  throw new JobLookupError("缺少与本轮范围一致的失败归档记录，已停止续备");
+ await confirmFailedArchive(token,prior.id,prior.run_id,prior.conclusion);
+ return prior.id;
 }
 const failedJob=(table:"mirror_jobs"|"archive_jobs")=>`EXISTS(
  SELECT 1 FROM ${table} j WHERE j.id=automation_queue.job_id
@@ -267,7 +278,7 @@ export async function automationAction(env:Env,input:unknown){
    }
   }else if(["catalog","validate","mirror","archive"].includes(q.phase)){
    // Dispatch requires a conditional job_id reservation under this same lock.
-   await update("state='ready'","尚未保留派发编号，等待继续当前阶段");
+   await update("state='ready'",q.phase==="archive"&&q.retries>0?"等待重新核对上次失败运行，确认后才可续备":"尚未保留派发编号，等待继续当前阶段");
   }else throw new InputError("无可安全对账的远端请求，请人工检查");
   return row(db,key);
  }
@@ -362,16 +373,17 @@ async function advance(env:Env,q:Queue,background=false){
    const target=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,q.resource_id,q.target_visibility);
    if(target.state!=="ready")return finish(q.phase,"blocked","目标身份、可见性或 Actions 状态不再就绪","",q.retries);
   }
+  const prior=q.phase==="archive"&&q.retries>0?await retryEvidence(db,q,env.GITHUB_ACTIONS_TOKEN):"";
   const job=crypto.randomUUID();
   const table=q.phase==="archive"?"archive_jobs":"mirror_jobs";
   if(!db.batch)throw Error("Atomic reservation unavailable");
   // Do not issue the network request until both the claim and quota ledger commit.
   const reservation=await db.batch([
-   db.prepare("UPDATE automation_queue SET job_id=?,updated_at=? WHERE id=? AND lock_id=? AND job_id='' AND NOT EXISTS(SELECT 1 FROM "+table+" j WHERE j.resource_id=automation_queue.resource_id AND j.state IN ('dispatching','submitted','unknown')) RETURNING id").bind(job,now(),q.id,lock),
+   db.prepare("UPDATE automation_queue SET job_id=?,updated_at=? WHERE id=? AND lock_id=? AND job_id='' AND NOT EXISTS(SELECT 1 FROM "+table+" j WHERE j.resource_id=automation_queue.resource_id AND j.state IN ('dispatching','submitted','unknown')) AND (?='' OR ?="+lastAttempt+") RETURNING id").bind(job,now(),q.id,lock,prior,prior),
    db.prepare("INSERT INTO automation_attempts(job_id,queue_id,created_at) SELECT job_id,id,? FROM automation_queue WHERE id=? AND lock_id=? AND job_id=? RETURNING job_id").bind(t,q.id,lock,job)
   ]);
   if(!reservation[0]?.success||!reservation[1]?.success||!Array.isArray(reservation[0].results))throw Error("Reservation unconfirmed");
-  if(!reservation[0].results?.length)return finish(q.phase,"blocked","同一资源已有未结束的工作流，请在任务记录中先核对原请求。本次未派发。","",q.retries);
+  if(!reservation[0].results?.length)return finish(q.phase,"blocked",prior?"续备记录已变化或存在未结束的工作流，请先核对原请求。本次未派发。":"同一资源已有未结束的工作流，请在任务记录中先核对原请求。本次未派发。","",q.retries);
   q.job_id=job;
   if(reservation[1].results?.length!==1)return finish(q.phase,"blocked","请求记录未确认，请按编号核对。本次未派发。",job,q.retries);
   const request={resourceId:q.resource_id,publish:q.phase!=="validate",confirm:q.target,...(q.phase==="archive"&&q.release_id?{releaseId:q.release_id}:{})};

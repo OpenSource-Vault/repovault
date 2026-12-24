@@ -17,9 +17,9 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - name: Install browser test dependency
-        run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1
-      - name: Install Chromium
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install Chromium and WebKit
         run: npx playwright install --with-deps chromium webkit
       - name: Check offline startup with the compiled Worker
         env:

@@ -37,9 +37,19 @@ function gitDrill(compareRefs){
  git(upstream,"switch","main");
  writeFileSync(join(upstream,"sample.bin"),Buffer.from([1,2,3]));
  git(upstream,"commit","-am","update");git(upstream,"tag","v2");
+ // A release can be reachable only through its annotated tag after a
+ // temporary branch has been removed. Normal main/stable checkouts miss it.
+ git(upstream,"switch","--detach","v1");
+ const retired=Buffer.from("tag-only release\n");
+ writeFileSync(join(upstream,"retired.txt"),retired);
+ git(upstream,"add","retired.txt");git(upstream,"commit","-m","retired");
+ git(upstream,"tag","-a","retired-v1","-m","release without branch");
+ const retiredCommit=git(upstream,"rev-parse","HEAD").toString().trim();
+ git(upstream,"switch","main");
+ assert.equal(git(upstream,"branch","--contains",retiredCommit).length,0);
  const head=git(upstream,"symbolic-ref","HEAD").toString().trim();
  const expected=refs(upstream);
- assert.equal(expected.size,4);
+ assert.equal(expected.size,5);
  clone(upstream,mirror);
  git(mirror,"config","--remove-section","remote.origin");
  git(mirror,"tag","repovault-archive-1-1");
@@ -65,6 +75,9 @@ function gitDrill(compareRefs){
  assert.deepEqual(readFileSync(join(checkout,"sample.bin")),Buffer.from([1,2,3]));
  git(checkout,"checkout","--detach","v1");
  assert.deepEqual(readFileSync(join(checkout,"sample.bin")),payload);
+ git(checkout,"checkout","--detach","retired-v1");
+ assert.deepEqual(readFileSync(join(checkout,"retired.txt")),retired);
+ assert.equal(git(checkout,"rev-parse","HEAD").toString().trim(),retiredCommit);
  // A portable bundle should restore into an empty repository. Incremental
  // bundles need a base commit and must fail that independent check.
  const bundle=join(scratch,"full.bundle"),incremental=join(scratch,"delta.bundle");
@@ -98,6 +111,8 @@ function gitDrill(compareRefs){
  git(portable,"fsck","--strict","--full");
  assert.deepEqual(refs(portable),snapshot);
  assert.deepEqual(git(portable,"show","stable:stable.bin"),branchPayload);
+ assert.deepEqual(git(portable,"show","retired-v1:retired.txt"),retired);
+ assert.equal(git(portable,"rev-parse","retired-v1^{commit}").toString().trim(),retiredCommit);
  assert.deepEqual(git(portable,"show","v1:sample.bin"),payload);
  assert.equal(git(portable,"symbolic-ref","HEAD").toString().trim(),head);
  git(restored,"repack","-ad");
@@ -114,7 +129,7 @@ function gitDrill(compareRefs){
  git(restored,"update-ref","-d","refs/tags/v2");
  git(restored,"update-ref","refs/heads/stable",expected.get("refs/heads/main"));
  assert.deepEqual(compareRefs(expected,refs(restored)),{added:1,changed:1,preserved:1});
- console.log("Offline Git: fsck, 2 branches, 3 tags, HEAD, branch-only commit, full and base + incremental bundles, missing base and truncation rejected, detached checkout, missing pack, binary blob, missing and moved refs passed");
+ console.log("Offline Git: fsck, 2 branches, 4 tags, HEAD, branch-only and tag-only commits, full and base + incremental bundles, missing base and truncation rejected, detached checkout, missing pack, binary blob, missing and moved refs passed");
 }
 
 function releaseDrill({verifyManifest,archivePresentation}){
@@ -212,6 +227,13 @@ function releaseDrill({verifyManifest,archivePresentation}){
  }
  // Substitute a valid object from a different release with identical name
  // and size. File existence and size alone must not suffice for a restore.
+ // Verify by identity, independently of GitHub's response order. A
+ // matching display name does not authorize a duplicate or moved remote ID.
+ const reverse=[...assets].reverse();
+ assert.deepEqual(verify(manifest,reverse),verify(manifest));
+ const alias=structuredClone(reverse);
+ alias[1].id=alias[2].id;
+ assert.throws(()=>verify(manifest,alias));
  const firstPath=join(incoming,names[0]);
  assert.equal(again.length,payloads[0].length);
  writeFileSync(firstPath,readFileSync(join(otherDirectory,names[0])));
@@ -220,6 +242,10 @@ function releaseDrill({verifyManifest,archivePresentation}){
  assert.equal(existsSync(output),false);
  writeFileSync(firstPath,payloads[0]);
  const missing=join(incoming,names[2]),aside=join(scratch,"aside");
+ // Correctly formed zero-byte files still have a digest and an identity.
+ writeFileSync(missing,Buffer.from([0]));
+ assert.throws(restore,/SHA-256/);assert.equal(existsSync(output),false);
+ writeFileSync(missing,Buffer.alloc(0));
  renameSync(missing,aside);assert.throws(restore,/ENOENT/);assert.equal(existsSync(output),false);renameSync(aside,missing);
  restore();
  assert.throws(restore,e=>sync?e.status===1&&e.stderr.toString().includes("FileExistsError"):e.code==="EEXIST");
@@ -242,7 +268,7 @@ function releaseDrill({verifyManifest,archivePresentation}){
  renameSync(otherDirectory,join(scratch,"removed2"));
  assert.deepEqual(readFileSync(join(secondOut,"assets","8","5")),again);
  assert.deepEqual(readFileSync(join(output,"assets","7","1")),payloads[0]);
- console.log("Offline Release: 4 files, 2 releases with same filename, scope, upstream digest and cross-release substitution checked, original and legacy names, SHA-256, scope, tamper, truncation, missing and overwrite checks passed");
+ console.log("Offline Release: 4 files, 2 releases with same filename, asset order, duplicate IDs, empty file, upstream digest and cross-release substitution checked, original and legacy names, SHA-256, scope, tamper, truncation, missing and overwrite checks passed");
 }
 
 try{

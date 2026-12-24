@@ -208,7 +208,9 @@ let jobsEpoch=0, jobBusy=false, mirrorJobs=[],archiveJobs=[],jobScroll=0;
 const jobFeeds={mirror:"",archive:""},archiveChecks=new Map();
 let resourceView="menu",mirrorView="menu",jobView="menu",jobStatus="all",resourceDetail=null,mirrorDetail=null,jobDetail=null,resourcePage=0,mirrorPage=0,jobPage=0;
 let archiveEpoch=0,archiveBusy=false,wizardEpoch=0,wizardProject=null,wizardStep="projects",wizardPage=1,wizardRelease=0,wizardLabel="";
-function resetJobs(){jobFeeds.mirror=jobFeeds.archive="";archiveChecks.clear();$("job-query").value="";$("job-feed").textContent="";wizardEpoch++;wizardProject=null;wizardStep="projects";$("archive-screen").replaceChildren();mirrorJobs=[];archiveJobs=[];jobView="menu";jobDetail=null;renderJobMenu();jobsEpoch++;archiveEpoch++;archiveBusy=false;$("archive-list").replaceChildren();$("archive-notice").textContent="";jobBusy=false;$("jobs-list").replaceChildren();$("jobs-notice").textContent="";}
+let wizardOrigin="versions",wizardProjectPage=1,wizardVersionPage=1;
+const wizardPicked=new Map();
+function resetJobs(){jobFeeds.mirror=jobFeeds.archive="";archiveChecks.clear();$("job-query").value="";$("job-feed").textContent="";wizardEpoch++;wizardPicked.clear();wizardProject=null;wizardStep="projects";$("archive-screen").replaceChildren();mirrorJobs=[];archiveJobs=[];jobView="menu";jobDetail=null;renderJobMenu();jobsEpoch++;archiveEpoch++;archiveBusy=false;$("archive-list").replaceChildren();$("archive-notice").textContent="";jobBusy=false;$("jobs-list").replaceChildren();$("jobs-notice").textContent="";}
 async function jobRequest(path,body){
   const opts={headers:{},cache:"no-store"};
   if(body!==undefined){opts.method="POST";opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body);}
@@ -307,7 +309,7 @@ async function submitRelease(j,releaseId,assetId,label,batchIds=[]){
  const session=sessionEpoch;
  if(!await askAction("备份发行附件","确认有权备份 "+label+"？"+(releaseId?"单次最多512 MiB。":"按版本独立处理，全部模式最多100版、选择模式最多20版、总尝试下载4 GiB；失败版本不会影响已完成版本；相同附件通过清单核验后复用。")+"消耗 Actions 额度。目标："+j.target)||session!==sessionEpoch||!authenticated||archiveBusy)return;
  const confirmation=j.target;
- wizardEpoch++;wizardProject=null;
+ wizardEpoch++;wizardPicked.clear();wizardProject=null;
  showPage("jobs");openJobs("archive");
  archiveBusy=true;
  try{const result=await jobRequest("/api/archives",{resourceId:j.resource_id,publish:true,confirm:confirmation,releaseId,assetId,batchIds});if(session!==sessionEpoch)return;openJobs("archive");await loadArchives();if(session===sessionEpoch)$("archive-notice").textContent=result.detail||"归档任务："+result.state+"；核对后才确认发布。";}

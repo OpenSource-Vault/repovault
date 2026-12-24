@@ -14,6 +14,18 @@ async function get(url:string,token:string){
  if(!response.ok)throw new JobLookupError(failureHint(response));
  return response;
 }
+// A manual rerun may start during the queue's retry delay. Re-read the
+// original workflow, even when a partial manifest is already recorded.
+export async function confirmFailedArchive(token:string,id:string,runId:number,conclusion:string){
+ const read=(url:string)=>get(url,token);
+ const run=await (await read(BASE+"/runs/"+runId)).json() as CompletedRun;
+ if(run?.id!==runId||run.display_title!=="RepoVault archive "+id||run.status!=="completed"||
+    !["failure","timed_out"].includes(conclusion)||run.conclusion!==conclusion)
+  throw new JobLookupError("原归档运行 #"+runId+" 已变化或正在重跑，请核对原请求，已停止续备");
+ verifyPublishedRun(run,"release-archive");
+ await confirmPublishedRun(run,"release-archive",read);
+}
+
 export async function listArchives(db:Database){return all<Job>(db,"SELECT * FROM archive_jobs ORDER BY rowid DESC LIMIT 100");}
 // Match the durable queue reservation in migration 0018 at preflight and
 // again at insertion. Deletion alone never releases an outstanding request.
