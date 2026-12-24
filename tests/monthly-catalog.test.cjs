@@ -65,3 +65,10 @@ test('remote catalog write reconciles exact content, skips same month and refuse
   assert.equal(writes,1);
  }finally{global.fetch=original;}
 });
+
+test("missing, malformed and duplicate month markers cannot overwrite curated text",()=>{
+ for(const marker of ["","<!-- repovault:month:2026-00 -->","<!-- repovault:month:2026-2 -->","<!-- repovault:month:2026-12 --> <!-- repovault:month:bad -->"]){
+  const raw=catalog.START+marker+"manual text"+catalog.END;
+  for(const manual of [false,true])assert.throws(()=>catalog.managedCatalog(raw,"2027-01","new",manual),/月份标记/);
+ }
+});

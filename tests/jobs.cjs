@@ -85,3 +85,36 @@ test("formal push success requires successful publish step in exact run attempt"
  global.fetch=async url=>url.includes("/attempts/2/jobs")?Response.json({jobs:[{name:"mirror",conclusion:"success",steps:[{name:"Verify destination and publish",conclusion:"success"}]}]}):Response.json({id:123,display_title:"RepoVault "+j.id,status:"completed",conclusion:"success",run_attempt:2});
  assert.equal((await refreshJob(db,token,j.id)).conclusion,"success");
 });
+
+test("unknown delivery correlates across pages on the fixed workflow and never follows Link URLs",async t=>{
+ const {db}=await fixture(t);
+ let posts=0,reads=0;
+ global.fetch=async()=>{posts++;throw Error("interrupted");};
+ const job=await submitJob(db,token,input);
+ const run={id:314,display_title:"RepoVault "+job.id,status:"completed",conclusion:"success",event:"workflow_dispatch",head_branch:"main",path:".github/workflows/manual-mirror.yml"};
+ global.fetch=async(url,opts)=>{
+  assert.equal(opts.method??"GET","GET");
+  assert.equal(new URL(url).origin,"https://api.github.com");
+  reads++;
+  if(url.endsWith("page=1"))return Response.json({workflow_runs:[]},{headers:{link:'<https://example.invalid/>; rel="next"'}});
+  if(url.endsWith("page=2"))return Response.json({workflow_runs:[run]});
+  assert.match(url,/runs\/314$/);return Response.json(run);
+ };
+ assert.equal((await refreshJob(db,token,job.id)).run_id,314);
+ assert.equal(reads,3);assert.equal(posts,1);
+});
+test("ambiguous page matches, rate limits and unrelated workflows cannot confirm delivery",async t=>{
+ const {db}=await fixture(t);
+ global.fetch=async()=>new Response(null,{status:429});
+ const job=await submitJob(db,token,input);
+ assert.equal(job.state,"unknown");assert.match(job.detail,/限流/);
+ const first={display_title:"RepoVault "+job.id,id:9};
+ global.fetch=async url=>url.endsWith("page=1")?Response.json({workflow_runs:[first]},{headers:{link:'<ignored>; rel="next"'}}):Response.json({workflow_runs:[{...first,id:10}]});
+ await assert.rejects(refreshJob(db,token,job.id),/多个运行/);
+ global.fetch=async url=>url.includes("workflows")?Response.json({workflow_runs:[first]}):Response.json({...first,path:".github/workflows/other.yml",status:"completed",conclusion:"success"});
+ await assert.rejects(refreshJob(db,token,job.id),/工作流路径/);
+ global.fetch=async()=>new Response(null,{status:403});
+ await assert.rejects(refreshJob(db,token,job.id),/权限/);
+ await assert.rejects(submitJob(db,token,input),/Active job/);
+ assert.equal((await listJobs(db))[0].state,"unknown");
+});

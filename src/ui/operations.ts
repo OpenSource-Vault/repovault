@@ -181,7 +181,8 @@ function renderMirrors(){
  if(!rows.length)list.append(el("p","该分类暂无已加载记录","muted"));
 }
 const taskKinds=[["validate","克隆验证","check"],["publish","代码备份 / 同步","mirror"],["archive","发行归档历史","archive"]];
-function statusLabel(j){const state=taskState(j);return el("span",j.conclusion==="publish_unverified"?"推送未核实":state==="success"?"执行成功":state==="active"?"待核对":state==="partial"?"未全部成功 · 索引已保存":"执行失败","state-label "+state);}
+function needsManifest(j){return j.publish&&j.state==="completed"&&j.conclusion==="success"&&("archive_url" in j||j.kind==="archive")&&!j.archive_url;}
+function statusLabel(j){const state=taskState(j);return el("span",needsManifest(j)?"清单待核对":j.conclusion==="publish_unverified"?"推送未核实":state==="success"?"执行成功":state==="active"?"待核对":state==="partial"?"未全部成功 · 索引已保存":"执行失败","state-label "+state);}
 function renderHomeActivity(){
  const box=$("home-activity");box.replaceChildren();
  const rows=[...mirrorJobs.map(j=>({...j,kind:j.publish?"publish":"validate"})),...archiveJobs.map(j=>({...j,kind:"archive"}))].sort((a,b)=>String(b.updated_at||b.created_at||"").localeCompare(String(a.updated_at||a.created_at||""))).slice(0,3);
@@ -189,7 +190,7 @@ function renderHomeActivity(){
  if(!rows.length){box.append(el("p","暂无已读取的近期任务","muted"));return;}
  for(const j of rows.slice(0,homeTasksExpanded?3:1)){const item=compactRow(j.source,taskKinds.find(x=>x[0]===j.kind)?.[1]||"任务",()=>{showPage("jobs");openJobs(j.kind);jobDetail=j.id;renderJobMenu();window.scrollTo(0,0);});item.querySelector(".item-main").append(statusLabel(j));box.append(item);}
 }
-function taskState(j){if(["dispatching","submitted","unknown"].includes(j.state))return "active";if(j.state==="completed"&&j.conclusion==="success")return "success";if(j.state==="completed"&&j.archive_url)return "partial";return "failed";}
+function taskState(j){if(needsManifest(j))return "active";if(["dispatching","submitted","unknown"].includes(j.state))return "active";if(j.state==="completed"&&j.conclusion==="success")return "success";if(j.state==="completed"&&j.archive_url)return "partial";return "failed";}
 function taskRows(type){return type==="archive"?archiveJobs:mirrorJobs.filter(j=>type==="publish"?j.publish:!j.publish);}
 function openJobs(view){jobView=view;jobDetail=null;jobPage=0;jobStatus="all";renderJobMenu();window.scrollTo(0,0);}
 function renderJobMenu(){
@@ -213,7 +214,7 @@ function renderJobMenu(){
  const target=jobView==="archive"?archive:list,rows=taskRows(jobView),selected=rows.find(j=>j.id===jobDetail);
  if(selected){const card=el("article",undefined,"repo detail-card");card.append(statusLabel(selected));if(jobView==="archive")renderArchiveJob(selected,card);else renderMirrorJob(selected,card);target.append(card);return;}
  const filtered=rows.filter(j=>jobStatus==="all"||taskState(j)===jobStatus);
- for(const j of paginate(filtered,jobPage,$("job-pager"),p=>{jobPage=p;renderJobMenu();})){const item=compactRow(j.source,(j.state==="completed"?(j.conclusion==="success"?"执行成功":j.archive_url?"未全部成功":"执行失败"):j.state==="unknown"?"待核实":j.state==="rejected"?"请求拒绝":"待核对")+(j.updated_at?" · "+j.updated_at:""),()=>{jobDetail=j.id;renderJobMenu();});item.querySelector(".item-main").append(statusLabel(j));target.append(item);}
+ for(const j of paginate(filtered,jobPage,$("job-pager"),p=>{jobPage=p;renderJobMenu();})){const item=compactRow(j.source,(needsManifest(j)?"运行完成，尚未确认持久归档":j.state==="completed"?(j.conclusion==="success"?"执行成功":j.archive_url?"未全部成功":"执行失败"):j.state==="unknown"?"待核实":j.state==="rejected"?"请求拒绝":"待核对")+(j.updated_at?" · "+j.updated_at:""),()=>{jobDetail=j.id;renderJobMenu();});item.querySelector(".item-main").append(statusLabel(j));target.append(item);}
  if(!filtered.length)target.append(el("p","该分类暂无近期任务","muted"));
 }
 $("resource-back").onclick=()=>{if(resourceDetail!==null){resourceDetail=null;renderResource();}else returnResource();};
@@ -597,7 +598,7 @@ async function scanCoverage(j,offset){
  if(upstreamPage){upstreamComplete=false;note("上游发行版扫描达到100版或附件预算");}
  }catch(e){upstreamComplete=false;note("上游发行："+e.message);}
  if(!valid())return;
- try{notice.textContent="核对上游及私有镜像的分支与标签…";const r=await jobRequest("/api/reference-coverage?id="+j.resource_id);if(!valid())return;if(r.source!==j.source||r.target!==j.target||(repositoryId!==null&&r.repositoryId!==repositoryId))throw Error("镜像身份变化");refsProof=r;}catch(e){note("Git 引用："+e.message);}
+ try{notice.textContent="核对上游及镜像的分支与标签…";const r=await jobRequest("/api/reference-coverage?id="+j.resource_id);if(!valid())return;if(r.source!==j.source||r.target!==j.target||(repositoryId!==null&&r.repositoryId!==repositoryId))throw Error("镜像身份变化");refsProof=r;}catch(e){note("Git 引用："+e.message);}
  if(!valid())return;
  const d=summarizeCoverage(versions,records,remoteComplete&&upstreamComplete),c=d.counts;
  const git=el("section",undefined,"panel");git.append(el("h3","Git 引用覆盖"));
@@ -608,7 +609,9 @@ async function scanCoverage(j,offset){
  el("p","未找到匹配 "+c.unmatched+" · 待核验 "+c.unknown),
  el("p","发行版：完整 "+c.complete+" · 部分 "+c.partial+" · 待核验 "+c.unconfirmed+" · 无附件 "+c.noAssets),
  el("p","当前附件容量 "+(c.bytes/1048576).toFixed(2)+" MiB · 已匹配 "+(c.verifiedBytes/1048576).toFixed(2)+" MiB"),
- el("p","已扫描私有附件副本 "+c.remoteCopies+" · "+(c.remoteBytes/1048576).toFixed(2)+" MiB（含不同归档的重复内容）","muted"),el("p","按 SHA-256 与大小去重 "+c.distinctContent+" 项 · "+(c.distinctBytes/1048576).toFixed(2)+" MiB；非实际计费容量","muted"));
+ el("p","已扫描镜像附件副本 "+c.remoteCopies+" · "+(c.remoteBytes/1048576).toFixed(2)+" MiB（含不同归档的重复内容）","muted"),el("p","按 SHA-256 与大小去重 "+c.distinctContent+" 项 · "+(c.distinctBytes/1048576).toFixed(2)+" MiB；非实际计费容量","muted"));
+ if(c.unknown)list.append(el("p","待核验可能源于扫描未完成或缺少上游摘要。请核对权限与扫描范围，暂勿判定附件缺失。","muted"));
+ if(c.unmatched)list.append(el("p","所查归档中未匹配相同摘要与大小。可勾选对应版本预检续备，确认后才会提交。","muted"));
  if(code)list.append(el("p",code.state==="default_ref_verified"?"默认分支 "+code.defaultBranch+" · "+code.sha.slice(0,12):"默认分支待核验","muted"));
  for(const issue of issues)list.append(el("p",issue,"muted"));
  const selected=new Set(),retry=el("button","预检续备范围（0）","primary"),planBox=el("section",undefined,"panel");planBox.hidden=true;retry.disabled=true;

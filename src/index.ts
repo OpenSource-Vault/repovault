@@ -38,11 +38,30 @@ function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers });
 }
 
+// Keep at most one sanitized failure per scheduler per UTC day. A logging
+// failure must never suppress another authorized scheduler or a failed run.
+async function schedulerFailure(env:Env,kind:"catalog"|"automation"|"monitor"){
+  const detail={catalog:"月度目录更新未确认，请核对 Index 历史与人工说明",automation:"自动化调度中断，请查看任务控制和请求锁",monitor:"监控调度中断，请核对监控配置"}[kind];
+  console.warn(detail);
+  if(!env.DB)return;
+  try{
+    const event="scheduler_"+kind;
+    await env.DB.prepare("INSERT INTO audit_events(kind,detail) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM audit_events WHERE kind=? AND created_at>=date('now'))").bind(event,detail,event).run();
+  }catch{console.warn("Scheduler audit unavailable");}
+}
+
 const worker = {
   async scheduled(_event:unknown,env:Env):Promise<void>{
     try{const result=await monthlyCatalog(env);if(result.state!=="disabled-or-not-due"&&result.state!=="current")console.log("Monthly catalog",result.state);}
-    catch{console.warn("Monthly catalog update needs review");}
-    if(env.AUTOMATION_SCHEDULER_ENABLED==="true")await scheduledAutomation(env);else if(env.MONITOR_SCHEDULER_ENABLED==="true")await scheduledMonitor(env);
+    catch{await schedulerFailure(env,"catalog");}
+    const automation=env.AUTOMATION_SCHEDULER_ENABLED==="true";
+    try{
+      if(automation)await scheduledAutomation(env);
+      else if(env.MONITOR_SCHEDULER_ENABLED==="true")await scheduledMonitor(env);
+    }catch{
+      await schedulerFailure(env,automation?"automation":"monitor");
+      throw Error("Scheduled operation needs review");
+    }
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
@@ -95,7 +114,7 @@ const worker = {
       if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
       if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
       if(!env.DB)return json({error:"Database not configured"},503);
-      try{return json(request.method==="GET"?await automationList(env):await automationAction(env,await readInput(request,16384)));}
+      try{return json(request.method==="GET"?await automationList(env,Number(new URL(request.url).searchParams.get("offset"))):await automationAction(env,await readInput(request,16384)));}
       catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"自动化请求未确认，请检查队列与实际任务，不要重复提交"},502);}
     }
     if(["/api/sync-status","/api/sync-check","/api/release-watch","/api/release-check","/api/release-ack"].includes(path)){
@@ -251,7 +270,7 @@ const worker = {
         if(request.headers.get("Origin")&&request.headers.get("Origin")!==new URL(request.url).origin)return json({error:"Forbidden origin"},403);
         if(archiveId)return json(await refreshArchive(env,archiveId[1]));
         return json(await submitArchive(env,await readInput(request)),202);
-      }catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"归档请求异常，核对实际工作流记录后再操作"},502);}
+      }catch(e){return e instanceof InputError?json({error:e.message},400):e instanceof JobLookupError?json({error:e.message},502):json({error:"归档请求异常，核对实际工作流记录后再操作"},502);}
     }
     const monitorId=/^\/api\/monitor\/([1-9][0-9]*)(\/check)?$/.exec(path);
     if(monitorId){

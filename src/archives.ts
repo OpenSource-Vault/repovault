@@ -1,3 +1,4 @@
+import {failureHint,findRun,JobLookupError,verifyWorkflow} from "./workflow-runs";
 import {publicGithub,githubFailure} from "./public-github";
 import {Database,InputError} from "./resources";
 import {inspectTarget} from "./targets";
@@ -7,7 +8,12 @@ type Env={DB?:Database;GITHUB_ACTIONS_TOKEN?:string;GITHUB_READ_TOKEN?:string;GI
 async function all<T>(db:Database,sql:string,...args:(string|number)[]){const q=await db.prepare(sql).bind(...args).all<T>();if(!q.success)throw Error("Archive DB read failed");return q.results;}
 async function write(db:Database,sql:string,...args:(string|number)[]){const q=await db.prepare(sql).bind(...args).run();if(!q.success)throw Error("Archive DB write failed");return q.meta.changes;}
 function headers(token:string){token=token.trim();if(!/^[A-Za-z0-9_-]{20,1024}$/.test(token))throw new InputError("Invalid token format");return {Authorization:"Bearer "+token,Accept:"application/vnd.github+json","Content-Type":"application/json","User-Agent":"RepoVault","X-GitHub-Api-Version":"2022-11-28"};}
-async function get(url:string,token:string){const response=await fetch(url,{headers:headers(token),redirect:"manual",signal:AbortSignal.timeout(15000)});if(!response.ok)throw new InputError("GitHub 查询失败 (HTTP "+response.status+")");return response;}
+async function get(url:string,token:string){
+ const response=await fetch(url,{headers:headers(token),redirect:"manual",signal:AbortSignal.timeout(15000)})
+  .catch(()=>{throw new JobLookupError("归档查询网络异常，请稍后核对原请求");});
+ if(!response.ok)throw new JobLookupError(failureHint(response));
+ return response;
+}
 export async function listArchives(db:Database){return all<Job>(db,"SELECT * FROM archive_jobs ORDER BY rowid DESC LIMIT 100");}
 export async function submitArchive(env:Env,input:unknown,requestId?:string,requireIdleQueue=false){
  const db=env.DB!;
@@ -28,15 +34,18 @@ export async function submitArchive(env:Env,input:unknown,requestId?:string,requ
  if(!/^[0-9a-f-]{36}$/.test(id))throw new InputError("Invalid request ID");
  const inserted=await write(db,"INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,release_id,asset_id) SELECT ?,id,?,?,?,'dispatching',NULLIF(?,0),NULLIF(?,0) FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=?"+(requireIdleQueue?" AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE resource_id=resources.id AND state<>'completed')":"")+" ON CONFLICT DO NOTHING",id,t.source,t.target,x.publish?1:0,release,asset,x.resourceId,"https://github.com/"+t.source);
  if(!inserted)throw new InputError("已有活动归档或资源已变更");
- let state="unknown",runId=0;
+ let state="unknown",runId=0,detail="";
  try{
   const res=await fetch(BASE+"/workflows/release-archive.yml/dispatches",{method:"POST",headers:h,redirect:"manual",signal:AbortSignal.timeout(15000),body:JSON.stringify({ref:"main",return_run_details:true,inputs:{source:t.source,target:t.target,publish:x.publish,request_id:id,release_id:release?String(release):"",asset_id:asset?String(asset):"",batch_ids:batch.join(","),original_names:true}})});
   if(res.status===204)state="submitted";
   else if(res.status===200){const data=await res.json() as {workflow_run_id?:number};if(Number.isSafeInteger(data.workflow_run_id)&&data.workflow_run_id!>0){runId=data.workflow_run_id!;state="submitted";}}
-  else if([400,401,403,404,422].includes(res.status))state="rejected";
+  else {
+      detail=failureHint(res);
+      if([400,401,403,404,422].includes(res.status))state="rejected";
+    }
  }catch{/* uncertain dispatch; do not retry */}
  await write(db,"UPDATE archive_jobs SET state=?,run_id=NULLIF(?,0),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='dispatching'",state,runId,id);
- return {id,state,run_id:runId||null};
+ return {id,state,run_id:runId||null,detail:detail||(state==="unknown"?"提交结果未知，请核对原请求，勿重复提交":"")};
 }
 export async function refreshArchive(env:Env,id:string){
  const db=env.DB!,token=env.GITHUB_ACTIONS_TOKEN;
@@ -46,17 +55,14 @@ export async function refreshArchive(env:Env,id:string){
  if(j.state==="rejected"||(j.state==="completed"&&(!j.publish||j.archive_url)))return j;
  let runId=j.run_id;
  if(!runId){
-  const response=await get(BASE+"/workflows/release-archive.yml/runs?event=workflow_dispatch&per_page=100",token);
-  const data=await response.json() as {workflow_runs?:{id:number;display_title:string}[]};
-  if(!Array.isArray(data.workflow_runs))throw Error("Invalid workflow list");
-  const found=data.workflow_runs.filter(x=>x.display_title==="RepoVault archive "+id);
-  if(found.length!==1||!Number.isSafeInteger(found[0].id)||found[0].id<1)return j;
-  runId=found[0].id;
- }
- const response=await get(BASE+"/runs/"+runId,token);
+    runId=await findRun("release-archive","RepoVault archive "+id,url=>get(url,token));
+    if(!runId)return j;
+  }
+  const response=await get(BASE+"/runs/"+runId,token);
  const run=await response.json() as {id:number;display_title:string;status:string;conclusion:string|null;run_attempt:number};
  if(run.id!==runId||run.display_title!=="RepoVault archive "+id)throw Error("Archive run identity mismatch");
- const done=run.status==="completed";
+ verifyWorkflow(run as typeof run & {path?:string;event?:string;head_branch?:string},"release-archive");
+  const done=run.status==="completed";
  let archive="";
  if(done&&j.publish&&env.GITHUB_READ_TOKEN&&Number.isSafeInteger(run.run_attempt)&&run.run_attempt>0){
   try{
@@ -70,7 +76,8 @@ export async function refreshArchive(env:Env,id:string){
   }catch{/* execution success is distinct from artifact confirmation */}
  }
  const conclusion=done?(run.conclusion||"unknown"):"";
- await write(db,"UPDATE archive_jobs SET state=?,run_id=?,conclusion=NULLIF(?,''),archive_url=COALESCE(NULLIF(?,''),archive_url),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state IN ('dispatching','submitted','unknown','completed')",done?"completed":"submitted",runId,conclusion,archive,id);
+ const changed=await write(db,"UPDATE archive_jobs SET state=?,run_id=?,conclusion=NULLIF(?,''),archive_url=COALESCE(NULLIF(?,''),archive_url),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state=? AND archive_url IS NULL AND (run_id IS NULL OR run_id=?)",done?"completed":"submitted",runId,conclusion,archive,id,j.state,runId);
+  if(!changed)throw new JobLookupError("任务已更新，请刷新后核对");
  return {...j,state:done?"completed":"submitted",run_id:runId,conclusion:conclusion||null,archive_url:archive||j.archive_url};
 }
 

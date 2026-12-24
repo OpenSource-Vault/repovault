@@ -1,6 +1,6 @@
 # RepoVault
 
-> **开发冻结 · 2026-12-03**：v2.0.0-rc.1 已发行并部署，iOS RC3 已发行。当前暂停新增功能，保留原有站点、数据、授权与任务。下次从 [冻结状态、完成度与恢复开发路线](docs/FREEZE-STATUS.md) 开始；历史计划不是当前进度。正式稳定版仍待真实验收。
+> **2026-12-24 已恢复开发** · 从最新 main 开展任务可靠性、备份核对、移动端及构建修复。见[开发记录](docs/DEVELOPMENT.md)和[上线与回滚](docs/DEPLOYMENT.md)。[冻结记录](docs/FREEZE-STATUS.md)保留作历史依据。
 
 
 **私人 GitHub 资源管理与独立备份中心** · v2.0.0 最终封存候选
@@ -57,7 +57,7 @@ SwiftUI + WKWebView，iOS/iPadOS 16+。保留同源登录、官方 Access 认证
 本地开发（Node.js >=22.13）：
 
 ```sh
-npm install
+npm ci
 npm run check
 npm test
 npm run build:check
@@ -71,7 +71,7 @@ npm run dev
 | 文档 | 用途 |
 | --- | --- |
 | [FINAL-HANDOVER-2.0](docs/FINAL-HANDOVER-2.0.md) | 最终封存、权限、日常维护与恢复开发 |
-| [ACCEPTANCE-2.0.0](docs/ACCEPTANCE-2.0.0.md) | 当前验收证据、未通过项目 |
+| [ACCEPTANCE-2.0.0](docs/ACCEPTANCE-2.0.0.md) | 冻结时验收证据、未通过项目 |
 | [MAINTENANCE-1.9](docs/MAINTENANCE-1.9.md) | 三仓只读维护与恢复报告 |
 | [HELP](docs/HELP.md) | 详细使用指南 |
 | [APP-API](docs/APP-API.md) | 同源客户端 API |
@@ -84,4 +84,4 @@ npm run dev
 
 历史任务成功不是当前所有附件完整覆盖证明；业务快照不包含全 D1、会话、自动化授权、私人知识正文、真实 Git 与附件实体。既有限额仍适用，远端 LFS、超大单附件、在线 AI 和 App Store 不默认启用。当前需要真实设备、已登录生产、当前字节恢复、D1 隔离恢复、首次月度自动刷新等独立证据后，才能晋升完整稳定版。
 
-暂停期间保留生产站点及既有任务。恢复开发先读最终交接，核对实际版本、数据、授权和任务，再建立新分支。历史 README 保留在 Git 提交历史中。
+本轮仅交付开发分支和草稿 PR。生产部署、数据恢复和稳定发行须单独决策。

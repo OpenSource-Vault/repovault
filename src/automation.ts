@@ -1,5 +1,5 @@
 import {Database,InputError,normalize,register,INSERT} from "./resources";
-import {targetFor,submitJob,refreshJob} from "./jobs";
+import {targetFor,submitJob,refreshJob,JobLookupError} from "./jobs";
 import {inspectTarget,prepareTarget} from "./targets";
 import {submitArchive,refreshArchive,releaseCatalog} from "./archives";
 import {AutoEnv,Policy,policy,configurePolicy,releaseFingerprint,detectChanges,terminalEvent,listEvents,markRead,processEvent,barkKey} from "./automation-support";
@@ -12,9 +12,17 @@ async function write(db:Database,sql:string,...args:(string|number)[]){const r=a
 function obj(x:unknown){if(!x||typeof x!=="object"||Array.isArray(x))throw new InputError("无效自动化操作");return x as Record<string,unknown>;}
 function id(x:unknown){if(typeof x!=="string"||! /^[0-9a-f-]{36}$/.test(x))throw new InputError("无效队列编号");return x;}
 async function row(db:Database,key:string){const q=(await all<Queue>(db,"SELECT * FROM automation_queue WHERE id=?",key))[0];if(!q)throw new InputError("任务不存在");return q;}
-export async function automationList(env:Env){
+export async function automationList(env:Env,offset=0){
+ if(!Number.isSafeInteger(offset)||offset<0||offset%100!==0)throw new InputError("无效队列分页");
  const db=env.DB!;
- return {serialHead:(await all<Queue>(db,SERIAL_HEAD))[0]?.id??null,items:await all<Queue>(db,"SELECT * FROM automation_queue WHERE deleted_at=0 ORDER BY CASE WHEN state='completed' OR skipped=1 THEN 1 ELSE 0 END, CASE WHEN serial_rank>0 THEN serial_rank ELSE rowid END,rowid LIMIT 100"),dispatches:(await all<{n:number}>(db,"SELECT count(*) n FROM automation_attempts WHERE created_at>?",now()-86400))[0].n,limit:DAY_LIMIT,configured:Boolean(env.GITHUB_ACTIONS_TOKEN&&env.GITHUB_MIRROR_ADMIN_TOKEN&&env.GITHUB_READ_TOKEN),scheduled:env.AUTOMATION_SCHEDULER_ENABLED==="true",indexConfigured:Boolean(env.GITHUB_INDEX_TOKEN),barkConfigured:barkKey(env),policies:await all<Policy>(db,"SELECT * FROM automation_policies ORDER BY updated_at DESC LIMIT 100"),events:await listEvents(db),batches:await all(db,"SELECT batch_id,count(*) total,sum(batch_result='completed') completed,sum(batch_result='skipped') skipped FROM automation_queue WHERE batch_id<>'' GROUP BY batch_id ORDER BY max(rowid) DESC LIMIT 20")};
+ const head=(await all<Queue>(db,SERIAL_HEAD))[0],serialHead=head?.id??null;
+ const counts=(await all<{pending:number;attention:number}>(db,"SELECT count(*) FILTER(WHERE skipped=0 AND state<>'completed') pending,count(*) FILTER(WHERE lock_id<>'' OR (skipped=0 AND state IN ('paused','blocked'))) attention FROM automation_queue WHERE deleted_at=0"))[0];
+ // A periodic check may hold the global lock on an older completed row.
+ const items=await all<Queue>(db,"SELECT * FROM automation_queue WHERE deleted_at=0 ORDER BY CASE WHEN lock_id<>'' THEN 0 WHEN id=? THEN 1 WHEN state='completed' OR skipped=1 THEN 3 ELSE 2 END, CASE WHEN serial_rank>0 THEN serial_rank ELSE rowid END,rowid LIMIT 101 OFFSET ?",serialHead||"",offset);
+ const truncated=items.length>100;
+ if(truncated)items.pop();
+ const policies=await all<Policy>(db,"SELECT * FROM automation_policies WHERE queue_id IN (SELECT value FROM json_each(?))",JSON.stringify(items.map(q=>q.id)));
+ return {serialHead,head,counts,items,nextOffset:truncated?offset+100:null,policies,dispatches:(await all<{n:number}>(db,"SELECT count(*) n FROM automation_attempts WHERE created_at>?",now()-86400))[0].n,limit:DAY_LIMIT,configured:Boolean(env.GITHUB_ACTIONS_TOKEN&&env.GITHUB_MIRROR_ADMIN_TOKEN&&env.GITHUB_READ_TOKEN),scheduled:env.AUTOMATION_SCHEDULER_ENABLED==="true",indexConfigured:Boolean(env.GITHUB_INDEX_TOKEN),barkConfigured:barkKey(env),events:await listEvents(db),batches:await all(db,"SELECT batch_id,count(*) total,sum(batch_result='completed') completed,sum(batch_result='skipped') skipped FROM automation_queue WHERE batch_id<>'' GROUP BY batch_id ORDER BY max(rowid) DESC LIMIT 20")};
 }
 async function plan(db:Database,x:Record<string,unknown>){
  const resource=normalize({url:x.url,mode:"mirror",category:x.category??"other",tags:x.tags??"",notes:x.notes??""});
@@ -140,36 +148,45 @@ export async function automationAction(env:Env,input:unknown){
  if(x.action==="reorder")return reorder(db,q,x);
  if(x.action==="restoreSkipped"){
   if(x.confirm!==q.target||q.skipped!==1)throw new InputError("确认恢复已跳过任务");
-  if(!await write(db,"UPDATE automation_queue SET skipped=0,updated_at=? WHERE id=? AND skipped=1 AND lock_id='' AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'') AND NOT EXISTS(SELECT 1 FROM automation_queue a LEFT JOIN automation_policies p ON p.queue_id=a.id WHERE a.skipped=0 AND a.state<>'completed' AND (p.background=1 OR a.job_id<>''))",now(),q.id))throw new InputError("请先等当前串行队列结束再恢复");
+  if(!await write(db,"UPDATE automation_queue SET skipped=0,updated_at=? WHERE id=? AND deleted_at=0 AND skipped=1 AND lock_id='' AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'') AND NOT EXISTS(SELECT 1 FROM automation_queue a LEFT JOIN automation_policies p ON p.queue_id=a.id WHERE a.skipped=0 AND a.state<>'completed' AND (p.background=1 OR a.job_id<>''))",now(),q.id))throw new InputError("请先等当前串行队列结束再恢复");
   return row(db,key);
  }
  if(q.skipped)throw new InputError("任务已跳过，请先明确恢复");
  if(x.action==="policy")return configurePolicy(env,q,x);
  if(x.action==="pause"){
-  if(!await write(db,"UPDATE automation_queue SET state='paused',updated_at=? WHERE id=? AND lock_id='' AND state IN ('ready','retry','waiting')",now(),key))throw new InputError("正在处理或任务已结束；请稍后暂停");
+  if(!await write(db,"UPDATE automation_queue SET state='paused',updated_at=? WHERE id=? AND skipped=0 AND deleted_at=0 AND lock_id='' AND state IN ('ready','retry','waiting')",now(),key))throw new InputError("正在处理或任务已结束；请稍后暂停");
   return row(db,key);
  }
  if(x.action==="resume"){
   if(q.state!=="paused")throw new InputError("仅可恢复暂停任务；未知结果需要人工核对");
   // A paused known job is reconciled rather than dispatched again.
-  await write(db,"UPDATE automation_queue SET state=CASE WHEN job_id<>'' THEN 'waiting' ELSE 'ready' END,next_at=0,updated_at=? WHERE id=? AND state='paused' AND lock_id=''",now(),key);
+  if(!await write(db,"UPDATE automation_queue SET state=CASE WHEN job_id<>'' THEN 'waiting' WHEN next_at>? THEN 'retry' ELSE 'ready' END,updated_at=? WHERE id=? AND state='paused' AND skipped=0 AND deleted_at=0 AND lock_id=''",now(),now(),key))throw new InputError("任务已变化，请刷新后再恢复");
   return row(db,key);
  }
  if(x.action==="reconcile"){
   if(x.confirm!==q.target)throw new InputError("确认目标名称后仅重新核对，不盲目提交");
   if(q.lock_id&&now()-q.locked_at<600)throw new InputError("原请求可能仍在执行，暂不解除锁");
   if(!q.lock_id&&q.state!=="blocked")throw new InputError("仅可核对受阻或超时任务");
-  // Unknown create/dispatch is never automatically repeated. Only inspect or refresh its durable ID.
-  if(q.phase==="target"){
+  // Compare the complete reservation again after remote reads. A racing delete,
+  // detach or newly recorded job must win over this stale snapshot.
+  const update=async(set:string,detail:string)=>{
+   const changed=await write(db,"UPDATE automation_queue SET "+set+",detail=?,lock_id='',locked_at=0,updated_at=? WHERE id=? AND lock_id=? AND state=? AND phase=? AND job_id=? AND skipped=0 AND deleted_at=0",detail,now(),key,q.lock_id,q.state,q.phase,q.job_id);
+   if(!changed)throw new InputError("任务已变化，请刷新后核对");
+  };
+  if(q.phase==="done"&&q.state==="completed"){
+   await update("state='completed'","增量检查中断，已释放过期锁；保留上次结果，请核对下次检查时间");
+  }else if(q.phase==="target"){
    const t=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,q.resource_id,q.target_visibility);
-   if(t.state!=="ready")throw new InputError("目标尚未核实就绪，请在手动目标管理中处理后再核对");
-   await write(db,"UPDATE automation_queue SET phase='mirror',state='ready',lock_id='',locked_at=0,job_id='',retries=0,next_at=0,updated_at=? WHERE id=? AND lock_id=? AND state=?",now(),key,q.lock_id,q.state);
+   if(t.state!=="ready")await update("state='blocked'","目标尚未核实就绪，请在目标管理中检查身份、可见性和 Actions 后再核对");
+   else await update("phase='mirror',state='ready',retries=0,next_at=0","目标已核对，等待镜像");
   }else if(q.job_id){
    const table=q.phase==="archive"?"archive_jobs":"mirror_jobs";
-   if(!(await all(db,"SELECT id FROM "+table+" WHERE id=?",q.job_id)).length)throw new InputError("未找到已记录工作流，不能证明未提交；请人工核查，禁止自动重发");
-   await write(db,"UPDATE automation_queue SET state='waiting',lock_id='',locked_at=0,next_at=0,updated_at=? WHERE id=? AND lock_id=? AND state=?",now(),key,q.lock_id,q.state);
-  }else if(q.phase==="catalog"||!q.lock_id){
-   await write(db,"UPDATE automation_queue SET state='ready',lock_id='',locked_at=0,next_at=0,updated_at=? WHERE id=? AND lock_id=? AND state=?",now(),key,q.lock_id,q.state);
+   const known=await all(db,"SELECT id FROM "+table+" WHERE id=? AND resource_id=? AND source=? AND target=? AND publish=?",q.job_id,q.resource_id,q.source,q.target,q.phase==="validate"?0:1);
+   if(!known.length)await update("state='blocked'","缺少匹配的工作流记录，不能证明未提交；按原编号人工核查，禁止自动重发");
+   else await update("state='waiting',next_at=0","已匹配本地请求，等待查询原工作流；尚未确认远端结果");
+  }else if(["catalog","validate","mirror","archive"].includes(q.phase)){
+   // Dispatch requires a conditional job_id reservation under this same lock.
+   await update("state='ready'","尚未保留派发编号，等待继续当前阶段");
   }else throw new InputError("无可安全对账的远端请求，请人工检查");
   return row(db,key);
  }
@@ -184,9 +201,9 @@ async function advance(env:Env,q:Queue,background=false){
  if(!env.GITHUB_ACTIONS_TOKEN||!env.GITHUB_MIRROR_ADMIN_TOKEN||!env.GITHUB_READ_TOKEN)throw new InputError("令牌未配置");
  const lock=crypto.randomUUID();
  // Serialize all automatic side effects; interrupted claims are not stolen automatically.
- if(!await write(db,"UPDATE automation_queue SET lock_id=?,locked_at=?,updated_at=? WHERE id=? AND skipped=0 AND lock_id='' AND state=? AND phase=? AND updated_at=? AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'')"+SERIAL_GUARD+(background?" AND EXISTS(SELECT 1 FROM automation_policies p WHERE p.queue_id=automation_queue.id AND p.background=1)":""),lock,t,t,q.id,q.state,q.phase,q.updated_at))return row(db,q.id);
+ if(!await write(db,"UPDATE automation_queue SET lock_id=?,locked_at=?,updated_at=? WHERE id=? AND skipped=0 AND lock_id='' AND state=? AND phase=? AND updated_at=? AND job_id=? AND next_at<=? AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'')"+SERIAL_GUARD+(background?" AND EXISTS(SELECT 1 FROM automation_policies p WHERE p.queue_id=automation_queue.id AND p.background=1)":""),lock,t,t,q.id,q.state,q.phase,q.updated_at,q.job_id,t))return row(db,q.id);
  const finish=async(phase:string,state:string,detail:string,job="",retries=0,next=0,release=q.release_id)=>{
-  await write(db,"UPDATE automation_queue SET phase=?,state=?,detail=?,job_id=?,retries=?,next_at=?,release_id=?,lock_id='',locked_at=0,updated_at=?,batch_result=CASE WHEN batch_id<>'' AND batch_result='' AND ?='completed' THEN 'completed' ELSE batch_result END WHERE id=? AND lock_id=?",phase,state,detail,job,retries,next,release,now(),state,q.id,lock);
+  if(!await write(db,"UPDATE automation_queue SET phase=?,state=?,detail=?,job_id=?,retries=?,next_at=?,release_id=?,lock_id='',locked_at=0,updated_at=?,batch_result=CASE WHEN batch_id<>'' AND batch_result='' AND ?='completed' THEN 'completed' ELSE batch_result END WHERE id=? AND lock_id=?",phase,state,detail,job,retries,next,release,now(),state,q.id,lock))return row(db,q.id);
   const result=await row(db,q.id);
   if(state==="completed")await write(db,"UPDATE automation_policies SET release_digest=CASE WHEN pending_digest<>'' THEN pending_digest ELSE release_digest END,pending_digest='',next_check=?+interval_sec WHERE queue_id=?",now(),q.id);
   await terminalEvent(db,result);
@@ -220,7 +237,13 @@ async function advance(env:Env,q:Queue,background=false){
   if(!["validate","mirror","archive"].includes(q.phase))return finish(q.phase,"blocked","未知阶段",q.job_id,q.retries);
   if(q.job_id){
    const job=q.phase==="archive"?await refreshArchive(env,q.job_id):await refreshJob(db,env.GITHUB_ACTIONS_TOKEN,q.job_id);
-   if(job.state==="completed"&&job.conclusion==="success"){
+   if(job.source!==q.source||job.target!==q.target||job.resource_id!==q.resource_id||job.publish!==(q.phase==="validate"?0:1))
+    return finish(q.phase,"blocked","工作流与任务身份不符，请核对原编号",q.job_id,q.retries);
+   if((!job.run_id&&job.state!=="rejected")||(job.conclusion==="success"&&q.phase==="archive"&&!("archive_url" in job&&job.archive_url))){
+    const old=await all(db,"SELECT job_id FROM automation_attempts WHERE job_id=? AND queue_id=? AND created_at<=?",q.job_id,q.id,now()-900);
+    if(old.length)return finish(q.phase,"blocked",job.run_id?"归档运行成功但仍未确认清单，请核对发布记录和读取权限；不会重发":"15 分钟仍未关联运行，请按请求编号核对 Actions；可移出队列，不会重发",q.job_id,q.retries);
+   }
+   if(job.state==="completed"&&job.conclusion==="success"&&job.run_id){
     if(q.phase==="archive"){
      if(!("archive_url" in job)||!job.archive_url)return finish(q.phase,"waiting","运行成功，仍需核验远端归档清单",q.job_id,q.retries,now()+60);
      return finish("done","completed","本批归档运行及远端清单已确认；完整覆盖与独立恢复另行核验",q.job_id,q.retries);
@@ -228,15 +251,15 @@ async function advance(env:Env,q:Queue,background=false){
     if(q.phase==="validate")return finish("target","ready","源代码克隆验证通过");
     return q.strategy==="code"?finish("done","completed","正式代码镜像步骤已核验"):finish("catalog","ready","正式代码镜像步骤已核验");
    }
-   if(job.state==="completed"&&["failure","timed_out"].includes(job.conclusion||"")&&q.phase==="archive"&&q.retries<q.retry_limit){
+   if(job.run_id&&job.state==="completed"&&["failure","timed_out"].includes(job.conclusion||"")&&q.phase==="archive"&&q.retries<q.retry_limit){
     return finish(q.phase,"retry","上次归档已结束且失败；下次由现有哈希复用引擎续备","",q.retries+1,now()+60*2**q.retries);
    }
    if(job.state==="rejected"||job.state==="completed")return finish(q.phase,"blocked","工作流未通过核验；保留原任务，不自动重复推送",q.job_id,q.retries);
    return finish(q.phase,"waiting","等待工作流实际状态；未确认时禁止重新提交",q.job_id,q.retries,now()+15);
   }
   // Reserve a unique durable correlation ID before any network dispatch, and bound total daily automatic dispatches.
-  const used=(await all<{n:number}>(db,"SELECT count(*) n FROM automation_attempts WHERE created_at>?",t-86400))[0].n;
-  if(used>=DAY_LIMIT)return finish(q.phase,"retry","已达到每日自动提交上限（10次/滚动24小时）","",q.retries,t+3600);
+  const usage=(await all<{n:number;oldest:number}>(db,"SELECT count(*) n,min(created_at) oldest FROM automation_attempts WHERE created_at>?",t-86400))[0];
+  if(usage.n>=DAY_LIMIT)return finish(q.phase,"retry","已达到每日自动提交上限（10次/滚动24小时）","",q.retries,usage.oldest+86400);
   if(q.phase==="archive"){
    const p=await policy(db,q.id);
    if(p&&!p.pending_digest)await write(db,"UPDATE automation_policies SET pending_digest=? WHERE queue_id=?",await releaseFingerprint(env,q.source,q.strategy),q.id);
@@ -251,9 +274,10 @@ async function advance(env:Env,q:Queue,background=false){
   await write(db,"INSERT INTO automation_attempts(job_id,queue_id,created_at) VALUES(?,?,?)",job,q.id,t);
   const request={resourceId:q.resource_id,publish:q.phase!=="validate",confirm:q.target,...(q.phase==="archive"&&q.release_id?{releaseId:q.release_id}:{})};
   const submitted=q.phase==="archive"?await submitArchive(env,request,job):await submitJob(db,env.GITHUB_ACTIONS_TOKEN,request,undefined,job);
-  return finish(q.phase,submitted.state==="rejected"?"blocked":"waiting","已记录工作流请求；核对实际状态后才进入下一阶段",job,q.retries,now()+15);
- }catch{
-  return finish(q.phase,"blocked","操作未确认；保留请求编号，先核对实际状态，不盲目重试",q.job_id,q.retries);
+  return finish(q.phase,submitted.state==="rejected"?"blocked":"waiting",submitted.detail||"已记录工作流请求；核对实际状态后才进入下一阶段",job,q.retries,now()+15);
+ }catch(error){
+  const reason=error instanceof JobLookupError||error instanceof InputError?error.message:"操作未确认，请检查网络和连接配置";
+  return finish(q.phase,"blocked",reason+"；请核对实际状态，勿重复提交",q.job_id,q.retries);
  }
 }
 
@@ -271,7 +295,7 @@ export async function scheduledAutomation(env:Env){
  const due=(await all<Queue&{interval_sec:number;release_digest:string}>(db,"SELECT q.*,p.interval_sec,p.release_digest FROM automation_queue q JOIN automation_policies p ON p.queue_id=q.id JOIN resources r ON r.id=q.resource_id WHERE p.background=1 AND p.interval_sec>0 AND p.next_check<=? AND q.strategy<>'once' AND q.state='completed' AND q.skipped=0 AND q.lock_id='' AND r.mode='mirror' AND r.status='registered' AND r.upstream_url='https://github.com/'||q.source AND NOT EXISTS(SELECT 1 FROM automation_queue newer WHERE newer.resource_id=q.resource_id AND newer.rowid>q.rowid) ORDER BY p.next_check,q.id LIMIT 1",t))[0];
  if(!due)return {state:"idle"};
  const lock=crypto.randomUUID();
- if(!await write(db,"UPDATE automation_queue SET lock_id=?,locked_at=? WHERE id=? AND state='completed' AND lock_id='' AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'') AND EXISTS(SELECT 1 FROM automation_policies p WHERE p.queue_id=automation_queue.id AND p.background=1 AND p.interval_sec>0 AND p.next_check<=?)",lock,t,due.id,t))return {state:"busy"};
+ if(!await write(db,"UPDATE automation_queue SET lock_id=?,locked_at=? WHERE id=? AND state='completed' AND skipped=0 AND deleted_at=0 AND lock_id='' AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'') AND EXISTS(SELECT 1 FROM automation_policies p WHERE p.queue_id=automation_queue.id AND p.background=1 AND p.interval_sec>0 AND p.next_check<=?)",lock,t,due.id,t))return {state:"busy"};
  try{
   const p=await policy(db,due.id);
   if(!p||!p.background||!p.interval_sec)return {state:"disabled"};

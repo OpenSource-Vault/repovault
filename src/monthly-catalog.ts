@@ -54,7 +54,7 @@ export async function renderCatalog(rows:Row[],desc:Record<string,Description>,m
   const g=groups.get(section);if(!g)continue;
   out.push("## "+section,"");
   for(const [category,items] of [...g.entries()].sort(([a],[b])=>a.localeCompare(b,"zh-CN"))){
-   out.push("<a name=\""+await categoryAnchor(section,category)+"\"></a>","### "+category,"","| 名称 | 原始仓库 | 私有镜像 | 安装包 / 发行版 | 功能说明 |","| --- | --- | --- | --- | --- |",...items,"");
+   out.push("<a name=\""+await categoryAnchor(section,category)+"\"></a>","### "+category,"","| 名称 | 原始仓库 | 镜像仓库 | 安装包 / 发行版 | 功能说明 |","| --- | --- | --- | --- | --- |",...items,"");
   }
  }
  if(!rows.length)out.push("当前暂无登记项目。","");
@@ -66,7 +66,8 @@ export function managedCatalog(raw:string,month:string,body?:string,allowSameMon
  const a=raw.indexOf(START),b=raw.indexOf(END);
  if(a<0||b<=a||raw.indexOf(START,a+START.length)>=0||raw.indexOf(END,b+END.length)>=0)throw new InputError("索引保护标记缺失或重复，拒绝覆盖");
  const inner=raw.slice(a+START.length,b),old=inner.match(/<!-- repovault:month:(\d{4}-\d{2}) -->/g);
- if(old&&old.length!==1)throw new InputError("索引月份标记重复");
+ if((inner.match(/repovault:month:/g)||[]).length!==1||!old||old.length!==1||!/^<!-- repovault:month:[0-9]{4}-(0[1-9]|1[0-2]) -->$/.test(old[0]))
+  throw new InputError("索引月份标记缺失、重复或无效，拒绝覆盖");
  if(old){const prior=old[0].slice(-11,-4);if(prior>month||(!allowSameMonth&&prior===month))return null;}
  return body===undefined?raw:raw.slice(0,a+START.length)+"\n"+body+"\n"+raw.slice(b);
 }

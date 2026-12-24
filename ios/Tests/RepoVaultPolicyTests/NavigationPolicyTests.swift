@@ -101,4 +101,21 @@ final class NavigationPolicyTests: XCTestCase {
         }
         XCTAssertEqual(NavigationPolicy.diagnosticLine(event: "secret input"), "状态变更")
     }
+    func testCompletedFileMustMatchKnownLength() {
+        XCTAssertTrue(NavigationPolicy.validCompletedExport(bytes: 10, expected: -1))
+        XCTAssertTrue(NavigationPolicy.validCompletedExport(bytes: 10, expected: 10))
+        XCTAssertFalse(NavigationPolicy.validCompletedExport(bytes: 0, expected: -1))
+        XCTAssertFalse(NavigationPolicy.validCompletedExport(bytes: 9, expected: 10))
+        XCTAssertFalse(NavigationPolicy.validCompletedExport(bytes: NavigationPolicy.exportLimit + 1, expected: -1))
+    }
+
+    func testOnlyApplicationRootCanInitiateExports() {
+        XCTAssertTrue(NavigationPolicy.isBusinessPage(url(site.absoluteString + "#library")))
+        for path in ["api", "app.js", "icon.svg", "cdn-cgi", "api/session", "unknown"] {
+            let source = url(site.absoluteString + path)
+            XCTAssertFalse(NavigationPolicy.isBusinessPage(source))
+            XCTAssertEqual(NavigationPolicy.decide(url: url("blob:" + site.absoluteString + "export"), source: source,
+                userLink: true, mainFrame: true, downloadRequested: true), .reject)
+        }
+    }
 }

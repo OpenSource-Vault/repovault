@@ -2,10 +2,25 @@ name: Verify and deploy RepoVault
 on:
   pull_request:
     branches: [main]
-  workflow_dispatch:
+  workflow_call:
     inputs:
       deploy:
-        description: "Deploy to Cloudflare (public routes remain disabled)"
+        type: boolean
+        default: false
+      expected_sha:
+        type: string
+        required: true
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: "Reviewed main commit SHA (required for fallback deploy)"
+        type: string
+        default: ""
+      deploy:
+        description: "Fallback only after confirming Workers Builds is paused and Access is enabled"
         type: boolean
         default: false
 permissions:
@@ -35,6 +50,8 @@ jobs:
         run: npm run build:check
         env:
           WRANGLER_SEND_METRICS: "false"
+      - name: Verify compiled application and queue controls in isolation
+        run: node scripts/check-production.mjs --bundle
   deploy:
     needs: verify
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main' }}
@@ -50,7 +67,17 @@ jobs:
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
-      - name: Deploy private Worker
+      - name: Check reviewed revision, binding and Access before fallback
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          node scripts/check-routing.mjs
+      - name: Deploy Access-protected Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -60,6 +87,8 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test "$CLOUDFLARE_ACCOUNT_ID" = "3513e6198b9b6ee0cd6f6c6400f4c93e"
-          grep -qx 'workers_dev = false' wrangler.toml
+          grep -qx 'workers_dev = true' wrangler.toml
           grep -qx 'preview_urls = false' wrangler.toml
           npm run deploy
+      - name: Recheck Access after fallback
+        run: node scripts/check-routing.mjs

@@ -214,4 +214,11 @@ body input[type=checkbox]:focus-visible{outline:2px solid var(--muted);outline-o
 #automation-panel>.backup-form{max-width:none}
 .library-primary-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .library-primary-tools>.catalog-entry{grid-column:auto;min-width:0;min-height:44px;font-size:14px}
+#automation-panel .queue-advice{margin:12px 0;padding:12px 14px;border-radius:14px;background:var(--panel);border:1px solid var(--line);border-inline-start:4px solid var(--brand,var(--text));overflow-wrap:anywhere;font-size:14px;line-height:1.6}
+#automation-panel .task-detail>button{max-width:100%;white-space:normal}
+#automation-panel .automation-overview-head button{width:auto;margin:0;min-height:44px;flex-shrink:0}
+#automation-panel .automation-overview-head h3{margin:0}
+#automation-panel .automation-overview-head{gap:12px;flex-wrap:wrap}
+#automation-panel :is(input,textarea,select){scroll-margin-block:84px calc(110px + env(safe-area-inset-bottom))}
+@media(max-width:600px){#automation-panel :is(input[type=url],textarea,select){font-size:16px}}
 `;

@@ -63,11 +63,12 @@ export async function knowledgeExport(db:Database,q:URLSearchParams){
 }
 async function importPlan(db:Database,bundle:unknown){
  const wrapper=object(bundle),payload=object(wrapper.payload);
- if(payload.format!=="repovault-knowledge"||payload.schemaVersion!==1||!Array.isArray(payload.rows)||payload.rows.length>3000||bytes(wrapper)>MAX_BYTES||wrapper.sha256!==await checksum(payload))throw new InputError("知识库备份格式或 SHA-256 无效");
+ if(Object.keys(wrapper).length!==2||Object.keys(payload).length!==3||payload.format!=="repovault-knowledge"||payload.schemaVersion!==1||!Array.isArray(payload.rows)||payload.rows.length>3000||bytes(wrapper)>MAX_BYTES||wrapper.sha256!==await checksum(payload))throw new InputError("知识库备份格式或 SHA-256 无效");
  const grouped=new Map<string,Row[]>();
  for(const item of payload.rows){
   const x=object(item),key=id(x.id),rev=revision(x.revision),date=string(x.updated_at,30);
   if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(date)||!Number.isFinite(Date.parse(date)))throw new InputError("无效历史日期");
+  if(Object.keys(x).length!==10||new Date(date).toISOString()!==date)throw new InputError("知识历史字段或日期无效");
   const list=grouped.get(key)||[];list.push({id:key,revision:rev,...fields(x),updated_at:date});grouped.set(key,list);
  }
  if(grouped.size>MAX_NOTES)throw new InputError("笔记超出容量");

@@ -12,7 +12,11 @@ swift test --package-path ios
 open ios/RepoVault.xcodeproj
 ```
 
-Select RepoVault scheme and a simulator to run. For a real device choose your own team and signing profile in Xcode. The candidate workflow compiles simulator and unsigned arm64 device app, packages Payload/RepoVault.app, checks ZIP and SHA-256, and attaches the unsigned IPA to the separate prerelease on main. An unsigned IPA cannot ordinarily be installed directly on an iPhone; use a compatible user-authorized signing/install method. Do not supply certificates or passwords in chat or commit them. No Apple Developer subscription or App Store publication is initiated.
+Select RepoVault scheme and a simulator to run. For a real device choose your own team and signing profile in Xcode. The candidate workflow compiles simulator and unsigned arm64 device app, packages Payload/RepoVault.app, checks ZIP and SHA-256, and uploads a CI artifact. Publishing is a separate manual opt-in on main. Existing releases cannot be replaced. An unsigned IPA cannot ordinarily be installed directly on an iPhone; use a compatible user-authorized signing/install method. Do not supply certificates or passwords in chat or commit them. No Apple Developer subscription or App Store publication is initiated.
+
+## Development after RC3
+
+The review branch keeps the RC3 version identifiers and does not issue a new IPA release. Check the exact source SHA before testing. Verify two concurrent iPad windows can share files independently, cancellation, empty/truncated exports, keyboard dismissal, offline launch and reconnection, Access/MFA and app logout. A successful compile or an anonymous redirect probe does not cover these checks.
 
 ## Trust and privacy
 

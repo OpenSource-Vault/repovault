@@ -870,3 +870,71 @@ test("maintenance report fails safely when database is absent or read fails",asy
  assert.equal(result.report.checks.business.state,"unknown");assert.equal(result.report.checks.knowledge.state,"unknown");
  assert(!JSON.stringify(result).includes("sensitive internal"));
 });
+
+async function queuedTask(t){
+ const {db,raw}=fixture(t),api=require(path.join(out,"automation.js"));
+ const env={DB:db,GITHUB_ACTIONS_TOKEN:"a".repeat(32),GITHUB_READ_TOKEN:"r".repeat(32),GITHUB_MIRROR_ADMIN_TOKEN:"m".repeat(32)};
+ const input={url:"https://github.com/example/queued",strategy:"latest"};
+ const plan=await api.automationAction(env,{...input,action:"preview"});
+ const q=await api.automationAction(env,{...input,action:"enqueue",confirm:plan.target,accept:true});
+ const act=action=>api.automationAction(env,{action,id:q.id,confirm:q.target,accept:true});
+ const original=global.fetch;t.after(()=>global.fetch=original);
+ return {db,raw,env,api,q,act};
+}
+test("concurrent ticks dispatch once, stale unknown requests block and detach without replay",async t=>{
+ const {raw,act,q}=await queuedTask(t);
+ let posts=0;
+ global.fetch=async(url,opts)=>{
+  if(opts.method==="POST"){posts++;throw Error("delivery unknown");}
+  return Response.json({workflow_runs:[]});
+ };
+ await Promise.all([act("tick"),act("tick")]);
+ assert.equal(posts,1);
+ raw.exec("UPDATE automation_attempts SET created_at=1; UPDATE automation_queue SET next_at=0");
+ const blocked=await act("tick");assert.equal(blocked.state,"blocked");assert.match(blocked.detail,/15 分钟/);
+ await assert.rejects(act("skip"),/未知/);
+ assert.equal((await act("reconcile")).state,"waiting");
+ assert.equal((await act("tick")).job_id,blocked.job_id);
+ const detached=await act("detach");assert.equal(detached.skipped,1);assert.equal(detached.job_id,blocked.job_id);
+ assert.equal(raw.prepare("SELECT queue_id FROM automation_attempts").get().queue_id,q.id);
+ assert.equal(posts,1);
+});
+test("paused retries keep their deadline and an expired periodic lock cannot replay a completed job",async t=>{
+ const {raw,act}=await queuedTask(t);
+ let calls=0;global.fetch=async()=>{calls++;throw Error("unexpected network");};
+ const deadline=Math.floor(Date.now()/1000)+600;
+ raw.prepare("UPDATE automation_queue SET state='retry',next_at=?").run(deadline);
+ await act("pause");assert.equal((await act("resume")).next_at,deadline);
+ assert.equal((await act("tick")).state,"retry");
+ raw.exec("UPDATE automation_queue SET state='completed',phase='done',lock_id='old',locked_at=unixepoch(),job_id='history'");
+ await assert.rejects(act("reconcile"),/仍在执行/);
+ raw.exec("UPDATE automation_queue SET locked_at=1");
+ const done=await act("reconcile");
+ assert.equal(done.lock_id,"");assert.equal(done.state,"completed");assert.equal(done.job_id,"history");
+ assert.equal(calls,0);
+});
+test("missing request ledger releases only the expired lock and keeps the reservation",async t=>{
+ const {raw,act}=await queuedTask(t);
+ raw.exec("UPDATE automation_queue SET lock_id='old',locked_at=1,job_id='missing'");
+ const result=await act("reconcile");
+ assert.equal(result.state,"blocked");assert.equal(result.lock_id,"");assert.equal(result.job_id,"missing");
+ assert.equal((await act("tick")).state,"blocked");
+ await assert.rejects(act("skip"),/未知/);
+});
+test("scheduler exceptions produce a bounded sanitized audit and remain failed",async t=>{
+ const {raw,env}=await queuedTask(t);
+ env.AUTOMATION_SCHEDULER_ENABLED="true";
+ raw.exec("DROP TABLE automation_events");
+ for(let i=0;i<2;i++)await assert.rejects(worker.scheduled({},env),/needs review/);
+ const rows=raw.prepare("SELECT * FROM audit_events WHERE kind='scheduler_automation'").all();
+ assert.equal(rows.length,1);assert.match(rows[0].detail,/调度中断/);assert.doesNotMatch(rows[0].detail,/automation_events|aaa/);
+});
+test("business and knowledge imports refuse mixed envelopes even if a checksum is recomputed",async t=>{
+ const {db,raw}=fixture(t),{knowledgeAction}=require(path.join(out,"knowledge.js"));
+ const backup=await exportBackup(db);
+ backup.payload.knowledge={rows:[]};backup.sha256=await checksum(backup.payload);
+ await assert.rejects(previewRestore(db,backup),/结构/);
+ const payload={format:"repovault-knowledge",schemaVersion:1,rows:[],tables:{}};
+ await assert.rejects(knowledgeAction(db,{action:"importPreview",bundle:{payload,sha256:await checksum(payload)}}),/格式/);
+ assert.equal(raw.prepare("SELECT count(*) n FROM knowledge_revisions").get().n,0);
+});

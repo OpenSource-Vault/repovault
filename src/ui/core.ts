@@ -264,7 +264,7 @@ async function submitRelease(j,releaseId,assetId,label,batchIds=[]){
  wizardEpoch++;wizardProject=null;
  showPage("jobs");openJobs("archive");
  archiveBusy=true;
- try{const result=await jobRequest("/api/archives",{resourceId:j.resource_id,publish:true,confirm:confirmation,releaseId,assetId,batchIds});if(session!==sessionEpoch)return;openJobs("archive");await loadArchives();if(session===sessionEpoch)$("archive-notice").textContent="归档任务："+result.state+"；核对后才确认发布。";}
+ try{const result=await jobRequest("/api/archives",{resourceId:j.resource_id,publish:true,confirm:confirmation,releaseId,assetId,batchIds});if(session!==sessionEpoch)return;openJobs("archive");await loadArchives();if(session===sessionEpoch)$("archive-notice").textContent=result.detail||"归档任务："+result.state+"；核对后才确认发布。";}
  catch(e){if(session===sessionEpoch)$("archive-notice").textContent=e.message;}
  finally{if(session===sessionEpoch)archiveBusy=false;}
 }
@@ -298,7 +298,7 @@ async function submitMirror(id,publish,target){
   if(publish){if(!await askAction("正式推送","确认有权备份并推送至已核验目标："+target+"？不会强制覆盖或删除引用。")||session!==sessionEpoch||!authenticated||jobBusy)return;confirmation=target;}
   else if(!await askAction("验证镜像","启动一次 GitHub Actions 验证？可能消耗组织额度，不会推送代码。")||session!==sessionEpoch||!authenticated||jobBusy)return;
   jobBusy=true;
-  try{const j=await jobRequest("/api/jobs",{resourceId:id,publish,confirm:confirmation});if(session!==sessionEpoch)return;showPage("jobs");openJobs(publish?"publish":"validate");await loadJobs();if(session===sessionEpoch)$("jobs-notice").textContent="任务状态："+j.state+"；请核对实际运行结果。";}
+  try{const j=await jobRequest("/api/jobs",{resourceId:id,publish,confirm:confirmation});if(session!==sessionEpoch)return;showPage("jobs");openJobs(publish?"publish":"validate");await loadJobs();if(session===sessionEpoch)$("jobs-notice").textContent=j.detail||"任务状态："+j.state+"；请核对实际运行结果。";}
   catch(e){if(session===sessionEpoch)$("jobs-notice").textContent=e.message;}
   finally{if(session===sessionEpoch)jobBusy=false;}
 }

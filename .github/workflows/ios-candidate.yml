@@ -6,6 +6,11 @@ on:
     branches: [main]
     paths: ['ios/**', '.github/workflows/ios-candidate.yml']
   workflow_dispatch:
+    inputs:
+      publish_candidate:
+        description: "Publish the separate unsigned iOS candidate from main after release review"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -63,7 +68,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_candidate && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 5

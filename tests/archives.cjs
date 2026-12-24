@@ -96,3 +96,17 @@ test("latest release resolves official stable release without assuming first lis
  const result=await releaseCatalog(env,1,0,1,true);
  assert.equal(result.latest.id,88);assert.equal(result.latest.tag,"v2.1");
 });
+
+test("a slow archive refresh cannot overwrite a confirmed manifest",async t=>{
+ const {raw,env,target}=await fixture(t);
+ mock(target);
+ const job=await submitArchive(env,{resourceId:1,publish:true,confirm:target});
+ global.fetch=async()=>{
+  raw.prepare("UPDATE archive_jobs SET state='completed',conclusion='success',archive_url=? WHERE id=?").run("https://example.test/manifest",job.id);
+  return Response.json({id:321,display_title:"RepoVault archive "+job.id,status:"in_progress",conclusion:null,run_attempt:1});
+ };
+ await assert.rejects(refreshArchive(env,job.id),/任务已更新/);
+ const [saved]=await listArchives(env.DB);
+ assert.equal(saved.state,"completed");assert.equal(saved.conclusion,"success");
+ assert.equal(saved.archive_url,"https://example.test/manifest");
+});

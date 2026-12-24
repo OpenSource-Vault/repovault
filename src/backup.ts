@@ -60,6 +60,7 @@ function object(x:unknown):x is Record<string,unknown>{return Boolean(x)&&typeof
 async function validate(input:unknown){
  if(!object(input)||!object(input.payload)||typeof input.sha256!=="string"||! /^[a-f0-9]{64}$/.test(input.sha256))throw new InputError("无效备份格式");
  const p=input.payload;
+ if(Object.keys(input).length!==2||Object.keys(p).length!==4||new TextEncoder().encode(JSON.stringify(input)).byteLength>BYTES)throw new InputError("归档结构或大小无效");
  if(p.format!=="repovault-backup"||![1,2].includes(Number(p.schemaVersion))||typeof p.schemaVersion!=="number"||typeof p.createdAt!=="string"||!Number.isFinite(Date.parse(p.createdAt))||!object(p.tables))throw new InputError("不支持的备份版本");
  const spec=p.schemaVersion===2?TABLES_V2:TABLES;
  if(Object.keys(p.tables).length!==Object.keys(spec).length)throw new InputError("备份表集合不完整");
@@ -94,7 +95,6 @@ async function validate(input:unknown){
 export async function verifyIndexBackup(input:unknown){
  const v=await validate(input);
  const backup=input as {payload:Payload;sha256:string};
- if(Object.keys(backup).length!==2||Object.keys(backup.payload).length!==4||new TextEncoder().encode(JSON.stringify(backup)).byteLength>BYTES)throw new InputError("归档结构或大小无效");
  return {sha256:v.sha256,createdAt:v.createdAt,contentSha256:await indexFingerprint(backup.payload.tables)};
 }
 export async function previewRestore(db:Database,input:unknown){
