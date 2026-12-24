@@ -490,7 +490,7 @@ test("inventory accepts exact original filename mapping and legacy archives with
  const {verifyManifest}=require(path.join(out,"inventory.js"));const source="example/a",target="mirror-example",row={id:10,draft:false,tag_name:"repovault-archive-1-1-r2"};
  const file={path:"assets/2/3",size:4,sha256:"a".repeat(64),asset:{id:3,size:4,name:"Hongguo-1.3.41-75-unsigned.ipa"}};
  const data={version:1,source,releases:[{id:2,tag_name:"v1"}],files:[file]};
- const meta={name:"manifest.json"},asset={id:5,name:"asset-2-3.bin",state:"uploaded",size:4,digest:"sha256:"+"a".repeat(64)};
+ const meta={id:4,name:"manifest.json"},asset={id:5,name:"asset-2-3.bin",state:"uploaded",size:4,digest:"sha256:"+"a".repeat(64)};
  assert.equal(verifyManifest(source,target,row,[meta,asset],data).assets[0].name,file.asset.name);
  const named={...data,files:[{...file,archive_name:file.asset.name}]};
  assert.equal(verifyManifest(source,target,row,[meta,{...asset,name:file.asset.name}],named).assets[0].name,file.asset.name);
@@ -837,7 +837,7 @@ test("recovery preflight refuses stale scope, paused queue and unconfirmed histo
   if(url==="https://api.github.com/repos/"+source+"/releases/7")return Response.json({id:7,draft:false,tag_name:"v7"});
   if(url==="https://api.github.com/repos/"+source+"/releases/7/assets?per_page=20&page=1")return Response.json([{id:8,name:"file",size,digest:"sha256:"+"a".repeat(64)}]);
   if(url===base+"/actions/runs/123")return Response.json({id:123,display_title:wrong?"RepoVault attachment recovery":"RepoVault recovery release "+source+" "+target+" repovault-archive-1-1-r7",event:"workflow_dispatch",head_branch:"main",repository:{full_name:"OpenSource-Vault/vault-sync"},path:".github/workflows/release-recovery.yml",status:"completed",conclusion:"success",run_attempt:1,head_sha:"a".repeat(40),updated_at:"2026-12-03T00:00:00Z"});
-  if(url===base+"/actions/runs/123/attempts/1/jobs?per_page=20")return Response.json({total_count:1,jobs:[{conclusion:"success",steps:[{name:"Test recovery safeguards",conclusion:"success"},{name:"Restore from private archive and verify every byte",conclusion:"success"}]}]});
+  if(url===base+"/actions/runs/123/attempts/1/jobs?per_page=20")return Response.json({total_count:1,jobs:[{run_id:123,run_attempt:1,head_sha:"a".repeat(40),status:"completed",conclusion:"success",steps:[{number:2,name:"Test recovery safeguards",status:"completed",conclusion:"success"},{number:3,name:"Restore from private archive and verify every byte",status:"completed",conclusion:"success"}]}]});
   throw Error("Unexpected "+url);
  };
  const p=await recoveryPlan(env,{resourceId:1,ids:[7]});assert.equal(p.stats.bytes,100);assert.equal(p.stats.withinBudget,true);
@@ -1028,6 +1028,8 @@ test("a queue reservation prevents manual dispatch and a lost reservation cannot
  const job=crypto.randomUUID();
  raw.prepare("UPDATE automation_queue SET lock_id='owner',job_id=?").run(job);
  await assert.rejects(submitJob(db,env.GITHUB_ACTIONS_TOKEN,input),/Active job/);
+ await assert.rejects(submitJob(db,env.GITHUB_ACTIONS_TOKEN,input,undefined,job),/Active job/);
+ raw.prepare("INSERT INTO automation_attempts VALUES(?,?,1)").run(job,q.id);
  raw.exec("UPDATE automation_queue SET lock_id=''");
  await assert.rejects(submitJob(db,env.GITHUB_ACTIONS_TOKEN,input,undefined,job),/Active job/);
  assert.equal(calls,0);
@@ -1186,4 +1188,53 @@ test("a late deletion never expands an approved restore or creates orphan pins",
  assert.equal(result.inserted,1);assert.equal(result.preferencesInserted,0);assert.equal(result.recheck,true);
  assert.equal(dest.raw.prepare("SELECT upstream_url FROM resources").get().upstream_url,"https://github.com/example/b");
  assert.equal(dest.raw.prepare("SELECT count(*) n FROM library_preferences").get().n,0);
+});
+
+test("a workflow recorded on another queue cannot release, advance or skip this queue",async t=>{
+ const {raw,api,env,q,act}=await queuedTask(t);
+ let calls=0;global.fetch=async()=>{calls++;throw Error("unexpected remote operation");};
+ raw.exec(`INSERT INTO automation_queue(id,resource_id,source,target,strategy,retry_limit,phase,state,created_at,updated_at)
+ SELECT 'older',resource_id,source,target,strategy,0,'done','completed',1,1 FROM automation_queue;
+ INSERT INTO automation_attempts VALUES('foreign','older',1);
+ UPDATE automation_queue SET job_id='foreign',state='waiting' WHERE id<>'older';`);
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,run_id,conclusion) VALUES('foreign',?,?,?,0,'completed',88,'success')").run(q.resource_id,q.source,q.target);
+ assert.equal((await act("tick")).state,"blocked");
+ assert.equal((await act("reconcile")).state,"blocked");
+ raw.exec("UPDATE mirror_jobs SET conclusion='failure'");
+ const canSkip=async()=>(await api.automationList(env)).items.find(row=>row.id===q.id).can_skip;
+ assert.equal(await canSkip(),0);
+ await assert.rejects(act("skip"),/未知/);
+ raw.prepare("UPDATE automation_attempts SET queue_id=?").run(q.id);
+ assert.equal(await canSkip(),1);
+ raw.prepare("INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,run_id,conclusion) VALUES('foreign',?,?,?,1,'completed',90,'failure')").run(q.resource_id,q.source,q.target);
+ assert.equal(await canSkip(),0);
+ assert.equal((await api.automationHistory(env,q.id)).items[0].status,"unknown");
+ raw.exec("UPDATE archive_jobs SET target='different'");
+ const collision=(await api.automationHistory(env,q.id)).items[0];
+ assert.equal(collision.status,"unknown");assert.equal(collision.runId,null);
+ await assert.rejects(act("skip"),/未知/);
+ assert.equal(calls,0);
+});
+
+test("Git recovery proof requires the same completed attempt, commit and ordered steps throughout",async t=>{
+ const {db,env,q}=await queuedTask(t);
+ const {recoveryEvidence}=require(path.join(out,"advanced-backup.js"));
+ const run={id:305,display_title:"RepoVault recovery git "+q.source+" "+q.target,event:"workflow_dispatch",head_branch:"main",repository:{full_name:"OpenSource-Vault/vault-sync"},path:".github/workflows/recovery-check.yml",status:"completed",conclusion:"success",run_attempt:2,head_sha:"a".repeat(40),updated_at:"2026-12-03T00:00:00Z"};
+ const steps=["Check exact private mirror identity","Verify Git objects and branch/tag refs offline"].map((name,i)=>({number:i+1,name,status:"completed",conclusion:"success"}));
+ const job={run_id:305,run_attempt:2,head_sha:run.head_sha,status:"completed",conclusion:"success",steps};
+ let result=job,reads=0,rerun=false;
+ global.fetch=async(url,opts)=>{
+  assert.equal(opts.redirect,"manual");assert.equal(opts.method??"GET","GET");
+  if(url.endsWith("/"+q.target))return Response.json({id:77,full_name:"OpenSource-Vault/"+q.target,private:true,fork:false,archived:false,disabled:false,description:"RepoVault source: "+q.source});
+  if(url.endsWith("/actions/permissions"))return Response.json({enabled:false});
+  if(url.endsWith("/actions/runs/305"))return Response.json(rerun&&reads++?{...run,run_attempt:3,status:"queued"}:run);
+  if(url.endsWith("/actions/runs/305/attempts/2/jobs?per_page=20"))return Response.json({total_count:1,jobs:[result]});
+  throw Error("Unexpected read");
+ };
+ const read=()=>recoveryEvidence({...env,DB:db},q.resource_id,"git",305,"");
+ assert.match((await read()).url,/305\/attempts\/2$/);
+ for(const patch of [{run_id:306},{run_attempt:1},{head_sha:"b".repeat(40)},{status:"in_progress"},{steps:[]},{steps:[...steps,steps[1]]},{steps:[steps[0],{...steps[1],number:1}]},{steps:[steps[0],{...steps[1],conclusion:"skipped"}]}]){
+  result={...job,...patch};await assert.rejects(read,/恢复作业|恢复步骤/);
+ }
+ result=job;rerun=true;await assert.rejects(read,/运行已变化/);
 });

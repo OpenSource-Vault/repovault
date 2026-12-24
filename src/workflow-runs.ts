@@ -45,6 +45,6 @@ export function verifyWorkflow(run: RunIdentity, workflow: Workflow) {
 // reservation and a competing manual or monitor request cannot both win.
 export function dispatchGuard(requestId?:string){
  return requestId
-  ? " AND EXISTS(SELECT 1 FROM automation_queue q WHERE q.resource_id=resources.id AND q.lock_id<>'' AND q.job_id=?)"
+  ? " AND EXISTS(SELECT 1 FROM automation_queue q JOIN automation_attempts a ON a.job_id=q.job_id AND a.queue_id=q.id WHERE q.resource_id=resources.id AND q.lock_id<>'' AND q.job_id=? AND q.deleted_at=0 AND q.skipped=0)"
   : " AND NOT EXISTS(SELECT 1 FROM automation_queue q WHERE q.resource_id=resources.id AND q.lock_id<>'' AND q.job_id<>'')";
 }

@@ -43,3 +43,10 @@ v1.6.0-rc.1 已发行、151 项源码与六组双浏览器验收、生产构建�
 - 返回 requestId、createdAt（秒）、kind、runId、status。unknown 表示证据不足，rejected 表示派发被拒，pending 与 linked 分别表示等待关联和已关联，failed 表示运行未通过，manifest-pending 表示归档运行成功但本地未确认清单，run-success 仅表示本地运行结果，完整恢复能力需另行验证。
 - 业务文件预检和 Index 详情预检增加 resourceConflicts、preferenceConflicts 和 planSha256。冲突计数只比较模式、分类、标签、备注及配置值，不返回现有备注或配置内容。确认时保留原有 confirm，并回传 planSha256。文件校验值和匹配记录位置、差异标志共同决定预检范围，范围变化须重新预检。只提交原计划中缺失的条目，禁止覆盖和孤立置顶。recheck 为真时，写入期间出现变化，请刷新后再次预检。
 - 旧客户端可继续只传文件确认值，沿用原来的仅补缺逻辑。该兼容路径没有新增的预检范围约束。私人知识保留独立流程。
+
+## 2026-12-24 · 指定恢复运行与任务归属
+
+- `GET /api/recovery-evidence?id=<资源ID>&kind=git&run=<运行编号>` 只读。发行附件使用 `kind=release` 并附 `tag=repovault-archive-<运行>-<次数>-r<发行ID>`，可再加 `-a<附件ID>`。沿用会话及项目身份检查。不会启动工作流。
+- `workflow_passed` 仅确认指定历史尝试。返回 kind、source、target、tag、runId、attempt、sha、checkedAt、url、note。sha 是恢复工作流提交，checkedAt 取 GitHub 运行的更新时间，链接固定到该次尝试。核对单一作业所属运行、尝试次数、提交和必要步骤的顺序及结果，再读运行排除核对期间发生的重跑。运行未成功时返回 `not-passed`，证据不完整或已变化时拒绝确认。客户端修改查询条件后应清除旧证据。
+- 自动派发前要求锁、任务和本地请求记录一致。对账、推进和安全跳过均拒绝其他队列已认领的编号和同时出现在两个工作流表中的编号。历史无登记项保留原有身份与范围检查，不回填或重新派发。
+- 归档元数据核验同时检查远端附件 ID 唯一、文件与标签限定的发行及附件范围一致，批次索引不得作为含文件的快照。元数据匹配不能替代逐字节恢复。

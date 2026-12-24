@@ -33,7 +33,7 @@ const server=createServer((req,res)=>{
      requestId:previous?"11111111-2222-3333-4444-555555555555":"22222222-3333-4444-5555-666666666666",
      status:previous?"run-success":"manifest-pending"}],nextBefore:previous?null:45});
   }
-  const data={items:[{id:"q1",source:"example/paused",target:"mirror-example-paused",state:"paused",phase:"validate",strategy:"latest",detail:"测试暂停",next_at:0},{id:"q2",source:"example/done",target:"mirror-example-done",state:"completed",phase:"done",strategy:"code",detail:"测试完成",next_at:0}],serialHead:"q1",dispatches:0,limit:10,configured:true,scheduled:false,policies:[{queue_id:"q1",background:1,interval_sec:0}],events:[],indexConfigured:false,barkConfigured:false};
+  const data={items:[{id:"q1",source:"example/paused",target:"mirror-example-paused",state:"paused",phase:"validate",strategy:"latest",detail:"测试暂停",next_at:0},{id:"q2",source:"example/done",target:"mirror-example-done",state:"completed",phase:"done",strategy:"code",detail:"测试完成",next_at:0}],head:{id:"q1",source:"example/paused",state:"paused"},serialHead:"q1",dispatches:3,limit:10,configured:true,scheduled:false,policies:[{queue_id:"q1",background:1,interval_sec:0}],events:[],indexConfigured:false,barkConfigured:false};
   data.counts={total:2,pending:1,attention:1};
   if(["attention","pending"].includes(url.searchParams.get("filter")))data.items=data.items.slice(0,1);
   const term=url.searchParams.get("q")?.toLowerCase();
@@ -59,7 +59,7 @@ const server=createServer((req,res)=>{
   return response({source:"example/covered",releases:[{id:7,tag:"v7"},{id:10,tag:"v10"}],next:null});
  }
  if(url.pathname==="/api/reference-coverage")return response({source:"example/covered",target:"mirror-example-covered",repositoryId:22,state:"unknown"});
- if(url.pathname==="/api/recovery-evidence")return response({state:"workflow_passed",note:"历史恢复步骤通过，不代表当前完整性",checkedAt:"2026-12-03T00:00:00Z",attempt:1,url:"https://github.com/OpenSource-Vault/vault-sync/actions/runs/123"});
+ if(url.pathname==="/api/recovery-evidence")return response({state:"workflow_passed",runId:Number(url.searchParams.get("run")),kind:url.searchParams.get("kind"),tag:url.searchParams.get("tag"),sha:"a".repeat(40),source:"example/covered",target:"mirror-example-covered",note:"历史恢复步骤通过，不代表当前完整性",checkedAt:"2026-12-03T00:00:00Z",attempt:1,url:"https://github.com/OpenSource-Vault/vault-sync/actions/runs/123/attempts/1"});
 
  if(url.pathname.endsWith("/operations"))return response({operations:[]});
  if(url.pathname.endsWith("/identity"))return response({kind:"source_visible",reason:"发现源码或工程文件",fileCount:5,sourceFiles:3,sha:"a".repeat(40),branch:"main",latest:null});
@@ -79,6 +79,8 @@ try{
   await page.goto(base);await page.getByText("已登记资源",{exact:true}).waitFor();
   await page.locator("#home-activity").getByText("清单待核对",{exact:true}).waitFor();
   assert.equal(await page.locator("#home-activity").getByText("执行成功").count(),0);
+  await page.locator("#home-recent").getByText("example/project",{exact:true}).waitFor();
+  if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+"/home-"+process.env.UI_ENGINE+"-"+width+".png",animations:"disabled"});
   assert.ok(await page.locator(".dashboard-metric").evaluateAll(nodes=>nodes.every(n=>{const r=n.getBoundingClientRect(),t=n.querySelector("strong").getBoundingClientRect();return Math.abs(r.x+r.width/2-t.x-t.width/2)<2&&getComputedStyle(n).textAlign==="center";})));for(const selector of [".home-org-stats",".home-org-browse"]){const d=page.locator(selector);assert.equal(await d.getAttribute("open"),null);assert.equal(await d.locator("summary").evaluate(n=>getComputedStyle(n).listStyleType),"none");await d.locator("summary").click();assert.notEqual(await d.getAttribute("open"),null);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await d.locator("summary").click();}
   await page.locator("#home-recent").getByText("example/project",{exact:true}).click();await page.getByRole("heading",{name:"资源详情",exact:true}).waitFor();assert.equal(await page.locator(".detail-group").count(),2);assert.equal(await page.locator(".detail-group").first().locator(".detail-group-row").count(),2);await page.locator(".project-metadata-group").getByRole("button",{name:"获取 / 更新项目资料"}).waitFor();assert.ok(await page.locator(".detail-group").evaluateAll(nodes=>nodes.every(n=>parseFloat(getComputedStyle(n).borderTopWidth)>0)));await page.getByRole("button",{name:/‹ 返回/}).filter({visible:true}).first().click();await page.locator("#page-home").waitFor();await page.locator("#home-discovery").click();await page.getByRole("heading",{name:"项目发现",exact:true}).waitFor();const advancedSummary=page.locator(".discovery-form > details > summary");assert.equal(await advancedSummary.evaluate(n=>getComputedStyle(n).listStyleType),"none");assert.ok(await advancedSummary.evaluate(n=>getComputedStyle(n,"::after").backgroundImage.includes("linear-gradient")));await advancedSummary.click();assert.equal(await advancedSummary.evaluate(n=>n.parentElement.open),true);await advancedSummary.click();assert.equal(await advancedSummary.evaluate(n=>n.parentElement.open),false);await page.getByRole("button",{name:"近期活跃热门",exact:true}).click();await page.getByText("近期活跃热门 · 按累计星标排序",{exact:true}).waitFor();await page.getByText("项目预览",{exact:true}).click();await page.getByRole("button",{name:"查找相似项目",exact:true}).click();await page.getByText("共同主题 ios",{exact:true}).waitFor();await page.getByRole("searchbox",{name:"GitHub 项目关键词"}).fill("swift");await page.getByRole("button",{name:"搜索 GitHub",exact:true}).click();await page.getByText("example/discovery",{exact:true}).waitFor();await page.locator("#registry-refresh").click();await page.getByText("example/discovery",{exact:true}).waitFor();assert.equal(await page.getByRole("searchbox",{name:"GitHub 项目关键词"}).inputValue(),"swift");await page.getByRole("searchbox",{name:"GitHub 项目关键词"}).fill("failure");await page.getByRole("button",{name:"搜索 GitHub",exact:true}).click();await page.getByText("模拟搜索不可用",{exact:true}).waitFor();assert.equal(await page.getByRole("button",{name:"收藏当前搜索",exact:true}).isVisible(),false);await page.getByRole("button",{name:"重试搜索",exact:true}).click();await page.getByText("模拟搜索不可用",{exact:true}).waitFor();await page.getByRole("searchbox",{name:"GitHub 项目关键词"}).fill("swift");await page.getByRole("button",{name:"搜索 GitHub",exact:true}).click();await page.getByText("example/discovery",{exact:true}).waitFor();await page.getByRole("checkbox",{name:"选择 example/discovery"}).check();await page.getByText("已选择 1 个项目（最多100个，可跨页）").waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.getByRole("button",{name:"关注",exact:true}).click();await page.getByRole("heading",{name:"我的关注",exact:true}).waitFor();await page.getByRole("button",{name:"记录",exact:true}).click();await page.getByRole("heading",{name:"收藏的搜索",exact:true}).waitFor();const historySwitch=page.getByRole("switch",{name:"本次页面记录搜索历史"});assert.equal(await historySwitch.isChecked(),false);assert.ok((await historySwitch.boundingBox()).height<=28);await historySwitch.check();assert.equal(await historySwitch.isChecked(),true);await historySwitch.uncheck();assert.equal(await historySwitch.isChecked(),false);assert.equal(await page.locator(".discovery-record-settings .ui-setting-row").evaluate(n=>getComputedStyle(n).display),"flex");await page.getByRole("button",{name:"‹ 返回上一页",exact:true}).click();await page.locator("#page-home").waitFor();await page.locator('button[data-page="resources"]').click();await page.locator(".library-item").waitFor();assert.equal(await page.locator("#page-resources").getByRole("button",{name:"项目发现",exact:true}).count(),0);assert.equal(await page.getByRole("button",{name:"更多",exact:true}).count(),0);await page.getByRole("searchbox",{name:"搜索资源"}).fill("example");await page.getByRole("button",{name:"搜索",exact:true}).click();await page.locator(".library-item").waitFor();await page.getByRole("button",{name:"＋ 添加",exact:true}).click();await page.getByRole("heading",{name:"添加资源",exact:true}).waitFor();const modeTrigger=page.locator("#mode + .choice-trigger");await modeTrigger.click();assert.equal(await modeTrigger.getAttribute("aria-expanded"),"true");assert.equal(await page.locator("#choice-dialog").evaluate(d=>d.previousElementSibling.classList.contains("choice-trigger")&&getComputedStyle(d).position==="static"),true);assert.equal(await page.locator("#choice-options .choice-option").count(),4);await page.locator("#choice-options").getByRole("button",{name:"独立镜像计划"}).click();assert.equal(await page.locator("#mode").inputValue(),"mirror");await modeTrigger.click();await page.locator("#choice-cancel").click();assert.equal(await modeTrigger.getAttribute("aria-expanded"),"false");await page.locator("#resource-extra summary").click();assert.equal(await page.locator("#resource-extra").evaluate(d=>d.open),true);await page.locator("#resource-extra summary").click();await page.getByRole("button",{name:"‹ 返回上一页",exact:true}).click();await page.locator(".library-item").waitFor();assert.equal(await page.getByRole("searchbox",{name:"搜索资源"}).inputValue(),"example");await page.locator("#registry-refresh").click();await page.locator(".library-item").waitFor();assert.equal(await page.getByRole("searchbox",{name:"搜索资源"}).inputValue(),"example");await page.getByText("分类与标签",{exact:true}).click();
   assert.equal(await page.locator(".category-tile").count(),1);
@@ -116,10 +118,60 @@ try{
   await page.getByRole("button",{name:/example\/covered/}).click();await page.getByText("附件 1 / 3 已核验 · 33%",{exact:true}).waitFor();
   await page.getByText("未找到匹配 1 · 待核验 1",{exact:true}).waitFor();
   assert.equal(await page.getByLabel("续备 v10",{exact:true}).count(),0);
-  await page.getByRole("button",{name:"选择前8个明确未匹配版本",exact:true}).click();await page.getByRole("button",{name:"预检续备范围（1）",exact:true}).click();
+  await page.getByText("Git 引用待核验",{exact:true}).waitFor();
+  assert.equal(await page.locator(".coverage-bar").count(),1,"unknown Git coverage has no progress bar");
+  await page.getByRole("button",{name:"‹ 返回项目 / 停止扫描"}).click();
+  await page.route("**/api/reference-coverage?*",route=>route.fulfill({json:{
+   source:"example/covered",target:"mirror-example-covered",repositoryId:22,state:"different",
+   branches:{total:8,matched:7,missing:1,changed:0,preserved:0},tags:{total:12,matched:9,missing:1,changed:2,preserved:3}
+  }}));
+  await page.getByRole("button",{name:/example\/covered/}).click();
+  await page.getByText("分支 7 / 8 匹配",{exact:true}).waitFor();
+  assert.deepEqual(await page.locator(".coverage-bar").evaluateAll(bars=>bars.map(b=>Array.from(b.children,c=>Number(c.style.flexGrow)))),[[7,1],[9,1,2],[1,1,1]]);
+  assert.equal(await page.getByRole("button",{name:"独立恢复验证 ›"}).count(),1);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  if(process.env.UI_SCREENSHOTS){
+   await page.locator(".coverage-comparison").evaluate(item=>window.scrollBy({top:item.getBoundingClientRect().top-64,behavior:"instant"}));
+   await page.screenshot({path:process.env.UI_SCREENSHOTS+"/coverage-"+process.env.UI_ENGINE+"-"+width+".png",animations:"disabled"});
+  }
+  await page.getByRole("button",{name:"选择前8个明确未匹配版本",exact:true}).click();
+  const versionFilters=page.getByRole("group",{name:"按附件状态筛选发行版"});
+  await versionFilters.getByRole("button",{name:"待核验"}).click();
+  assert.equal(await page.locator(".release-coverage:visible").count(),1);
+  assert.match(await page.locator(".release-coverage:visible summary").textContent(),/^v10 /);
+  await versionFilters.getByRole("button",{name:"未匹配"}).click();
+  assert.equal(await page.getByLabel("续备 v7",{exact:true}).isChecked(),true);
+  await versionFilters.getByRole("button",{name:"全部版本"}).click();
+  assert.equal(await page.locator(".release-coverage:visible").count(),2);
+  await page.getByRole("button",{name:"预检续备范围（1）",exact:true}).click();
   await page.getByRole("heading",{name:"续备范围预检",exact:true}).waitFor();await page.getByRole("button",{name:"确认提交此批续备",exact:true}).click();await page.getByRole("heading",{name:"确认续备",exact:true}).waitFor();await page.locator("#action-cancel").click();
   await page.getByRole("button",{name:"独立恢复验证 ›",exact:true}).click();await page.getByLabel("恢复运行编号",{exact:true}).fill("123");await page.getByRole("button",{name:"核对历史恢复运行",exact:true}).click();await page.getByText("指定历史恢复工作流已通过",{exact:true}).waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"recovery mobile overflow");
+  const evidence=page.locator(".proof-result"),runField=page.getByLabel("恢复运行编号",{exact:true}),verify=page.getByRole("button",{name:"核对历史恢复运行",exact:true});
+  assert.match(await evidence.locator("a").getAttribute("href"),/123\/attempts\/1$/);
+  await runField.fill("456");
+  assert.equal(await evidence.textContent(),"");
+  let releaseRequest;
+  const gate=new Promise(resolve=>{releaseRequest=resolve;});
+  await page.route("**/api/recovery-evidence?*",async route=>{await gate;await route.continue();},{times:1});
+  const pending=page.waitForRequest("**/api/recovery-evidence?*");
+  await verify.click();await pending;
+  await page.getByLabel("恢复类型",{exact:true}).selectOption("release");
+  await page.getByLabel("实际归档 tag",{exact:true}).fill("repovault-archive-1-1-r7");
+  const stale=page.waitForResponse("**/api/recovery-evidence?*");
+  releaseRequest();await stale;
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+  assert.equal(await evidence.textContent(),"","previous Git proof cannot populate a release request");
+  assert.equal(await verify.isEnabled(),true);
+  await runField.fill("123");await verify.click();await evidence.getByText(/发行附件 · repovault-archive-1-1-r7/).waitFor();
+  if(process.env.UI_SCREENSHOTS){
+   await evidence.evaluate(item=>window.scrollBy({top:item.getBoundingClientRect().bottom-innerHeight+100,behavior:"instant"}));
+   await page.screenshot({path:process.env.UI_SCREENSHOTS+"/proof-"+process.env.UI_ENGINE+"-"+width+".png",animations:"disabled"});
+  }
+  await page.getByLabel("实际归档 tag",{exact:true}).fill("repovault-archive-1-1-r8");
+  assert.equal(await evidence.textContent(),"");
+  await page.getByRole("button",{name:"独立恢复验证 ›",exact:true}).click();
+  assert.equal(await page.locator(".recovery-proof").count(),0);
   await page.getByRole("button",{name:"‹ 返回上一页",exact:true}).click();await page.getByRole("heading",{name:"备份与管理",exact:true}).waitFor();
   if(!await page.locator("#manage-tools").isVisible())await page.getByText("核验与恢复",{exact:true}).click();
   await page.getByRole("button",{name:/导出资料/}).click();await page.getByRole("heading",{name:"导出资料",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回上一页",exact:true}).click();await page.locator('button[data-page="resources"]').click();await page.locator(".library-item").waitFor();
@@ -136,6 +188,8 @@ try{
   assert.equal(await page.locator("#manage-runtime").getAttribute("open"),null);await page.locator("#manage-runtime > summary").click();await page.locator("#manage-runtime-status").getByText(/滚动24小时自动提交/).waitFor();await page.locator("#manage-runtime > summary").click();assert.equal(await page.locator("#manage-backup").getAttribute("open"),null);await page.locator("#manage-backup > summary").click();assert.equal(await page.locator("#manage-backup-menu > button").count(),4);await page.getByText("发行与同步",{exact:true}).click();assert.equal(await page.locator("#manage-primary > button").count(),2);assert.equal(await page.locator("#manage-primary").isVisible(),true);assert.equal(await page.getByRole("textbox",{name:"批量仓库地址"}).count(),0);assert.equal(await page.getByRole("heading",{name:"新建首次备份",exact:true}).count(),0);assert.equal(await page.getByText("example/paused",{exact:true}).isVisible(),false);
   await page.locator("#manage-backup-menu").getByRole("button",{name:/单项备份/}).click();await page.getByRole("heading",{name:"单项备份",exact:true}).waitFor();assert.equal(await page.locator("#page-manage").isVisible(),false);assert.equal(await page.locator('button[data-page="manage"]').getAttribute("aria-current"),"page");await page.getByRole("heading",{name:"新建首次备份",exact:true}).waitFor();const singleVisibility=page.getByLabel("目标仓库可见性",{exact:true});assert.equal(await singleVisibility.inputValue(),"private");await singleVisibility.selectOption("public");assert.equal(await singleVisibility.inputValue(),"public");assert.equal(await page.getByRole("textbox",{name:"批量仓库地址"}).count(),0);await page.getByRole("button",{name:"‹ 返回管理",exact:true}).click();await page.getByRole("heading",{name:"备份与管理",exact:true}).waitFor();assert.equal(await page.locator("#manage-backup-menu").isVisible(),true);await page.locator("#manage-backup-menu").getByRole("button",{name:/批量备份/}).click();await page.getByRole("heading",{name:"批量备份",exact:true}).waitFor();assert.equal(await page.locator("#page-manage").isVisible(),false);assert.equal(await page.locator('button[data-page="manage"]').getAttribute("aria-current"),"page");await page.getByRole("heading",{name:"批量串行备份",exact:true}).waitFor();await page.getByRole("textbox",{name:"批量仓库地址"}).waitFor();const batchVisibility=page.getByLabel("批量目标仓库可见性");assert.equal(await batchVisibility.inputValue(),"private");await batchVisibility.selectOption("public");assert.equal(await batchVisibility.inputValue(),"public");const consent=page.getByRole("checkbox",{name:"明确允许这些项目在后台串行执行"});assert.equal(await consent.isChecked(),false);assert.ok((await consent.boundingBox()).width<=24);await consent.check();assert.equal(await consent.isChecked(),true);await page.locator(".backup-form:visible .form-disclosure summary").click();const indexSwitch=page.getByRole("switch",{name:"成功后保存私有 Index 快照"});await indexSwitch.check();assert.equal(await indexSwitch.isChecked(),true);assert.ok((await indexSwitch.boundingBox()).height<=28);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.getByRole("button",{name:"‹ 返回管理",exact:true}).click();await page.getByRole("heading",{name:"备份与管理",exact:true}).waitFor();assert.equal(await page.locator("#manage-backup-menu").isVisible(),true);await page.locator("#manage-backup-menu").getByRole("button",{name:/任务控制/}).click();await page.getByRole("heading",{name:"任务控制",exact:true}).waitFor();assert.equal(await page.locator("#page-manage").isVisible(),false);assert.equal(await page.locator('button[data-page="manage"]').getAttribute("aria-current"),"page");await page.getByText("example/paused",{exact:true}).waitFor();
   await page.locator(".queue-advice").getByText(/已暂停。恢复后/).waitFor();
+  assert.equal(await page.locator(".quota-dial strong").textContent(),"7");
+  assert.equal(await page.locator(".quota-dial circle").last().getAttribute("stroke-dasharray"),"7 10");
   const queueFilters=page.getByRole("group",{name:"筛选任务"});
   const reviewFilter=queueFilters.getByRole("button",{name:"需留意 1"});
   await reviewFilter.click();

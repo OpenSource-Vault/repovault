@@ -15,17 +15,23 @@ async function row(db:Database,key:string){const q=(await all<Queue>(db,"SELECT 
 // The list and the conditional mutation use the same evidence. In particular,
 // a run belonging to another resource or a validation-only run cannot free a publish.
 const archiveSelection=" AND COALESCE(j.release_id,0)=automation_queue.release_id AND COALESCE(j.asset_id,0)=0";
+// Older rows may predate a ledger entry. An explicit owner or a second
+// workflow with the same request ID must never be treated as ambiguous success.
+const requestScope=(archive:boolean)=>`
+ AND NOT EXISTS(SELECT 1 FROM automation_attempts a WHERE a.job_id=j.id AND a.queue_id<>automation_queue.id)
+ AND NOT EXISTS(SELECT 1 FROM ${archive?"mirror_jobs":"archive_jobs"} other WHERE other.id=j.id)
+ ${archive?archiveSelection:""}`;
 async function matchesRequest(db:Database,q:Queue){
  const archive=q.phase==="archive";
  if(!archive&&q.phase!=="validate"&&q.phase!=="mirror")return false;
- const rows=await all(db,"SELECT j.id FROM automation_queue JOIN "+(archive?"archive_jobs":"mirror_jobs")+" j ON j.id=automation_queue.job_id WHERE automation_queue.id=? AND j.id=? AND j.resource_id=? AND j.source=? AND j.target=? AND j.publish=?"+(archive?archiveSelection:""),q.id,q.job_id,q.resource_id,q.source,q.target,q.phase==="validate"?0:1);
+ const rows=await all(db,"SELECT j.id FROM automation_queue JOIN "+(archive?"archive_jobs":"mirror_jobs")+" j ON j.id=automation_queue.job_id WHERE automation_queue.id=? AND j.id=? AND j.resource_id=? AND j.source=? AND j.target=? AND j.publish=?"+requestScope(archive),q.id,q.job_id,q.resource_id,q.source,q.target,q.phase==="validate"?0:1);
  return rows.length===1;
 }
 const failedJob=(table:"mirror_jobs"|"archive_jobs")=>`EXISTS(
  SELECT 1 FROM ${table} j WHERE j.id=automation_queue.job_id
  AND j.resource_id=automation_queue.resource_id AND j.source=automation_queue.source
  AND j.target=automation_queue.target AND j.publish=(automation_queue.phase<>'validate')
- ${table==="archive_jobs"?archiveSelection:""}
+ ${requestScope(table==="archive_jobs")}
  AND j.state='completed' AND j.run_id>0 AND j.conclusion IN ('failure','timed_out','cancelled'))`;
 const canSkip=`deleted_at=0 AND skipped=0 AND lock_id=''
  AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'')
@@ -41,13 +47,15 @@ export async function automationHistory(env:Env,key:string,before=0){
  if(!Number.isSafeInteger(before)||before<0)throw new InputError("无效请求游标");
  const rows=await all<{cursor:number;requestId:string;createdAt:number;kind:string|null;state:string|null;runId:number|null;conclusion:string|null;manifest:number}>(env.DB!,`
  SELECT a.rowid cursor,a.job_id requestId,a.created_at createdAt,
-  CASE WHEN m.id IS NOT NULL AND r.id IS NULL THEN CASE m.publish WHEN 1 THEN 'mirror' ELSE 'validate' END
-       WHEN r.id IS NOT NULL AND m.id IS NULL THEN 'archive' END kind,
+  CASE WHEN r.id IS NULL AND m.resource_id=q.resource_id AND m.source=q.source AND m.target=q.target
+       THEN CASE m.publish WHEN 1 THEN 'mirror' ELSE 'validate' END
+       WHEN m.id IS NULL AND r.resource_id=q.resource_id AND r.source=q.source AND r.target=q.target
+       AND r.publish=1 AND COALESCE(r.asset_id,0)=0 THEN 'archive' END kind,
   coalesce(m.state,r.state) state,coalesce(m.run_id,r.run_id) runId,
   coalesce(m.conclusion,r.conclusion) conclusion,coalesce(r.archive_url,'')<>'' manifest
  FROM automation_attempts a JOIN automation_queue q ON q.id=a.queue_id
- LEFT JOIN mirror_jobs m ON m.id=a.job_id AND m.resource_id=q.resource_id AND m.source=q.source AND m.target=q.target
- LEFT JOIN archive_jobs r ON r.id=a.job_id AND r.resource_id=q.resource_id AND r.source=q.source AND r.target=q.target
+ LEFT JOIN mirror_jobs m ON m.id=a.job_id
+ LEFT JOIN archive_jobs r ON r.id=a.job_id
  WHERE q.id=? AND q.deleted_at=0 AND (?=0 OR a.rowid<?) ORDER BY a.rowid DESC LIMIT 11`,id(key),before,before);
  const items=rows.slice(0,10).map(r=>{
   const runId=r.kind&&Number.isSafeInteger(r.runId)&&r.runId!>0?r.runId:null;

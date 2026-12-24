@@ -92,6 +92,19 @@ export async function recoveryEvidence(env:Env,id:number,kind:string,runId:numbe
  if(!positive(run.run_attempt)||typeof run.head_sha!=="string"||! /^[a-f0-9]{40}$/.test(run.head_sha)||typeof run.updated_at!=="string")throw new InputError("恢复运行元数据异常");
  const jobs=await get("/actions/runs/"+runId+"/attempts/"+run.run_attempt+"/jobs?per_page=20");
  const expected=kind==="git"?["Check exact private mirror identity","Verify Git objects and branch/tag refs offline"]:["Test recovery safeguards","Restore from private archive and verify every byte"];
- if(!Array.isArray(jobs.jobs)||jobs.total_count!==1||jobs.jobs.length!==1||jobs.jobs[0].conclusion!=="success"||!Array.isArray(jobs.jobs[0].steps)||!expected.every(name=>jobs.jobs[0].steps.some((s:any)=>s.name===name&&s.conclusion==="success")))throw new InputError("恢复步骤证据未完整确认");
- return {state:"workflow_passed",kind,source:t.source,target:t.target,tag,runId,attempt:run.run_attempt,sha:run.head_sha,checkedAt:run.updated_at,url:"https://github.com/OpenSource-Vault/vault-sync/actions/runs/"+runId,note:"已核对指定历史恢复工作流及成功步骤；不代表当前远端状态或其他附件已恢复"};
+ const job=Array.isArray(jobs?.jobs)&&jobs.total_count===1&&jobs.jobs.length===1?jobs.jobs[0]:null;
+ if(job?.run_id!==runId||job.run_attempt!==run.run_attempt||job.head_sha!==run.head_sha||job.status!=="completed"||job.conclusion!=="success"||!Array.isArray(job.steps))
+  throw new InputError("恢复作业与运行编号、尝试次数或提交不匹配");
+ let previous=0;
+ for(const name of expected){
+  const matches=job.steps.filter((s:any)=>s?.name===name),step=matches[0];
+  if(matches.length!==1||step.status!=="completed"||step.conclusion!=="success"||!positive(step.number)||step.number<=previous)
+   throw new InputError("恢复步骤证据未完整确认");
+  previous=step.number;
+ }
+ // A rerun keeps its run ID. Do not attribute the previous attempt to a rerun.
+ const current=await get("/actions/runs/"+runId);
+ if(current?.id!==runId||current.run_attempt!==run.run_attempt||current.head_sha!==run.head_sha||current.status!=="completed"||current.conclusion!=="success")
+  throw new InputError("恢复运行已变化，请重新核对最新尝试");
+ return {state:"workflow_passed",kind,source:t.source,target:t.target,tag,runId,attempt:run.run_attempt,sha:run.head_sha,checkedAt:run.updated_at,url:"https://github.com/OpenSource-Vault/vault-sync/actions/runs/"+runId+"/attempts/"+run.run_attempt,note:"已核对指定历史恢复工作流及成功步骤；不代表当前远端状态或其他附件已恢复"};
 }

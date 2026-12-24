@@ -1,5 +1,16 @@
 # 开发日记
 
+## 2026-12-24 · 第五阶段，任务归属、移动端图表与离线恢复
+
+继续 [草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42) 的 `codex/repovault-resume`，起点为 `a95ae93`。核对该提交的验证、浏览器、Access 探测、iOS 与 Workers Builds 均通过，部署与发布跳过。新提交的远端结果按 PR 中的 SHA 单独记录。
+
+- 新派发在写工作流记录时再次校验本地请求归属。其他任务的请求、跨工作流重号不能用于推进或安全跳过。恢复证据核对同一运行、尝试、提交与有序步骤，拒绝核对期间发生的重跑。见[接口说明](APP-API.md)。
+- 首页保留原有四个入口，调整收藏与任务图标、深浅主题和滚动时的栏位对比度。任务页展示滚动 24 小时额度及队首提示。分支、标签、附件分别呈现，缺失与待核验分开。可按附件状态筛选版本，保留续备选择。修改恢复范围立即清空旧结果，迟到的响应不会写入新范围。
+- 新增 `node tests/restore-artifacts.mjs`，CI 只运行临时目录内的合成演练。Git 仅允许本地文件协议。独立克隆后断开源与镜像，核对 fsck、两个分支、三个标签及二进制文件，并识别缺失与移动的引用。三份附件涵盖保留原名、旧式命名及零字节文件，验证身份、范围、SHA-256 与还原字节，拒绝篡改、截断、缺件、越界名称和已有目录。
+- 如已有受信任的 vault-sync 本地检出和 Python，可另运行 `node tests/restore-artifacts.mjs <检出目录>`。此参数会执行该检出的本地恢复代码。本轮只读核对 `c2e7d79`，用相同样本调用原 Git 和附件恢复逻辑通过。未触发远端任务、下载用户归档或修改其他仓库。
+- Windows / Node 24.24.0 通过类型检查、194/194 测试、两个 Wrangler dry-run、编译产物、隔离预览、Chromium 与 WebKit 各三个视口、PWA 离线重连、两库应用恢复及 19 个迁移和 20 张表的合成 SQL 整库演练。生产四个匿名 GET 均跳转 Access。Swift 和 Xcode 由 PR 的 macOS 作业验证。
+- 没有新增迁移或调整 Access、预览绑定、生产路由、iOS 发布条件。仍待确认 Cloudflare 账户实际绑定、生产登录、真机、真实镜像和发行附件、真实 D1 副本隔离恢复及 2027 年 1 月首次真实刷新。后续先按[发布与回滚](DEPLOYMENT.md)核对版本、数据与在途请求，本阶段不合并、不部署、不发行。
+
 ## 2026-12-24 · 第四阶段，封闭预览、任务记录与恢复确认
 
 沿用 [草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42) 与 `codex/repovault-resume`，从 `209f9d5` 继续。[先重跑原 iOS 作业](https://github.com/OpenSource-Vault/repovault/actions/runs/51580346580/attempts/3)，GitHub 提示 macOS ARM64 容量不足，等待约 15 分钟后取消，零步骤执行。为应对多次 ARM64 容量不足，PR 改用 GitHub 标准 macos-15-intel，main 与手动构建保留 macos-15。未更改 iOS 源码、Swift 测试、模拟器与 arm64 设备编译、IPA 检查及发布条件。最新提交各项结果见 PR 的同一 SHA。

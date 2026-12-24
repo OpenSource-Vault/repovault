@@ -15,6 +15,27 @@ function queueAdvice(data){
  if(!data.policies?.some(p=>p.queue_id===head.id&&p.background)&&data.items.some(q=>q.id===head.id))return prefix+"未授权后台推进，请手动继续核对。";
  return prefix+(head.job_id?"等待核对原请求，不会重复提交。":"等待下一轮调度。");
 }
+function queueQuota(data){
+ const box=el("div",undefined,"quota-visual"),ring=el("div",undefined,"quota-dial"),copy=el("div");
+ const total=data.limit,used=data.dispatches;
+ if(!Number.isSafeInteger(total)||total<=0||!Number.isSafeInteger(used)||used<0)return el("span","提交额度待核对");
+ const left=Math.max(0,total-used);
+ const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+ svg.setAttribute("viewBox","0 0 80 80");svg.setAttribute("aria-hidden","true");
+ for(const value of [total,left]){
+  const arc=document.createElementNS(svg.namespaceURI,"circle");
+  for(const [key,v] of Object.entries({cx:40,cy:40,r:34,fill:"none","stroke-width":7,pathLength:total,"stroke-dasharray":value+" "+total,transform:"rotate(-90 40 40)"}))arc.setAttribute(key,v);
+  svg.append(arc);
+ }
+ box.dataset.low=String(left<=1);
+ ring.append(svg,el("strong",String(left)),el("small","剩余"));
+ const badges=el("div",undefined,"queue-badges");
+ const badge=(text,icon)=>{const b=el("span",text);b.prepend(iconNode(icon));badges.append(b);};
+ badge(data.scheduled?"后台调度已启用":"后台调度未启用","clock");
+ if(!left)badge("额度已用尽","lock");
+ copy.append(el("strong","自动提交 "+used+" / "+total),el("small","滚动 24 小时 · 本地额度","muted"),badges);
+ box.append(ring,copy);return box;
+}
 function resetManageBackup(){manageRuntimeEpoch++;$("manage-runtime").open=false;$("manage-backup").open=false;$("manage-runtime-status").textContent="展开后读取运行状态";$("manage-runtime-notice").textContent="";$("manage-runtime-refresh").disabled=false;$("manage-backup-menu").replaceChildren();}
 function renderManageBackup(){
  const menu=$("manage-backup-menu");menu.replaceChildren();
@@ -38,8 +59,8 @@ async function openAutomation(initial="control"){
  const root=$("automation-panel"),epoch=++automationEpoch,session=sessionEpoch;
  const active=()=>authenticated&&session===sessionEpoch&&epoch===automationEpoch&&currentPage==="resources"&&resourceView==="automation";
  root.replaceChildren();
- const notice=el("p","正在读取备份状态…","muted"),form=el("div",undefined,"panel library-controls backup-form"),control=el("div"),list=el("div"),status=el("p","","muted"),notifications=el("div"),batchForm=el("div",undefined,"panel library-controls backup-form");
- const state=el("section",undefined,"panel backup-overview"),stateHead=el("div",undefined,"automation-overview-head"),refresh=el("button","刷新状态");refresh.type="button";refresh.onclick=()=>automationRefresh?.();stateHead.append(el("h3","运行状态"),refresh);state.append(stateHead,status,notice);notice.setAttribute("role","status");root.append(state,form,batchForm,control,notifications);
+ const notice=el("p","正在读取备份状态…","muted"),form=el("div",undefined,"panel library-controls backup-form"),control=el("div"),list=el("div"),status=el("div",undefined,"quota-status"),notifications=el("div"),batchForm=el("div",undefined,"panel library-controls backup-form");
+ const state=el("section",undefined,"panel backup-overview"),stateHead=el("div",undefined,"automation-overview-head"),refresh=el("button","刷新状态");refresh.type="button";refresh.onclick=()=>automationRefresh?.();refresh.prepend(iconNode("refresh"));stateHead.append(el("h3","运行状态"),refresh);state.append(stateHead,status,notice);notice.setAttribute("role","status");root.append(state,form,batchForm,control,notifications);
  let searchTerm="";
  const searchForm=el("form",undefined,"queue-search"),searchBox=el("input"),submitSearch=el("button","查找"),clearSearch=el("button","清除");
  searchForm.setAttribute("role","search");searchForm.setAttribute("aria-label","查找队列任务");
@@ -172,7 +193,7 @@ async function openAutomation(initial="control"){
   if(submitted||searchTerm!==term)searchBox.value=term;
   searchTerm=term;clearSearch.hidden=!searchTerm&&!searchBox.value;
   notice.textContent=data.configured?"已配置连接，执行时核验权限":"需要现有 Actions、镜像管理与只读令牌";
-  status.textContent="滚动24小时自动提交 "+data.dispatches+"/"+data.limit+" · 后台调度"+(data.scheduled?"已启用":"未启用");
+  status.replaceChildren(queueQuota(data));
   stop.hidden=!running;
   const pending=data.items.filter(q=>!q.skipped&&q.state!=="completed"),attention=pending.filter(q=>q.state==="paused"||q.state==="blocked"||q.lock_id);
   const count=data.counts?.attention??attention.length;
@@ -196,7 +217,10 @@ async function openAutomation(initial="control"){
   const advice=queueAdvice(data);
   if(advice){
    const note=el("div",undefined,"queue-advice");
-   note.append(el("p",advice));
+   const held=data.lockOwner||data.head||data.items.find(q=>q.id===data.serialHead);
+   const blocked=held?.state==="blocked"||held?.state==="paused"||data.lockOwner;
+   note.dataset.review=String(Boolean(blocked));
+   note.append(iconNode(blocked?"lock":"clock"),el("p",advice));
    const target=data.lockOwner?.id||data.serialHead;
    if(target&&!data.items.some(q=>q.id===target))note.append(btn("返回队列首屏",()=>safe(()=>render(0,"all",""))));
    list.append(note);
@@ -210,7 +234,13 @@ async function openAutomation(initial="control"){
   for(const q of data.items){
    const card=el("div",undefined,"task-detail"),phase={validate:"克隆验证",target:"准备目标仓库",mirror:"正式镜像",catalog:"确认发行范围",archive:"发行归档",done:"本次流程结束"}[q.phase]||q.phase;
    const state=q.lock_id?(Date.now()/1000-q.locked_at>=600?"执行锁待核对":"正在处理"):q.skipped?"已跳过":({ready:"待推进",waiting:"等待核对",retry:"待续备",blocked:"需人工核对",completed:"本次流程完成",paused:"暂停"}[q.state]||q.state);
-   const wrapper=el("details",undefined,"app-disclosure task-disclosure"),head=el("summary"),label=el("span",undefined,"task-summary");label.append(el("strong",q.source),el("small",(queueHead?.id===q.id?"队首 · ":"")+phase+" · "+state));head.append(label);wrapper.append(head,card);wrapper.open=openedTasks.has(q.id);wrapper.ontoggle=()=>{if(!wrapper.isConnected)return;if(wrapper.open)openedTasks.add(q.id);else openedTasks.delete(q.id);};const parent=!q.lock_id&&(q.skipped||q.state==="completed")?historyBody:list;
+   const wrapper=el("details",undefined,"app-disclosure task-disclosure"),head=el("summary"),label=el("span",undefined,"task-summary");
+   const mark=el("span",undefined,"task-icon"),tone=q.lock_id?"busy":q.skipped?"muted":q.state==="completed"?"finished":q.state==="blocked"||q.state==="paused"?"review":"busy";
+   mark.append(iconNode(q.skipped?"list":tone==="finished"?"check":q.phase==="archive"?"archive":"fork"));
+   wrapper.dataset.tone=tone;
+   const meta=el("small",undefined,"task-meta");
+   meta.append(el("span",(queueHead?.id===q.id?"队首 · ":"")+phase),el("span",state,"task-state"));
+   label.append(el("strong",q.source),meta);head.append(mark,label);wrapper.append(head,card);wrapper.open=openedTasks.has(q.id);wrapper.ontoggle=()=>{if(!wrapper.isConnected)return;if(wrapper.open)openedTasks.add(q.id);else openedTasks.delete(q.id);};const parent=!q.lock_id&&(q.skipped||q.state==="completed")?historyBody:list;
    if(queueHead&&queueHead.id!==q.id&&!q.skipped&&q.state!=="completed")card.append(el("p","等待队首结束","muted"));
    card.append(el("p",q.detail||"已登记，等待首次执行"),el("p","目标："+q.target+" · "+(q.target_visibility==="public"?"公开仓库":"私有仓库"),"muted"));
    if(q.phase==="archive"&&q.release_id)card.append(el("p","已固定发行版 ID "+q.release_id,"muted"));

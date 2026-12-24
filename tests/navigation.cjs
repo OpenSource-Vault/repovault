@@ -13,10 +13,13 @@ test("recent tasks expand in place to only three latest records",()=>{
  const segment=JS.slice(JS.indexOf("function renderHomeActivity(){"),JS.indexOf("function taskState(",JS.indexOf("function renderHomeActivity(){")));
  const children=[],attrs={},box={replaceChildren(){children.length=0;},append(x){children.push(x);}},toggle={setAttribute(k,v){attrs[k]=v;}};
  const jobs=[{source:"a",updated_at:"2026-11-01",publish:1},{source:"d",updated_at:"2026-11-04",publish:1},{source:"c",updated_at:"2026-11-03",publish:0},{source:"b",updated_at:"2026-11-02",publish:0}];
- const render=new Function("$","mirrorJobs","archiveJobs","taskKinds","compactRow","statusLabel","el","homeTasksExpanded",segment+"\nrenderHomeActivity();");
- const args=[id=>id==="home-tasks"?toggle:box,jobs,[],[["publish","推送"],["validate","验证"]],title=>({title,querySelector(){return{append(){}};}}),()=>({}),()=>({})];
+ const render=new Function("$","mirrorJobs","archiveJobs","taskKinds","compactRow","statusLabel","el","iconNode","homeTasksExpanded",segment+"\nrenderHomeActivity();");
+ const args=[id=>id==="home-tasks"?toggle:box,jobs,[],[["publish","推送"],["validate","验证"]],title=>({title,prepend(icon){this.icon=icon;},querySelector(){return{append(){}};}}),()=>({}),()=>({}),name=>name];
  render(...args,false);assert.deepEqual(children.map(x=>x.title),["d"]);assert.equal(attrs["aria-expanded"],"false");
  render(...args,true);assert.deepEqual(children.map(x=>x.title),["d","c","b"]);assert.equal(attrs["aria-expanded"],"true");
+ assert.deepEqual(children.map(x=>x.icon),["fork","fork","fork"]);
+ args[2]=[{source:"release",updated_at:"2026-11-05"}];render(...args,false);
+ assert.equal(children[0].icon,"archive");
  assert.ok(JS.includes('homeTasksExpanded=!homeTasksExpanded;renderHomeActivity();'));
 });
 test("all literal DOM references have unique HTML targets and browser script parses",()=>{

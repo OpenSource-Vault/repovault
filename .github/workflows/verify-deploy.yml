@@ -58,6 +58,8 @@ jobs:
         run: node tests/preview-isolation.mjs
         env:
           WRANGLER_SEND_METRICS: "false"
+      - name: Restore synthetic Git mirror and Release files offline
+        run: node tests/restore-artifacts.mjs
       - name: Restore synthetic snapshots into isolated local D1
         run: |
           node tests/restore-d1.mjs
