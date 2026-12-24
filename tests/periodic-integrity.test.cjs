@@ -78,3 +78,36 @@ test('a moved tag, changed asset identity or inconsistent manifest requires revi
  global.fetch=f.fetch;
  assert.equal((await f.api.auditArchive(f.env,1,source,target,'latest')).state,'verified');
 });
+
+test("a missing object does not authorize a retry if the snapshot evidence conflicts",async t=>{
+ const saved=global.fetch;t.after(()=>global.fetch=saved);
+ for(const change of [
+  ({snapshot})=>snapshot.scope={release_id:457,asset_id:null},
+  ({snapshot})=>snapshot.releases.push({id:457,tag_name:"v2"}),
+  ({snapshot})=>snapshot.files[0].asset.digest="sha256:"+"b".repeat(64),
+  ({snapshot})=>snapshot.files.push(snapshot.files[0])
+ ]){
+  const f=fixture(change);f.controls.missing=true;global.fetch=f.fetch;
+  assert.equal((await f.api.auditArchive(f.env,1,source,target,"latest")).state,"review");
+ }
+});
+
+test("a missing first part cannot mask an unreadable second snapshot",async t=>{
+ const old=global.fetch;t.after(()=>{global.fetch=old;});
+ const tag=partTag+"-a790";
+ const f=fixture(({batch,item})=>{
+  batch.batch_results[0].parts.push({asset_id:790,bytes:10,state:"published",url:web+tag,
+   evidence:[{...item,asset_id:790,archive_tag:tag,url:web+tag}]});
+ });
+ let checked=0;
+ global.fetch=async url=>{
+  if(new URL(url).pathname.endsWith("/tags/"+tag)){checked++;return new Response("",{status:403});}
+  return f.fetch(url);
+ };
+ for(const key of ["missing","missingManifest"]){
+  f.controls[key]=true;
+  assert.equal((await f.api.auditArchive(f.env,1,source,target,"latest")).state,"review");
+  f.controls[key]=false;
+ }
+ assert.equal(checked,2);
+});

@@ -70,10 +70,28 @@ function gitDrill(compareRefs){
  const bundle=join(scratch,"full.bundle"),incremental=join(scratch,"delta.bundle");
  git(restored,"bundle","create",bundle,"--all");
  git(restored,"bundle","create",incremental,"v1..main");
+ const baseBundle=join(scratch,"base.bundle");
+ git(restored,"bundle","create",baseBundle,"refs/tags/v1");
  const empty=join(scratch,"empty.git"),portable=join(scratch,"bundle-copy.git");
  git(scratch,"init","--bare",empty);
  git(empty,"bundle","verify",bundle);
  assert.throws(()=>git(empty,"bundle","verify",incremental),e=>Number.isInteger(e.status)&&e.status!==0);
+ // Restore only the base tag, then fetch the incremental branch into the
+ // isolated bare repository. Neither step can use an origin or alternates.
+ git(empty,"fetch","--no-tags",baseBundle,"refs/tags/v1:refs/tags/v1");
+ git(empty,"bundle","verify",incremental);
+ git(empty,"fetch","--no-tags",incremental,"refs/heads/main:refs/heads/recovered");
+ renameSync(incremental,join(scratch,"gone.delta"));
+ renameSync(baseBundle,join(scratch,"gone.base"));
+ assert.equal(git(empty,"remote").length,0);
+ assert.equal(existsSync(join(empty,"objects","info","alternates")),false);
+ git(empty,"fsck","--full","--strict");
+ assert.equal(refs(empty).get("refs/heads/recovered"),expected.get("refs/heads/main"));
+ assert.deepEqual(git(empty,"show","v1:sample.bin"),payload);
+ assert.deepEqual(git(empty,"show","refs/heads/recovered:sample.bin"),Buffer.from([1,2,3]));
+ const broken=join(scratch,"truncated.bundle");
+ writeFileSync(broken,readFileSync(bundle).subarray(0,-36));
+ assert.throws(()=>clone(broken,join(scratch,"broken.git")),e=>Number.isInteger(e.status)&&e.status!==0);
  clone(bundle,portable);
  git(portable,"config","--remove-section","remote.origin");
  renameSync(bundle,join(scratch,"detached.bundle"));
@@ -96,7 +114,7 @@ function gitDrill(compareRefs){
  git(restored,"update-ref","-d","refs/tags/v2");
  git(restored,"update-ref","refs/heads/stable",expected.get("refs/heads/main"));
  assert.deepEqual(compareRefs(expected,refs(restored)),{added:1,changed:1,preserved:1});
- console.log("Offline Git: fsck, 2 branches, 3 tags, HEAD, branch-only commit, full bundle, incomplete bundle rejected, detached checkout, missing pack, binary blob, missing and moved refs passed");
+ console.log("Offline Git: fsck, 2 branches, 3 tags, HEAD, branch-only commit, full and base + incremental bundles, missing base and truncation rejected, detached checkout, missing pack, binary blob, missing and moved refs passed");
 }
 
 function releaseDrill({verifyManifest,archivePresentation}){
@@ -164,6 +182,18 @@ function releaseDrill({verifyManifest,archivePresentation}){
  assert.throws(()=>verify(manifest,assets.map(a=>({...a,id:1}))),/重复/);
  assert.throws(()=>verify({...manifest,scope:{kind:"release_batch_index"}}),/索引/);
  assert.throws(()=>verify({...manifest,source:"other/project"}),/来源/);
+ const scoped=structuredClone(manifest);
+ scoped.scope={release_id:7,asset_id:null};
+ scoped.files[0].asset.digest="sha256:"+files[0].sha256;
+ assert.equal(verify(scoped).assets.length,3);
+ for(const scope of [{release_id:8,asset_id:null},{release_id:7,asset_id:1},{release_id:"7",asset_id:null}])
+  assert.throws(()=>verify({...scoped,scope}),/发行范围/);
+ const singleTag={...row,tag_name:tag+"-a1"};
+ const single={...scoped,files:[scoped.files[0]],scope:{release_id:7,asset_id:1}};
+ assert.equal(verify(single,[assets[0],assets[3]],singleTag).assets[0].asset_id,1);
+ assert.throws(()=>verify({...single,files:[]},[assets[3]],singleTag),/发行范围/);
+ scoped.files[0].asset.digest="sha256:"+sha(again);
+ assert.throws(()=>verify(scoped),/原始附件摘要/);
  const badDigest=structuredClone(manifest);badDigest.files[0].sha256=[files[0].sha256];
  assert.throws(()=>verify(badDigest),/摘要/);
  for(const name of ["../escape","NUL.bin","C:\\test","manifest.json"]){
@@ -212,7 +242,7 @@ function releaseDrill({verifyManifest,archivePresentation}){
  renameSync(otherDirectory,join(scratch,"removed2"));
  assert.deepEqual(readFileSync(join(secondOut,"assets","8","5")),again);
  assert.deepEqual(readFileSync(join(output,"assets","7","1")),payloads[0]);
- console.log("Offline Release: 4 files, 2 releases with same filename, cross-release substitution rejected, original and legacy names, SHA-256, scope, tamper, truncation, missing and overwrite checks passed");
+ console.log("Offline Release: 4 files, 2 releases with same filename, scope, upstream digest and cross-release substitution checked, original and legacy names, SHA-256, scope, tamper, truncation, missing and overwrite checks passed");
 }
 
 try{

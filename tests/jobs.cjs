@@ -168,3 +168,40 @@ test("an unconfirmed outcome or a rerun after failure keeps the original mirror 
  global.fetch=async()=>Response.json({...run,run_attempt:2,conclusion:"cancelled"});
  assert.equal((await refreshJob(db,token,job.id)).conclusion,"cancelled");
 });
+
+test("ambiguous run pagination keeps the unknown reservation and can later reconcile without resending",async t=>{
+ const {db}=await fixture(t);
+ global.fetch=async()=>{throw Error("lost");};
+ const job=await submitJob(db,token,input);
+ const hit={id:41,display_title:"RepoVault "+job.id,status:"completed",conclusion:"success"};
+ const other={id:42,display_title:"other"};
+ const page=(total_count,workflow_runs,next=false)=>Response.json({total_count,workflow_runs},next?{headers:{link:'<ignored>; rel="next"'}}:{});
+ for(const [pages,reason] of [
+  [[page(2,[hit])],/未完整/],
+  [[page(2,[hit],true),page(2,[hit])],/重叠/],
+  [[page(2,[other],true),page(3,[hit])],/总数发生变化/],
+  [[page(2,[hit,null])],/编号或标题/],
+  [[page(2,[hit,{...other,display_title:"  "}])],/编号或标题/],
+  [[page(undefined,[hit,...Array.from({length:99},(_,i)=>({...other,id:100+i}))])],/未完整/],
+  [[page(-1,[hit])],/运行总数/]
+ ]){
+  global.fetch=async()=>pages.shift();
+  await assert.rejects(refreshJob(db,token,job.id),reason);
+  assert.equal((await listJobs(db))[0].state,"unknown");
+  await assert.rejects(submitJob(db,token,input),/Active job/);
+ }
+ const responses=[page(2,[other],true),page(2,[hit]),Response.json(hit)];
+ global.fetch=async(url,opts)=>{assert.equal(opts.method??"GET","GET");return responses.shift();};
+ assert.equal((await refreshJob(db,token,job.id)).run_id,41);
+ assert.equal(responses.length,0);
+});
+test("late uncertain mirror response reports the already correlated run",async t=>{
+ const {db,raw}=await fixture(t);
+ global.fetch=async(_,opts)=>{
+  raw.prepare("UPDATE mirror_jobs SET state='submitted',run_id=125 WHERE id=?").run(JSON.parse(opts.body).inputs.request_id);
+  throw Error("lost reply");
+ };
+ const saved=await submitJob(db,token,input);
+ assert.equal(saved.run_id,125);assert.equal(saved.state,"submitted");
+ await assert.rejects(submitJob(db,token,input),/Active job/);
+});

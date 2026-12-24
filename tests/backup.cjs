@@ -1279,6 +1279,10 @@ test("library counters share the filtered result across pages, including pinned 
  const read=(extra={})=>searchLibrary(db,new URLSearchParams({category:"开发",...extra}));
  const first=await read(),last=await read({offset:"12"});
  assert.deepEqual(first.summary,{total:15,paused:2,pinned:3});
+ assert.deepEqual(first.resources.slice(0,3).map(r=>r.id),[15,13,2]);
+ const recent=await read({sort:"recent"});
+ assert.deepEqual(recent.resources.slice(0,3).map(r=>r.id),[15,14,13]);
+ assert.deepEqual(recent.summary,first.summary);
  assert.deepEqual(last.summary,first.summary);assert.equal(last.resources.length,3);
  assert.equal("matched" in first.resources[0],false);
  assert.deepEqual((await read({status:"paused",pinned:"yes"})).summary,{total:1,paused:1,pinned:1});

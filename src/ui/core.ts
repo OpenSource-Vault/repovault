@@ -65,7 +65,7 @@ async function load(){
     if(!auth.ok){if(auth.status===401){resetLogin("登录已过期，请重新输入访问密钥");return;}throw Error(auth.status===503?"服务端尚未配置":"无法验证访问权限");}
     sessionInfo=await auth.json();if(g!==generation)return;authenticated=true;displaySession();
     $("login").hidden=true;$("dashboard").hidden=false;$("logout").hidden=false;$("notice").textContent="";$("home-connection").textContent="已连接";$("home-connection").className="state-label success";
-    loadRegistry();loadJobs();renderDashboardLibrary();
+    loadRegistry(false,false);loadJobs();renderDashboardLibrary();
     const response=await apiFetch("/api/repositories",options);
     const data=await response.json();if(g!==generation)return;
     if(!response.ok){
@@ -164,7 +164,7 @@ function resetRegistry(){
   for(const id of ["source","category","tags","notes"])$(id).value="";
   $("mode").value="star";
 }
-async function loadRegistry(append=false){
+async function loadRegistry(append=false,refreshDashboard=true){
   const g=++registryGeneration, session=sessionEpoch, offset=append?nextOffset:0;
   if(offset===null)return;
   $("registry-more").hidden=true;
@@ -175,7 +175,7 @@ async function loadRegistry(append=false){
     if(!res.ok)throw Error(res.status===503?"数据库尚未配置":"无法读取登记记录");
     if(!append)registryRows=[];registryRows.push(...data.resources);
     nextOffset=data.nextOffset;if(currentPage==="resources"&&resourceView==="all")renderResource();renderMirrors();
-    $("registry-notice").textContent=registryRows.length?"":"尚未登记资源";renderDashboardLibrary();
+    $("registry-notice").textContent=registryRows.length?"":"尚未登记资源";if(refreshDashboard)renderDashboardLibrary();
   }catch(e){if(g===registryGeneration&&session===sessionEpoch)$("registry-notice").textContent=e.message;}
 }
 async function saveResource(){
@@ -363,7 +363,7 @@ let currentPage="home",discoveryReturn=null,resourceReturn=null,settingsReturn="
 function syncMainNav(){const page=currentPage==="resources"?resourceOwner:["mirrors","jobs"].includes(currentPage)?"manage":currentPage;for(const b of $("bottom-nav").querySelectorAll("button[data-page]")){if(b.dataset.page===page)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");}}
 function managedResource(view,setup){resourceOwner="manage";resourceView=view;showPage("resources",{skipLibrary:true});resourceFrom(view,()=>showPage("manage"),setup);}
 function managedTaxonomy(kind){resourceOwner="manage";resourceView="library";showPage("resources",{skipLibrary:true});resourceReturn=()=>showPage("manage");openLibrary({taxonomy:kind});}
-function returnResource(){if(resourceView==="automation"&&automationBack?.())return;if(resourceView==="discovery"&&discoveryReturn){const back=discoveryReturn;discoveryReturn=null;back();return;}if(resourceReturn){const back=resourceReturn;resourceReturn=null;back();return;}clearEdit();resourceOwner="resources";resourceView="menu";showPage("resources");}
+function returnResource(){if(resourceView==="inventory"&&inventoryOffset!==null){loadInventoryProjects(inventoryOffset);return;}if(resourceView==="automation"&&automationBack?.())return;if(resourceView==="discovery"&&discoveryReturn){const back=discoveryReturn;discoveryReturn=null;back();return;}if(resourceReturn){const back=resourceReturn;resourceReturn=null;back();return;}clearEdit();resourceOwner="resources";resourceView="menu";showPage("resources");}
 function resourceFrom(view,back,setup){resourceReturn=back;openResource(view);if(setup)setup();}
 function showPage(page,options={}){
  closeChoice();
@@ -428,7 +428,7 @@ async function renderDashboardLibrary(){
  const seq=++dashboardLibraryEpoch,session=sessionEpoch,summary=$("home-library-summary"),recent=$("home-recent");
  const valid=()=>authenticated&&seq===dashboardLibraryEpoch&&session===sessionEpoch;
  try{
-  const [data,rows]=await Promise.all([jobRequest("/api/library"),jobRequest("/api/library/search?sort=newest")]);if(!valid())return;
+  const [data,rows]=await Promise.all([jobRequest("/api/library"),jobRequest("/api/library/search?sort=recent")]);if(!valid())return;
   const grid=el("div",undefined,"dashboard-metrics");
   for(const [title,value,ic] of [["已登记资源",data.total,"library"],["分类",data.categories.length,"folder"],["标签",data.tags.length,"tag"]]){
    const tile=el("div",undefined,"dashboard-metric");tile.append(iconNode(ic),el("strong",String(value)),el("span",title,"muted"));grid.append(tile);

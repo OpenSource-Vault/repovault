@@ -47,7 +47,14 @@ export async function submitArchive(env:Env,input:unknown,requestId?:string,requ
       if([400,401,403,404,422].includes(res.status))state="rejected";
     }
  }catch{/* uncertain dispatch; do not retry */}
- await write(db,"UPDATE archive_jobs SET state=?,run_id=NULLIF(?,0),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='dispatching'",state,runId,id);
+ const persisted=await write(db,"UPDATE archive_jobs SET state=?,run_id=NULLIF(?,0),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='dispatching'",state,runId,id);
+  // Reconciliation can finish while the dispatch response is still in flight.
+  if(!persisted){
+    const [saved]=await all<Job>(db,"SELECT * FROM archive_jobs WHERE id=?",id);
+    if(!saved||!saved.run_id||saved.state==="dispatching"||(runId&&saved.run_id!==runId))
+      throw new JobLookupError("派发回执与当前记录不符，请核对原请求，禁止重发");
+    return {id:id,state:saved.state,run_id:saved.run_id,detail:"原请求已由其他核对更新，请查看运行 #"+saved.run_id};
+  }
  return {id,state,run_id:runId||null,detail:detail||(state==="unknown"?"提交结果未知，请核对原请求，勿重复提交":"")};
 }
 export async function refreshArchive(env:Env,id:string){

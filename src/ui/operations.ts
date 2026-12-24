@@ -578,13 +578,13 @@ $("help-open").onclick=()=>openHelp();
 $("bulk-help").onclick=()=>openHelp("resources","syntax");
 $("help-search").oninput=()=>{helpGroup=null;helpQuestion=null;renderHelp();};
 
-let inventoryEpoch=0,inventoryBusy=false;
+let inventoryEpoch=0,inventoryBusy=false,inventoryOffset=null;
 let syncStatusEpoch=0,syncStatusBusy=false;
 let coverageEpoch=0;
 function clearIndexPreview(){
  coverageEpoch++;$("coverage-list").replaceChildren();$("coverage-pager").replaceChildren();$("coverage-notice").textContent="";
  syncStatusEpoch++;syncStatusBusy=false;$("sync-status-summary").replaceChildren();$("release-watch-list").replaceChildren();$("release-watch-pager").replaceChildren();$("sync-status-notice").textContent="";$("sync-status-check").disabled=false;
- inventoryEpoch++;inventoryBusy=false;$("inventory-list").replaceChildren();$("inventory-pager").replaceChildren();$("inventory-notice").textContent="";
+ inventoryEpoch++;inventoryBusy=false;inventoryOffset=null;$("inventory-list").replaceChildren();$("inventory-pager").replaceChildren();$("inventory-notice").textContent="";
  indexEpoch++;indexConnectionEpoch++;indexHistoryEpoch++;indexHistoryRows=[];indexDetailData=null;indexRestoreBusy=false;$("index-history-list").replaceChildren();$("index-history-pager").replaceChildren();$("index-history-notice").textContent="";indexData=null;indexBusy=false;$("index-connect").disabled=false;$("index-connection-status").textContent="尚未检查专用令牌";$("index-sync-result").replaceChildren();$("index-sync").disabled=true;$("index-summary").replaceChildren();$("index-notice").textContent="";$("index-preview").disabled=false;$("index-download").disabled=true;
 }
 
@@ -917,43 +917,112 @@ function inventoryActive(){return authenticated&&currentPage==="resources"&&reso
 async function loadInventoryProjects(offset){
  if(!inventoryActive()||inventoryBusy)return;
  const seq=++inventoryEpoch,session=sessionEpoch,list=$("inventory-list"),pager=$("inventory-pager"),notice=$("inventory-notice");
- list.replaceChildren();pager.replaceChildren();notice.textContent="读取已备份项目…";
+ inventoryOffset=null;$("resource-back").textContent="‹ 返回管理";
+ list.replaceChildren();pager.replaceChildren();notice.textContent="读取已备份项目…";window.scrollTo(0,0);
  try{const d=await jobRequest("/api/inventory-projects?offset="+offset);
  if(seq!==inventoryEpoch||session!==sessionEpoch||!inventoryActive())return;
  notice.textContent=d.projects.length?"选择需要核验的项目":"暂无已成功推送的镜像项目";
- for(const j of d.projects)list.append(compactRow(j.source,"核验 Git 与发行附件",()=>loadInventory(j,1,offset)));
+ for(const j of d.projects){
+  const project=compactRow(j.source,"查看默认分支、归档与附件",()=>loadInventory(j,1,offset));
+  project.prepend(sectionSymbol("mirror","teal"));list.append(project);
+ }
  if(offset){const b=el("button","上一页");b.onclick=()=>loadInventoryProjects(Math.max(0,offset-12));pager.append(b);}
  if(d.nextOffset!==null){const b=el("button","下一页");b.onclick=()=>loadInventoryProjects(d.nextOffset);pager.append(b);}
  }catch(e){if(seq===inventoryEpoch&&session===sessionEpoch)notice.textContent=e.message;}
 }
-async function loadInventory(j,page,offset){
+function inventorySummary(data,select){
+ const {body,counts}=data,verified=body.code.state==="default_ref_verified";
+ const section=el("section",undefined,"panel inventory-summary"),head=el("div",undefined,"inventory-head");
+ const title=el("div");title.append(el("h3",body.source),el("p",body.target,"muted"));
+ head.append(sectionSymbol("archive","teal"),title);
+ const code=el("div",undefined,"inventory-ref");
+ code.append(iconNode(verified?"check":"clock"),el("span",verified?"已核对默认分支 "+body.code.defaultBranch:"默认分支待核验"));
+ if(verified)code.append(el("code",body.code.sha.slice(0,12)));
+ const snapshots=body.records.filter(r=>r.kind==="snapshot"&&r.state==="metadata_verified").length;
+ const overview=pageBreakdown("本页归档状态",[
+  ["snapshot","快照",snapshots,"teal"],["batch_index","批次索引",counts.verified-snapshots,"blue"],
+  ["review","待复核",counts.drafts+counts.unknown,"amber"]
+ ],select);
+ const total=el("div",undefined,"inventory-total");
+ total.append(el("strong",displaySize(counts.bytes)),el("span","本页 "+counts.assets+" 份附件副本 · 含重复内容","muted"));
+ section.append(head,code,overview,total);
+ return section;
+}
+function inventoryKind(row){return row.state==="metadata_verified"?row.kind:"review";}
+function inventoryCard(row,display){
+ const kind=inventoryKind(row),snapshot=kind==="snapshot",batch=kind==="batch_index",draft=row.state==="draft";
+ const card=el("article",undefined,"repo inventory-record"),header=el("div",undefined,"inventory-head"),text=el("div");
+ card.dataset.kind=kind;
+ const title=batch?"发行归档批次":draft?"草稿":snapshot&&row.releases.length===1?row.releases[0].tag:snapshot?"发行快照":"待核验归档";
+ header.append(sectionSymbol(snapshot?"archive":batch?"list":"clock",snapshot?"teal":batch?"blue":"amber"),text);
+ const summary=snapshot?"已核对摘要 · "+row.assets.length+" 份 · "+displaySize(row.assets.reduce((n,a)=>n+a.size,0)):batch?"已核对索引 · "+row.releases.length+" 个版本":"等待复核";
+ text.append(el("strong",title),el("small",summary));
+ card.append(header,el("code",row.tag,"inventory-tag"));
+ if(!snapshot&&!batch){card.append(el("p",draft?"草稿尚未发布，暂不能确认保存。":row.reason||"清单未通过核验，请重试。","inventory-reason"));return card;}
+ if(batch)card.append(el("p","批次索引不包含附件，请查看对应快照。","muted"));
+ if(row.releases.length>1||batch)card.append(el("p",row.releases.map(x=>x.tag).join(" · "),"muted"));
+ for(const r of display?.releases||[]){const detail=el("details");detail.append(el("summary",r.tag+" · 发行说明"),el("p",r.title||"未记录原始标题"),el("p",r.publishedAt||"未记录发布时间","muted"));const notes=el("p",r.notes===null?"此清单未保存原始发行说明":r.notes||"原始说明为空");notes.style.whiteSpace="pre-wrap";detail.append(notes);if(r.notesTruncated)detail.append(el("p","仅展示前4000字符，完整内容以原始清单为准","muted"));card.append(detail);}
+ if(display?.truncated)card.append(el("p","本页最多展示20条发行说明","muted"));
+ for(const a of row.assets){
+  const details=el("details"),name=el("summary",a.name+" · "+displaySize(a.size));
+  details.append(name,el("p",a.release_tag+" · 附件 #"+a.asset_id),el("pre",a.sha256,"help-code"));
+  const link=el("a","打开归档");link.href=a.url;link.target="_blank";link.rel="noopener noreferrer";details.append(link);
+  const file=display?.assets?.find(v=>v.releaseId===a.release_id&&v.assetId===a.asset_id);
+  if(file){
+   details.append(el("p","实际保存名："+file.storedName,"muted"));
+   const download=el("a","下载已核验附件");download.href=file.url;download.target="_blank";download.rel="noopener noreferrer";details.append(download);
+   if(file.storedName!==a.name)details.append(el("p","历史归档保留原存储名，下载后可按上方原始文件名重命名。","muted"));
+  }
+  card.append(details);
+ }
+ return card;
+}
+async function loadInventory(j,page,offset,repositoryId=null){
  if(!inventoryActive()||inventoryBusy)return;
  const seq=++inventoryEpoch,session=sessionEpoch,list=$("inventory-list"),pager=$("inventory-pager"),notice=$("inventory-notice"),valid=()=>seq===inventoryEpoch&&session===sessionEpoch&&inventoryActive();
  list.replaceChildren();pager.replaceChildren();notice.textContent="正在读取并核验远端清单…";
- const back=el("button","‹ 返回项目");back.onclick=()=>loadInventoryProjects(offset);list.append(back);
+ inventoryOffset=offset;
+ const back=$("resource-back");back.textContent="‹ 返回项目列表";window.scrollTo(0,0);
  try{const d=await jobRequest("/api/inventory?id="+j.resource_id+"&page="+page+"&presentation=1");if(!valid())return;
- list.append(el("h3",d.body.source),el("p","镜像："+d.body.target,"muted"),el("p",d.body.code.state==="default_ref_verified"?"默认分支已确认："+d.body.code.defaultBranch+" · "+d.body.code.sha.slice(0,12):"默认分支待核验"),el("p","第 "+page+" 页 · 核验 "+d.counts.verified+" 个归档 · 草稿 "+d.counts.drafts+" · 待核验 "+d.counts.unknown),el("p","本页附件副本 "+d.counts.assets+" · "+(d.counts.bytes/1048576).toFixed(2)+" MiB（可能含重复副本）","muted"));
- for(const row of d.body.records){
- const card=el("article",undefined,"repo");card.append(el("strong",row.releases.length===1?"原始版本 "+row.releases[0].tag:row.kind==="batch_index"?"发行归档批次":"归档记录"),el("p",row.tag,"muted"),el("p",row.state==="metadata_verified"?(row.kind==="batch_index"?"批次索引已核验 · 不代表附件完整":"清单及远端摘要已核验"):row.state==="draft"?"草稿 · 未保存确认":"待核验 · "+row.reason,"muted"));
- if(row.releases.length)card.append(el("p",row.releases.map(x=>x.tag).join(" · "),"muted"));
- const display=d.display?.[String(row.id)];
- for(const r of display?.releases||[]){const detail=el("details");detail.append(el("summary",r.tag+" · 发行说明"),el("p",r.title||"未记录原始标题"),el("p",r.publishedAt||"未记录发布时间","muted"));const notes=el("p",r.notes===null?"此清单未保存原始发行说明":r.notes||"原始说明为空");notes.style.whiteSpace="pre-wrap";detail.append(notes);if(r.notesTruncated)detail.append(el("p","仅展示前4000字符，完整内容以原始清单为准","muted"));card.append(detail);}
- if(display?.truncated)card.append(el("p","本页最多展示20条发行说明","muted"));
- for(const a of row.assets){const details=el("details");details.append(el("summary",a.name+" · "+(a.size/1048576).toFixed(2)+" MiB"),el("p",a.release_tag+" · 附件 #"+a.asset_id),el("pre",a.sha256,"help-code"));const link=el("a","打开归档");link.href=a.url;link.target="_blank";link.rel="noopener noreferrer";details.append(link);const file=display?.assets?.find(v=>v.releaseId===a.release_id&&v.assetId===a.asset_id);if(file){details.append(el("p","实际保存名："+file.storedName,"muted"));const download=el("a","下载已核验附件");download.href=file.url;download.target="_blank";download.rel="noopener noreferrer";details.append(download);if(file.storedName!==a.name)details.append(el("p","历史归档保留原存储名，下载后可按上方原始文件名重命名。","muted"));}card.append(details);}
- list.append(card);
+ if(d.body.source!==j.source||d.body.target!==j.target||d.body.page!==page||
+    !Number.isSafeInteger(d.body.repositoryId)||d.body.repositoryId<1||(repositoryId!==null&&d.body.repositoryId!==repositoryId))
+  throw Error("项目或镜像身份已变化，请返回项目重新核对。");
+ const records=el("div",undefined,"inventory-records"),report=el("p",undefined,"inventory-report muted");
+ report.setAttribute("role","status");
+ const search=el("input");search.type="search";search.autocapitalize="none";search.spellcheck=false;
+ search.placeholder="搜索本页版本、文件名或归档标签";search.setAttribute("aria-label",search.placeholder);
+ let kind="all";
+ const entries=d.body.records.map(row=>{
+  const display=d.display?.[String(row.id)],card=inventoryCard(row,display);
+  const words=[row.tag,...row.releases.map(r=>r.tag),...row.assets.map(a=>a.name),...(display?.assets||[]).map(a=>a.storedName)];
+  records.append(card);return {card,words:words.join(" ").toLowerCase()};
+ });
+ function filter(){
+  const query=search.value.trim().toLowerCase();let visible=0;
+  for(const {card,words} of entries){
+   card.hidden=!(kind==="all"||kind===card.dataset.kind)||!words.includes(query);
+   if(!card.hidden)visible++;
+  }
+  report.textContent=visible?"第 "+page+" 页 · 显示 "+visible+" / "+entries.length+" 条":"本页没有匹配记录，请调整筛选。";
  }
+ search.oninput=filter;
+ list.append(inventorySummary(d,key=>{kind=key;filter();}));
+ if(entries.length){list.append(search,report,records);filter();}
+ if(d.body.limitReached)list.append(el("p","已达到核验页数上限，剩余归档未读取。","muted"));
  if(!d.body.records.length)list.append(el("p","本页暂无符合归档命名的发行记录；不代表未备份。","muted"));
- const save=el("button","保存本页核验证据至 Index","primary");
+ const save=el("button","保存本页核验证据至 Index","primary"),receipt=el("p",undefined,"inventory-receipt");
+ receipt.setAttribute("role","status");
  save.disabled=!d.counts.verified&&d.body.code.state!=="default_ref_verified";
  save.onclick=async()=>{if(!valid()||inventoryBusy)return;
- if(!await askAction("保存核验证据","将本页镜像与发行附件清单保存到私有 OpenSource Index，不上传附件实体。确认？")||!valid()||inventoryBusy)return;
- inventoryBusy=true;save.disabled=true;
- try{const result=await jobRequest("/api/inventory-save",{confirm:"OpenSource-Vault/opensource-index",resourceId:j.resource_id,page,contentSha256:d.contentSha256});if(!valid())return;notice.textContent=result.state==="unchanged"?"相同清单已存在":"清单已保存并回读核验";const a=el("a","查看 Index 清单");a.href=result.url;a.target="_blank";a.rel="noopener noreferrer";list.append(a);}
- catch(e){if(valid())notice.textContent=e.message;}finally{if(valid()){inventoryBusy=false;save.disabled=false;}}};
- list.append(save);
- if(page>1){const b=el("button","上一页");b.onclick=()=>loadInventory(j,page-1,offset);pager.append(b);}
- if(d.body.nextPage){const b=el("button","下一页");b.onclick=()=>loadInventory(j,d.body.nextPage,offset);pager.append(b);}
- notice.textContent="核验完成：远端摘要核对不等同于下载所有字节或独立恢复。";
+ if(!await askAction("保存核验证据","保存本页全部核验记录到私有 OpenSource Index，包含被筛选隐藏的行。仅保存清单，不上传附件。确认？")||!valid()||inventoryBusy)return;
+ inventoryBusy=true;save.disabled=true;receipt.textContent="正在核对并保存整页清单…";
+ try{const result=await jobRequest("/api/inventory-save",{confirm:"OpenSource-Vault/opensource-index",resourceId:j.resource_id,page,contentSha256:d.contentSha256});if(!valid())return;if(!["unchanged","reconciled","saved"].includes(result.state))throw Error("保存结果尚未确认，请核对 Index。");receipt.textContent=result.state==="unchanged"?"相同清单已存在":"清单已保存并回读核验";const a=el("a","查看 Index 清单");a.href=result.url;a.target="_blank";a.rel="noopener noreferrer";receipt.append(a);}
+ catch(e){if(valid())receipt.textContent=e.message;}finally{if(valid()){inventoryBusy=false;save.disabled=false;}}};
+ list.append(save,receipt);
+ if(page>1){const b=el("button","上一页");b.onclick=()=>loadInventory(j,page-1,offset,d.body.repositoryId);pager.append(b);}
+ if(d.body.nextPage){const b=el("button","下一页");b.onclick=()=>loadInventory(j,d.body.nextPage,offset,d.body.repositoryId);pager.append(b);}
+ notice.textContent="仅核对清单和摘要，尚未下载附件验证恢复。";
+ if(repositoryId!==null)back.focus({preventScroll:true});
  }catch(e){if(valid())notice.textContent=e.message;}
 }
 

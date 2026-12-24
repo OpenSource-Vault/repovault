@@ -74,6 +74,38 @@ function libraryBreakdown(data){
  }
  draw(hasModes?"mode":"category");return panel;
 }
+// Filter only records already visible to the client. Counts and bar segments
+// describe the same page, independently of the current filter.
+function pageBreakdown(label,buckets,choose,activeKey="all"){
+ const group=el("div",undefined,"page-breakdown"),bar=el("div",undefined,"page-band");
+ group.setAttribute("role","group");group.setAttribute("aria-label",label);
+ group.style.gridTemplateColumns="repeat("+(buckets.length+1)+",minmax(0,1fr))";
+ bar.setAttribute("aria-hidden","true");
+ const total=buckets.reduce((sum,b)=>sum+b[2],0);
+ for(const [key,name,n,tone] of [["all","本页",total,"teal"],...buckets]){
+  const control=el("button");control.type="button";control.dataset.tone=tone;
+  control.append(el("strong",String(n)),el("span",name));
+  control.setAttribute("aria-pressed",String(key===activeKey));
+  control.disabled=!n;
+  control.onclick=()=>{
+   for(const b of group.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b===control));
+   choose(key);
+  };
+  group.append(control);
+  if(key!=="all"&&n){
+   const part=el("span");part.dataset.tone=tone;part.style.flexGrow=String(n);bar.append(part);
+  }
+ }
+ if(total)group.append(bar);
+ return group;
+}
+function displaySize(bytes){
+ if(!Number.isSafeInteger(bytes)||bytes<0)return "大小待核对";
+ const units=["B","KiB","MiB","GiB","TiB"];
+ let size=bytes,i=0;
+ while(size>=1024&&i<units.length-1){size/=1024;i++;}
+ return Number(size.toFixed(2))+" "+units[i];
+}
 function sectionSymbol(name,tone){
  const mark=el("span",undefined,"section-symbol");mark.setAttribute("aria-hidden","true");
  mark.dataset.tone=tone;mark.append(iconNode(name));return mark;

@@ -18,18 +18,31 @@ export async function findRun(workflow: Workflow, title: string, get: (url:strin
   // D1 stores UTC seconds. Restrict the search to this reservation and a clock-skew margin.
   const since = createdAt && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(createdAt) ? Date.parse(createdAt.replace(" ","T")+"Z") : NaN;
   const filter = Number.isFinite(since) ? "&created="+encodeURIComponent(">="+new Date(since-3600000).toISOString()) : "";
-  const matches = new Set<number>();
+  const matches = new Set<number>(),seen=new Set<number>();
+  let total:number|undefined;
+  // Runs can move between pages while Actions is receiving new requests.
+  // Never infer a unique match from overlapping pages or a truncated list.
   for (let page=1; page<=5; page++) {
     const response = await get(base + "/workflows/" + workflow + ".yml/runs?event=workflow_dispatch"+filter+"&per_page=100&page=" + page);
-    const data = await response.json() as {workflow_runs?:{id:number;display_title:string}[]};
-    if (!Array.isArray(data.workflow_runs)) throw new JobLookupError("GitHub 运行列表响应异常");
+    const data = await response.json() as {total_count?:number;workflow_runs?:{id:number;display_title:string}[]};
+    if(!Array.isArray(data?.workflow_runs)||data.workflow_runs.length>100)
+      throw new JobLookupError("GitHub 运行列表响应异常");
+    if(data.total_count!==undefined&&(!Number.isSafeInteger(data.total_count)||data.total_count<0))
+      throw new JobLookupError("GitHub 运行总数无效，请重新核对原请求");
+    if(page===1)total=data.total_count;
+    if(total!==data.total_count)throw new JobLookupError("核对期间运行总数发生变化，请重新核对原请求");
     for (const run of data.workflow_runs) {
-      if (run.display_title !== title) continue;
-      if (!Number.isSafeInteger(run.id) || run.id < 1) throw new JobLookupError("工作流运行编号无效");
-      matches.add(run.id);
+      if(!Number.isSafeInteger(run?.id)||run.id<1||typeof run.display_title!=="string"||!run.display_title.trim())
+        throw new JobLookupError("工作流运行编号或标题无效");
+      if(seen.has(run.id))throw new JobLookupError("运行列表分页重叠，请重新核对原请求");
+      seen.add(run.id);
+      if(run.display_title===title)matches.add(run.id);
     }
-    if (matches.size > 1) throw new JobLookupError("同一请求对应多个运行，请人工核对，禁止重发");
-    if (!/rel="next"/.test(response.headers.get("link") || "")) return [...matches][0];
+    if(matches.size>1)throw new JobLookupError("同一请求对应多个运行，请人工核对，禁止重发");
+    if(!/rel="next"/.test(response.headers.get("link")||"")){
+      if(total===undefined?data.workflow_runs.length===100:total!==seen.size)throw new JobLookupError("运行列表未完整读取，请重新核对原请求");
+      return [...matches][0];
+    }
   }
   throw new JobLookupError("最近 500 次运行不足以确认唯一请求，请在 Actions 核对原编号，禁止重发");
 }

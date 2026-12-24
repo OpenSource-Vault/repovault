@@ -167,3 +167,18 @@ test("an archive with no terminal result cannot release its slot even if a manif
  const [saved]=await listArchives(db);
  assert.equal(saved.state,"submitted");assert.equal(saved.archive_url,null);
 });
+
+test("a late archive receipt cannot overwrite a different run confirmed by reconciliation",async t=>{
+ const {env,db,raw,target}=await fixture(t);
+ mock(target);
+ const get=global.fetch;
+ global.fetch=async(url,opts)=>{
+  if(opts.method!=="POST")return get(url,opts);
+  raw.prepare("UPDATE archive_jobs SET state='submitted',run_id=222 WHERE id=?").run(JSON.parse(opts.body).inputs.request_id);
+  return Response.json({workflow_run_id:333});
+ };
+ const input={resourceId:1,publish:true,confirm:target};
+ await assert.rejects(submitArchive(env,input),/回执与当前记录不符/);
+ assert.equal((await listArchives(db))[0].run_id,222);
+ await assert.rejects(submitArchive(env,input),/已有活动归档/);
+});

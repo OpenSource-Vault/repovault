@@ -156,11 +156,11 @@ try{
   const run={id:735,display_title:"RepoVault "+sent[0],path:".github/workflows/manual-mirror.yml",
    head_branch:"main",event:"workflow_dispatch",status:"completed",conclusion:"success",run_attempt:1};
   const reads=[];
-  let matches=[run,{...run,id:736}];
+  let matches=[run,{...run,id:736}],total=2;
   globalThis.fetch=async(url,opts)=>{
    if(opts.method==="POST"){sent.push("unexpected");throw Error("repeated dispatch");}
    reads.push(url);
-   if(url.includes("/manual-mirror.yml/runs?"))return Response.json({workflow_runs:matches});
+   if(url.includes("/manual-mirror.yml/runs?"))return Response.json({total_count:total,workflow_runs:matches});
    if(url.endsWith("/runs/735"))return Response.json(run);
    throw Error("unexpected request");
   };
@@ -168,16 +168,20 @@ try{
   assert.equal(ambiguous.state,"blocked");assert.match(ambiguous.detail,/多个运行/);
   assert.equal(ambiguous.job_id,sent[0]);
   matches=[run];
+  const truncated=await call(target,"automation",{action:"reconcile",id:q.id,confirm:candidate.target},200,offline);
+  assert.equal(truncated.state,"blocked");assert.match(truncated.detail,/未完整读取/);
+  assert.equal(truncated.job_id,sent[0]);assert.equal(sent.length,1);assert.equal(reads.length,2);
+  total=1;
   const linked=await call(target,"automation",{action:"reconcile",id:q.id,confirm:candidate.target},200,offline);
   assert.equal(linked.job_id,sent[0]);assert.equal(linked.state,"waiting");
   const next=await tick();
   assert.equal(next.phase,"target");assert.equal(next.state,"ready");
-  assert.equal(sent.length,1);assert.equal(reads.length,3);
+  assert.equal(sent.length,1);assert.equal(reads.length,4);
   const resolved=await call(target,"automation?history="+q.id);
   assert.equal(resolved.items.length,1);assert.equal(resolved.items[0].requestId,sent[0]);
   assert.equal(resolved.items[0].runId,735);assert.equal(resolved.items[0].status,"run-success");
  }finally{globalThis.fetch=originalFetch;}
- console.log("Isolated D1 queue: failed ledger rollback, lost reply, ambiguous matches, reconciliation and single dispatch to simulated transport passed.");
+ console.log("Isolated D1 queue: failed ledger rollback, lost reply, ambiguous and truncated matches, reconciliation and single dispatch to simulated transport passed.");
  console.log("Local D1 x2: "+files.length+" migrations, changed plan with same counts, rollback, filtered restore counts, repeat restore, paused inserts, no task replay and independent knowledge round-trip passed.");
 }finally{
  try{await platform?.dispose();}finally{await rm(scratch,{recursive:true,force:true});}

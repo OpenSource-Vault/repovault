@@ -56,7 +56,14 @@ export async function submitJob(db: Database, token: string, input: unknown, aut
       if([400,401,403,404,422].includes(response.status))state="rejected";
     }
   } catch { /* uncertain delivery: never automatically retry */ }
-  await write(db,"UPDATE mirror_jobs SET state=?,run_id=NULLIF(?,0),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='dispatching'",state,runId,jobId);
+  const persisted=await write(db,"UPDATE mirror_jobs SET state=?,run_id=NULLIF(?,0),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='dispatching'",state,runId,jobId);
+  // Reconciliation can finish while the dispatch response is still in flight.
+  if(!persisted){
+    const [saved]=await all<Job>(db,"SELECT * FROM mirror_jobs WHERE id=?",jobId);
+    if(!saved||!saved.run_id||saved.state==="dispatching"||(runId&&saved.run_id!==runId))
+      throw new JobLookupError("派发回执与当前记录不符，请核对原请求，禁止重发");
+    return {id:jobId,target,state:saved.state,run_id:saved.run_id,detail:"原请求已由其他核对更新，请查看运行 #"+saved.run_id};
+  }
   return {id:jobId,target,state,run_id:runId||null,detail:detail||(state==="unknown"?"提交结果未知，请核对原请求，勿重复提交":"")};
 }
 export {JobLookupError};

@@ -47,6 +47,11 @@ export function storedAssetName(item:any,rid:number,aid:number){
  return n;
 }
 export function verifyManifest(source:string,target:string,row:any,assets:any[],data:any){
+ return inspectManifest(source,target,row,assets,data);
+}
+// A missing remote file is actionable only after validating the rest of the
+// snapshot. Absent objects never become verified evidence.
+function inspectManifest(source:string,target:string,row:any,assets:any[],data:any,absent?:Set<string>){
  if(!positive(row.id)||row.draft!==false||!TAG.test(row.tag_name)||data?.version!==1||data.source!==source||!Array.isArray(data.files)||data.files.length>99||!Array.isArray(data.releases))throw new EvidenceError("归档来源或格式异常");
  const names=new Map<string,any>(),remoteIds=new Set<number>();
  for(const a of assets){
@@ -56,6 +61,17 @@ export function verifyManifest(source:string,target:string,row:any,assets:any[],
  const scope=/-r([1-9][0-9]*)(?:-a([1-9][0-9]*))?$/.exec(row.tag_name);
  const releases=new Map<number,string>();
  for(const r of data.releases){if(!positive(r?.id)||releases.has(r.id))throw new EvidenceError("原始发行 ID 异常");releases.set(r.id,typeof r.tag_name==="string"?r.tag_name.slice(0,200):String(r.id));}
+ const batch=data.scope?.kind==="release_batch_index";
+ // Legacy metadata-only batch indexes can share the release tag format.
+ if(!batch){
+  const declared=data.scope;
+  const release=declared?.release_id,asset=declared?.asset_id;
+  if(declared!=null&&(typeof declared!=="object"||Array.isArray(declared)))throw new EvidenceError("清单发行范围异常");
+  if((release!=null&&!positive(release))||(asset!=null&&(!positive(asset)||!positive(release))))throw new EvidenceError("清单发行范围无效");
+  if(scope&&declared!=null&&(release!==Number(scope[1])||(asset??null)!==(scope[2]?Number(scope[2]):null)))throw new EvidenceError("清单与标签的发行范围不一致");
+  if((scope||release!=null)&&(releases.size!==1||!releases.has(scope?Number(scope[1]):release)))throw new EvidenceError("清单发行范围与版本列表不一致");
+  if((scope?.[2]||asset!=null)&&data.files.length!==1)throw new EvidenceError("单附件发行范围必须包含一个文件");
+ }
  const verified:any[]=[],seenPaths=new Set<string>(),seenNames=new Set<string>();
  for(const item of data.files){
   const m=typeof item?.path==="string"&&/^assets\/([1-9][0-9]*)\/([1-9][0-9]*)$/.exec(item.path);
@@ -64,13 +80,17 @@ export function verifyManifest(source:string,target:string,row:any,assets:any[],
   if(scope&&(m[1]!==scope[1]||(scope[2]&&m[2]!==scope[2])))throw new EvidenceError("附件与归档标签的发行范围不符");
   if(seenPaths.has(item.path)||seenNames.has(name.toLowerCase()))throw new EvidenceError("重复归档身份或文件名");
   seenPaths.add(item.path);seenNames.add(name.toLowerCase());
-  if(!positive(rid)||!positive(aid)||!releases.has(rid)||!Number.isSafeInteger(item.size)||item.size<0||item.size>536870912||typeof item.sha256!=="string"||!SHA.test(item.sha256)||item.asset?.id!==aid||item.asset?.size!==item.size||!positive(remote?.id)||remote.state!=="uploaded"||remote.size!==item.size||remote.digest!=="sha256:"+item.sha256)throw new EvidenceError("附件身份、大小或摘要不一致");
+  if(!positive(rid)||!positive(aid)||!releases.has(rid)||!Number.isSafeInteger(item.size)||item.size<0||item.size>536870912||typeof item.sha256!=="string"||!SHA.test(item.sha256)||item.asset?.id!==aid||item.asset?.size!==item.size)throw new EvidenceError("附件身份、大小或摘要不一致");
+  if(item.asset.digest!=null&&item.asset.digest!=="sha256:"+item.sha256)throw new EvidenceError("原始附件摘要与归档不一致");
+  if(item.name!=null&&item.asset.name!=null&&item.name!==item.asset.name)throw new EvidenceError("原始附件文件名不一致");
+  if(!batch&&data.scope?.asset_id!=null&&data.scope.asset_id!==aid)throw new EvidenceError("文件与所选附件的发行范围不符");
+  if(!remote&&absent?.has(item.path))continue;
+  if(!positive(remote?.id)||remote.state!=="uploaded"||remote.size!==item.size||remote.digest!=="sha256:"+item.sha256)throw new EvidenceError("附件身份、大小或摘要不一致");
   names.delete(name);
   verified.push({release_id:rid,release_tag:releases.get(rid),asset_id:aid,name:typeof item.asset?.name==="string"?item.asset.name.slice(0,255):typeof item.name==="string"?item.name.slice(0,255):name,size:item.size,sha256:item.sha256,archive_release_id:row.id,archive_tag:row.tag_name,archive_asset_id:remote.id,url:"https://github.com/OpenSource-Vault/"+target+"/releases/tag/"+row.tag_name});
  }
  if(names.size!==1||!names.has("manifest.json"))throw new EvidenceError("存在额外或缺失附件");
- const batch=data.scope?.kind==="release_batch_index";
- if(batch&&verified.length)throw new EvidenceError("批次索引不能包含附件");
+ if(batch&&data.files.length)throw new EvidenceError("批次索引不能包含附件");
  return {kind:batch?"batch_index":"snapshot",releases:[...releases].map(([id,tag])=>({id,tag})),assets:verified};
 }
 export function archivePresentation(data:any,tag:string,target:string){
@@ -201,14 +221,17 @@ export async function auditArchive(env:Env,resourceId:number,source:string,targe
    }
   }
   if(parts.size>8)return review("最近批次超过自动核验8个归档的上限；请使用发行清单分批核验");
+  // An unreadable or contradictory later part takes priority over an
+  // earlier missing copy. Check every linked snapshot before permitting repair.
+  let gap="";
   for(const [partTag,expected] of parts){
    const snapshot=await readRelease(partTag);
    // A moved tag or a replaced attachment is not proof that a copy is absent.
    if(expected.some(e=>e.archive_release_id!=null&&e.archive_release_id!==snapshot.row.id))return review("批次引用的远端发行编号已变化");
    const names=new Set(snapshot.assets.map(a=>a.name));
-   if(!names.has("manifest.json"))return missing("已确认最近批次引用的归档缺少清单");
+   if(!names.has("manifest.json")){gap="已确认最近批次引用的归档缺少清单";continue;}
    const payload=await manifest(base,snapshot.assets.find(a=>a.name==="manifest.json"),token);
-   let absent=false;
+   const absent=new Set<string>();
    for(const e of expected){
     const entry=payload?.files?.find((f:any)=>f?.path==="assets/"+e.release_id+"/"+e.asset_id);
     if(payload.source!==source||payload.version!==1||!entry||entry.asset?.id!==e.asset_id||entry.size!==e.size||entry.sha256!==e.sha256)return review("批次与附件清单不一致");
@@ -216,13 +239,14 @@ export async function auditArchive(env:Env,resourceId:number,source:string,targe
     const remote=snapshot.assets.find(a=>a.name===name);
     if(!remote){
      if(e.archive_asset_id!=null&&snapshot.assets.some(a=>a.id===e.archive_asset_id))return review("远端附件名称已变化");
-     absent=true;
+     absent.add(entry.path);
     }else if(e.archive_asset_id!=null&&remote.id!==e.archive_asset_id)return review("远端附件编号已变化");
    }
-   if(absent)return missing("已确认最近批次引用的归档缺少附件");
-   const actual=verifyManifest(source,target,snapshot.row,snapshot.assets,payload);
+   const actual=inspectManifest(source,target,snapshot.row,snapshot.assets,payload,absent);
+   if(absent.size){gap="已确认最近批次引用的归档缺少附件";continue;}
    if(actual.kind!=="snapshot"||expected.some(e=>!actual.assets.some(a=>a.release_id===e.release_id&&a.asset_id===e.asset_id&&a.size===e.size&&a.sha256===e.sha256)))return review("批次引用与归档摘要不一致");
   }
+  if(gap)return missing(gap);
   return {state:"verified",note:"最近归档批次元数据核验通过（非附件逐字节恢复）"};
  }catch{return review("归档核验未确认；可能是网络、权限、已删除发行或摘要异常，保留旧备份并人工核对");}
 }

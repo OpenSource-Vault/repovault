@@ -66,3 +66,30 @@ test("build metadata binds diagnostics to one commit and never exposes trigger d
  assert.equal(status.previewUrls,false);assert.equal(status.hasD1,true);
  assert.equal(status.previewsBlock,true);assert.equal(status.previewHasD1,false);assert.equal(status.closedPreviewConfig,true);
 });
+
+test("current PR jobs pin reviewed Node 24 actions and keep publishing manual",()=>{
+ const pins={
+  "actions/checkout":"3d3c42e5aac5ba805825da76410c181273ba90b1",
+  "actions/setup-node":"8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+  "actions/upload-artifact":"cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+  "actions/download-artifact":"9000827ccba6bdab643e8b6fd33ac0654aef8333"
+ };
+ const workflow=name=>readFileSync(".github/workflows/"+name+".yml","utf8").replaceAll("\r\n","\n");
+ for(const name of ["verify-deploy","ui-browser","ios-candidate"]){
+  const source=workflow(name);
+  assert.doesNotMatch(source,/ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION|FORCE_JAVASCRIPT_ACTIONS_TO_NODE24/);
+  const uses=[...source.matchAll(/^\s*(?:- )?uses: (\S+)@(\S+)/gm)];
+  assert.ok(uses.length>=2);
+  for(const [,action,sha] of uses)assert.equal(sha,pins[action],action);
+  assert.equal(uses.filter(([,a])=>a==="actions/checkout").length,source.match(/persist-credentials: false/g)?.length);
+  if(name!=="ios-candidate"){
+   assert.doesNotMatch(source,/^  push:/m);
+   assert.equal(uses.filter(([,a])=>a==="actions\/setup-node").length,source.match(/node-version: "24"\n +package-manager-cache: false/g)?.length);
+  }
+ }
+ const ios=workflow("ios-candidate"),[build,publish]=ios.split("\n  publish:");
+ assert.match(build,/actions\/upload-artifact@[\s\S]+actions\/download-artifact@[\s\S]+shasum -a 256 -c SHA256SUMS.txt/);
+ assert.doesNotMatch(build,/contents: write|gh release create/);
+ assert.ok(publish.includes("github.event_name == 'workflow_dispatch' && inputs.publish_candidate && github.ref == 'refs/heads/main'"));
+ assert.ok(workflow("verify-deploy").includes("github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'"));
+});
