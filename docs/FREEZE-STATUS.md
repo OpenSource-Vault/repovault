@@ -1,10 +1,28 @@
 # RepoVault · 开发冻结状态与下次开发入口
 
-## 2026-12-24 · 冻结前交接，待项目所有者决定
+## 2026-12-24 · 已正式冻结开发
 
-12 月 3 日的暂停已由本次恢复开发授权解除。审阅入口为 [草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42) 和 [开发分支](https://github.com/OpenSource-Vault/repovault/tree/codex/repovault-resume)。本次核对的 main 为 `a9162e2`。保留原生产服务、Cloudflare Access、数据、既有授权与定时任务。未归档仓库、合并 main、部署或发行。
+**生效范围**　项目所有者已决定暂停 RepoVault 的开发，直至其明确要求恢复。冻结期间保留现有站点、服务、数据、Cloudflare Access、账户权限及已授权任务和调度。既有任务仍可能正常写入数据。本次冻结不新增业务任务，不部署生产、不正式发行、不归档仓库。
 
-**确定冻结点时**，记录 PR 的完整 head SHA、对应检查和离线副本摘要。分支名可能继续移动。不要用临时合并 SHA、历史 RC 标签或本页下方的旧版本替代该提交。恢复开发时先核对远端 main、分支、未合并 PR 及工作区，再查[开发记录](DEVELOPMENT.md)。开发暂停期间既有任务仍可能推进，代码副本不包含业务数据。
+| 基线 | 冻结时的核对结果 |
+| --- | --- |
+| 代码 | [`46ebbe2653ef0d63bb1ff664127faf7e52c2caad`](https://github.com/OpenSource-Vault/repovault/commit/46ebbe2653ef0d63bb1ff664127faf7e52c2caad) |
+| Git 文件树 | `ed6327ff196d482a1f21d48c0e2d21a5e51ce22f` |
+| main | [`a9162e28d610cae9ad9c4cf878c853992eb60eb0`](https://github.com/OpenSource-Vault/repovault/commit/a9162e28d610cae9ad9c4cf878c853992eb60eb0) 已包含在冻结代码中。已从 main 向开发分支核对同步，无需合并提交，main 保持不变。 |
+| 分支和评审 | 保留 [`codex/repovault-resume`](https://github.com/OpenSource-Vault/repovault/tree/codex/repovault-resume) 和[草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42)。记录本次冻结的文档提交位于代码基线之后。 |
+| 离线交接 | `RepoVault-PR42-46ebbe2-handover.zip` 的 SHA-256 为 `879e3168882b5dd78141f32c3338a3f1b413689bfde361898282d9246ef2445a`。此包在冻结决定前生成，包内状态说明以本记录为准。 |
+
+### 冻结代码的验证证据
+
+以下记录对应 [`46ebbe2`](https://github.com/OpenSource-Vault/repovault/commit/46ebbe2653ef0d63bb1ff664127faf7e52c2caad)。冻结文档提交的检查由 GitHub 单独记录。
+
+- [综合检查](https://github.com/OpenSource-Vault/repovault/actions/runs/51611763245) 通过，213 项测试全部通过。Git、发行附件、双本地 D1 和 SQL 副本使用隔离数据。
+- [浏览器](https://github.com/OpenSource-Vault/repovault/actions/runs/51611762984)、[匿名 Access 探测](https://github.com/OpenSource-Vault/repovault/actions/runs/51611763156)及 [Workers Builds](https://github.com/OpenSource-Vault/repovault/runs/159525758075) 通过。
+- [iOS 第二次运行](https://github.com/OpenSource-Vault/repovault/actions/runs/51611763031/attempts/2) 通过。首次因未分配执行器而取消。重跑使用 Xcode 16.4，Swift 测试 11/11，模拟器及 arm64 未签名编译和 IPA 回读校验通过。部署和发布均跳过。
+
+### 待验收事项
+
+以下保留为交接信息，不启动额外操作。恢复开发前须取得项目所有者的明确指令，之后按[交接说明](FINAL-HANDOVER-2.0.md)核对实际状态及[开发记录](DEVELOPMENT.md)。
 
 | 剩余验收 | 操作与通过依据 |
 | --- | --- |

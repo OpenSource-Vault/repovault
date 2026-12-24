@@ -1,5 +1,9 @@
 # 开发日记
 
+## 2026-12-24 · 正式冻结开发
+
+项目所有者指定 [`46ebbe2`](https://github.com/OpenSource-Vault/repovault/commit/46ebbe2653ef0d63bb1ff664127faf7e52c2caad) 为冻结代码基线，直至明确要求恢复。向开发分支同步 main 时已包含全部主线提交，未生成合并提交。保留[草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42)。本次仅更新 README、[冻结记录](FREEZE-STATUS.md)、[交接指南](FINAL-HANDOVER-2.0.md)与本日记，未改代码、生产配置、访问控制或现有任务。下方为冻结前的开发历史。
+
 ## 2026-12-24 · 冻结前复核
 
 继续在 [草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42) 开发。起点 `1edc178` 五项检查通过，部署和发布跳过。新提交的检查和 iOS 产物以 PR 同一 head 的记录为准。

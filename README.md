@@ -1,13 +1,12 @@
 # RepoVault
 
-> **2026-12-24 · 冻结前审阅**　[草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42) 汇集恢复开发后的改动。尚未合并、部署或正式发行。见[交接与待验收事项](docs/FREEZE-STATUS.md)、[本轮开发记录](docs/DEVELOPMENT.md)和[上线与回滚](docs/DEPLOYMENT.md)。
-
+> **2026-12-24 · 开发已正式冻结**　代码基线为 [`46ebbe2`](https://github.com/OpenSource-Vault/repovault/commit/46ebbe2653ef0d63bb1ff664127faf7e52c2caad)，直至项目所有者明确要求恢复开发。保留[草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42)、现有服务、数据、访问控制和已授权任务。详见[冻结记录](docs/FREEZE-STATUS.md)和[交接指南](docs/FINAL-HANDOVER-2.0.md)。
 
 **私人 GitHub 资源管理与独立备份中心** · v2.0.0 最终封存候选
 
 [生产网站](https://repovault.abyssinian-pulsar.workers.dev/) · [源码发行](https://github.com/OpenSource-Vault/repovault/releases) · [iOS 工程](ios/README.md) · [最终交接](docs/FINAL-HANDOVER-2.0.md)
 
-> 开发暂停前的统一交付基线为 v2.0.0-rc.1。保持既有生产服务与已授权自动化；不将 CI、匿名登录探测或历史恢复抽样冒充完整稳定验收。最终发行及实际构建状态以 Releases、Actions 与 Cloudflare 为准。
+> 2026-12-03 的历史发行基线为 v2.0.0-rc.1。保持既有生产服务与已授权自动化；不将 CI、匿名登录探测或历史恢复抽样冒充完整稳定验收。最终发行及实际构建状态以 Releases、Actions 与 Cloudflare 为准。
 
 ## 一个工作台，三个独立仓库
 
@@ -70,8 +69,9 @@ npm run dev
 
 | 文档 | 用途 |
 | --- | --- |
+| [FREEZE-STATUS](docs/FREEZE-STATUS.md) | 当前冻结决定、代码基线及待验收事项 |
 | [FINAL-HANDOVER-2.0](docs/FINAL-HANDOVER-2.0.md) | 最终封存、权限、日常维护与恢复开发 |
-| [ACCEPTANCE-2.0.0](docs/ACCEPTANCE-2.0.0.md) | 冻结时验收证据、未通过项目 |
+| [ACCEPTANCE-2.0.0](docs/ACCEPTANCE-2.0.0.md) | 2026-12-03 历史验收证据、未通过项目 |
 | [MAINTENANCE-1.9](docs/MAINTENANCE-1.9.md) | 三仓只读维护与恢复报告 |
 | [HELP](docs/HELP.md) | 详细使用指南 |
 | [APP-API](docs/APP-API.md) | 同源客户端 API |
