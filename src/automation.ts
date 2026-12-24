@@ -176,14 +176,34 @@ export async function automationAction(env:Env,input:unknown){
   if(q.phase==="done"&&q.state==="completed"){
    await update("state='completed'","增量检查中断，已释放过期锁；保留上次结果，请核对下次检查时间");
   }else if(q.phase==="target"){
-   const t=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,q.resource_id,q.target_visibility);
-   if(t.state!=="ready")await update("state='blocked'","目标尚未核实就绪，请在目标管理中检查身份、可见性和 Actions 后再核对");
+   const t=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,q.resource_id,q.target_visibility).catch(()=>null);
+   if(t?.state!=="ready"||t.target!==q.target||t.source!==q.source)await update("state='blocked'","目标尚未核实就绪，请在目标管理中检查身份、可见性和 Actions 后再核对");
    else await update("phase='mirror',state='ready',retries=0,next_at=0","目标已核对，等待镜像");
   }else if(q.job_id){
    const table=q.phase==="archive"?"archive_jobs":"mirror_jobs";
    const known=await all(db,"SELECT id FROM "+table+" WHERE id=? AND resource_id=? AND source=? AND target=? AND publish=?",q.job_id,q.resource_id,q.source,q.target,q.phase==="validate"?0:1);
    if(!known.length)await update("state='blocked'","缺少匹配的工作流记录，不能证明未提交；按原编号人工核查，禁止自动重发");
-   else await update("state='waiting',next_at=0","已匹配本地请求，等待查询原工作流；尚未确认远端结果");
+   else {
+    // Manual reconciliation performs a read even when background work is disabled.
+    // Only the normal queue tick may advance to a new phase.
+    let status="原工作流尚未关联，请核对请求编号，勿重复提交";
+    let blocked=false;
+    try{
+     if(!env.GITHUB_ACTIONS_TOKEN)throw new InputError("请核对 Actions 令牌配置");
+     const job=q.phase==="archive"?await refreshArchive(env,q.job_id):await refreshJob(db,env.GITHUB_ACTIONS_TOKEN,q.job_id);
+     if(job.state==="rejected"||job.state==="completed"&&job.conclusion!=="success"){
+      blocked=true;
+      status="原工作流被拒绝或执行未通过，请核对 Actions 记录";
+     }else if(job.state==="completed"&&q.phase==="archive"&&!("archive_url" in job&&job.archive_url)){
+      blocked=true;
+      status="运行已完成，仍未确认归档清单，请核对发布记录与读取权限";
+     }else if(job.run_id)status="已关联运行 #"+job.run_id+(job.state==="completed"?"，等待队列核验下一阶段":"，等待执行结果");
+    }catch(error){
+     blocked=true;
+     status=error instanceof JobLookupError||error instanceof InputError?error.message:"查询未确认，请核对原请求，勿重复提交";
+    }
+    await update(blocked?"state='blocked',next_at=0":"state='waiting',next_at=0",status);
+   }
   }else if(["catalog","validate","mirror","archive"].includes(q.phase)){
    // Dispatch requires a conditional job_id reservation under this same lock.
    await update("state='ready'","尚未保留派发编号，等待继续当前阶段");

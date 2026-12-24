@@ -1,9 +1,9 @@
-import {failureHint,findRun,JobLookupError,verifyWorkflow} from "./workflow-runs";
+import {failureHint,findRun,JobLookupError,verifyWorkflow,type RunIdentity} from "./workflow-runs";
 import {publicGithub,githubFailure} from "./public-github";
 import {Database,InputError} from "./resources";
 import {inspectTarget} from "./targets";
 const BASE="https://api.github.com/repos/OpenSource-Vault/vault-sync/actions";
-type Job={id:string;resource_id:number;source:string;target:string;publish:number;state:string;run_id:number|null;conclusion:string|null;archive_url:string|null;release_id:number|null;asset_id:number|null};
+type Job={created_at:string;id:string;resource_id:number;source:string;target:string;publish:number;state:string;run_id:number|null;conclusion:string|null;archive_url:string|null;release_id:number|null;asset_id:number|null};
 type Env={DB?:Database;GITHUB_ACTIONS_TOKEN?:string;GITHUB_READ_TOKEN?:string;GITHUB_MIRROR_ADMIN_TOKEN?:string};
 async function all<T>(db:Database,sql:string,...args:(string|number)[]){const q=await db.prepare(sql).bind(...args).all<T>();if(!q.success)throw Error("Archive DB read failed");return q.results;}
 async function write(db:Database,sql:string,...args:(string|number)[]){const q=await db.prepare(sql).bind(...args).run();if(!q.success)throw Error("Archive DB write failed");return q.meta.changes;}
@@ -55,13 +55,13 @@ export async function refreshArchive(env:Env,id:string){
  if(j.state==="rejected"||(j.state==="completed"&&(!j.publish||j.archive_url)))return j;
  let runId=j.run_id;
  if(!runId){
-    runId=await findRun("release-archive","RepoVault archive "+id,url=>get(url,token));
+    runId=await findRun("release-archive","RepoVault archive "+id,url=>get(url,token),j.created_at);
     if(!runId)return j;
   }
   const response=await get(BASE+"/runs/"+runId,token);
- const run=await response.json() as {id:number;display_title:string;status:string;conclusion:string|null;run_attempt:number};
+ const run=await response.json() as RunIdentity & {id:number;display_title:string;status:string;conclusion:string|null;run_attempt:number};
  if(run.id!==runId||run.display_title!=="RepoVault archive "+id)throw Error("Archive run identity mismatch");
- verifyWorkflow(run as typeof run & {path?:string;event?:string;head_branch?:string},"release-archive");
+ verifyWorkflow(run,"release-archive");
   const done=run.status==="completed";
  let archive="";
  if(done&&j.publish&&env.GITHUB_READ_TOKEN&&Number.isSafeInteger(run.run_attempt)&&run.run_attempt>0){

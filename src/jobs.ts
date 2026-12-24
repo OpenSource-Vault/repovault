@@ -1,7 +1,7 @@
-import {failureHint,findRun,JobLookupError,verifyWorkflow} from "./workflow-runs";
+import {failureHint,findRun,JobLookupError,verifyWorkflow,type RunIdentity} from "./workflow-runs";
 import { Database, InputError } from "./resources";
 const BASE = "https://api.github.com/repos/OpenSource-Vault/vault-sync/actions";
-type Job = { id: string; resource_id: number; source: string; target: string; publish: number; state: string; run_id: number | null; conclusion: string | null };
+type Job = {created_at:string; id: string; resource_id: number; source: string; target: string; publish: number; state: string; run_id: number | null; conclusion: string | null };
 async function all<T>(db: Database, sql: string, ...args: (string|number)[]): Promise<T[]> {
   const result = await db.prepare(sql).bind(...args).all<T>();
   if (!result.success) throw Error("Database read failed");
@@ -75,13 +75,13 @@ export async function refreshJob(db: Database, token: string, id: string) {
   if (!["submitted","unknown","dispatching"].includes(job.state)) return job;
   let runId=job.run_id;
   if(!runId){
-    runId=await findRun("manual-mirror","RepoVault "+id,url=>lookup(url,token));
+    runId=await findRun("manual-mirror","RepoVault "+id,url=>lookup(url,token),job.created_at);
     if(!runId)return job;
   }
   const response=await lookup(BASE+"/runs/"+runId,token);
-  const run=await response.json() as {id:number;display_title:string;status:string;conclusion:string|null;run_attempt?:number};
+  const run=await response.json() as RunIdentity & {id:number;display_title:string;status:string;conclusion:string|null;run_attempt?:number};
   if (run.id!==runId || run.display_title!=="RepoVault "+id) throw Error("Run identity mismatch");
-  verifyWorkflow(run as typeof run & {path?:string;event?:string;head_branch?:string},"manual-mirror");
+  verifyWorkflow(run,"manual-mirror");
   const done=run.status==="completed";
   let conclusion=done?(run.conclusion||"unknown"):"";
   if(done&&conclusion==="success"&&job.publish){

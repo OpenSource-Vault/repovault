@@ -9,7 +9,11 @@
 - 任务控制显示队首原因、过期锁与全局计数，每页 100 项。持久归档清单缺失显示待核对。异常中断按 UTC 日和调度器记录脱敏操作日志，D1 不可用时日志可能缺失。校验月度标记及独立业务、知识导入结构。
 - SwiftUI + WKWebView 修正多窗口临时文件、分享长度验证、离线返回与键盘行为。未改变实际登录方式。当前 iOS 候选标签保留。
 
-Windows / Node 24.24.0 基线类型和 dry-run 通过，CRLF 导致 6 项加载失败，兼容后原有 159 项通过。新增回归后 170 项及 Chromium、WebKit 各三个视口通过。数据均为内存 SQLite、测试站点和隔离响应。GitHub CI 与后续验收另记。
+Windows / Node 24.24.0 基线类型和 dry-run 通过，CRLF 导致 6 项加载失败，兼容后原有 159 项通过。锁文件 npm ci 后复测通过。补充前台对账、108 项分页和离线首页后 173 项通过。Chromium、WebKit 各三个视口通过。数据均为内存 SQLite、测试站点和隔离响应。构建后 Chromium 运行 `node tests/browser-pwa.mjs`，断开本地服务验证 503 离线页、空缓存、私人 API 不可用及手动重连。没有向生产发起写入。
+
+[草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42) 首次提交 `51c0175` 的 [验证](https://github.com/OpenSource-Vault/repovault/actions/runs/51572376105)、[双浏览器](https://github.com/OpenSource-Vault/repovault/actions/runs/51572376128)、[匿名 Access 探测](https://github.com/OpenSource-Vault/repovault/actions/runs/51572376112)、[Swift 11/11 与 Xcode 双目标编译及未签名包检查](https://github.com/OpenSource-Vault/repovault/actions/runs/51572376048) 通过。Windows 本地无 Swift / Xcode。部署和发行跳过。后续提交以 PR 对应 SHA 的检查为准。
+
+Cloudflare 也为开发分支启动 Workers Builds。首次构建 `f2233402-8ca6-4330-b99a-8ec8b857999c` 失败，GitHub 无错误注释，Wrangler 未登录。历史分支 `f940887`、`5ec9d1e` 也失败，尚不能推断原因相同。合并前用已授权控制台查看构建日志、非生产分支命令和权限，不关闭 Access 或预览限制来绕过失败。
 
 未做生产登录、真机、真实 Git/附件恢复或完整 D1 恢复。2026-12 目录标记已只读确认，2027-01 首次真实自动刷新仍待核实。无正式发行。后续按部署说明验收。
 

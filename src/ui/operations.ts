@@ -519,8 +519,9 @@ function summarizeCoverage(releases,records,complete){
  const versions=releases.map(r=>{
   const assets=r.assets.map(a=>{
    const matches=index.get(r.id+":"+a.id)||[];
-   const match=typeof a.digest==="string"&&/^[a-f0-9]{64}$/.test(a.digest)&&matches.find(m=>m.sha256===a.digest&&m.size===a.size);
-   const state=match?"verified":!complete||!a.digest?"unknown":"unmatched";
+   const validDigest=typeof a.digest==="string"&&/^[a-f0-9]{64}$/.test(a.digest);
+   const match=validDigest&&matches.find(m=>m.sha256===a.digest&&m.size===a.size);
+   const state=match?"verified":!complete||!validDigest?"unknown":"unmatched";
    counts[state]++;counts.total++;counts.bytes+=a.size;if(match)counts.verifiedBytes+=a.size;
    return {...a,state,evidence:match||null};
   });

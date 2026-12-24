@@ -1,5 +1,6 @@
 // All requests stay on the fixed executor. Never send credentials to a Link URL.
 const base = "https://api.github.com/repos/OpenSource-Vault/vault-sync/actions";
+export type RunIdentity = {path?:string;event?:string;head_branch?:string};
 type Workflow = "manual-mirror" | "release-archive";
 export class JobLookupError extends Error {}
 
@@ -13,10 +14,13 @@ export function failureHint(response: Response) {
   return status + "GitHub 响应异常，请稍后核对原请求";
 }
 
-export async function findRun(workflow: Workflow, title: string, get: (url:string)=>Promise<Response>) {
+export async function findRun(workflow: Workflow, title: string, get: (url:string)=>Promise<Response>, createdAt?:string) {
+  // D1 stores UTC seconds. Restrict the search to this reservation and a clock-skew margin.
+  const since = createdAt && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(createdAt) ? Date.parse(createdAt.replace(" ","T")+"Z") : NaN;
+  const filter = Number.isFinite(since) ? "&created="+encodeURIComponent(">="+new Date(since-3600000).toISOString()) : "";
   const matches = new Set<number>();
   for (let page=1; page<=5; page++) {
-    const response = await get(base + "/workflows/" + workflow + ".yml/runs?event=workflow_dispatch&per_page=100&page=" + page);
+    const response = await get(base + "/workflows/" + workflow + ".yml/runs?event=workflow_dispatch"+filter+"&per_page=100&page=" + page);
     const data = await response.json() as {workflow_runs?:{id:number;display_title:string}[]};
     if (!Array.isArray(data.workflow_runs)) throw new JobLookupError("GitHub 运行列表响应异常");
     for (const run of data.workflow_runs) {
@@ -30,7 +34,7 @@ export async function findRun(workflow: Workflow, title: string, get: (url:strin
   throw new JobLookupError("最近 500 次运行不足以确认唯一请求，请在 Actions 核对原编号，禁止重发");
 }
 
-export function verifyWorkflow(run: {path?:string;event?:string;head_branch?:string}, workflow: Workflow) {
+export function verifyWorkflow(run: RunIdentity, workflow: Workflow) {
   if ((run.path !== undefined && run.path !== ".github/workflows/" + workflow + ".yml") ||
       (run.event !== undefined && run.event !== "workflow_dispatch") ||
       (run.head_branch !== undefined && run.head_branch !== "main"))

@@ -2,7 +2,7 @@
 
 **合并 main 前按生产变更审阅。** 历史配置为 Workers Builds 跟踪 main。[当前基线](https://github.com/OpenSource-Vault/repovault/commit/a9162e28d610cae9ad9c4cf878c853992eb60eb0) 对应 Workers Builds 成功记录 `b764bebc-7ad7-4f59-8972-a2848d3815cd`，另有 [打包 run](https://github.com/OpenSource-Vault/repovault/actions/runs/47302421303) 和同源构建分支。旧 [热修部署](https://github.com/OpenSource-Vault/repovault/actions/runs/47122041739) 在部署步骤失败。构建结果不能证明当前流量版本或迁移情况。
 
-- 开发分支推送不会触发仓库内生产部署。对 main 的 PR 运行类型、测试、dry-run、隔离产物和浏览器检查。涉及 ios/ 时还会执行 macOS 编译及匿名 Access 探测。合并可能触发外部 Workers Builds 和 iOS 编译。IPA 发布已改为显式手动选择，仅 main 可执行，旧 RC3 标签不可覆盖。
+- 开发分支推送不会触发仓库内生产部署，但会启动外部 Workers Builds 检查。先核对其状态、日志和分支配置。对 main 的 PR 运行类型、测试、dry-run、隔离产物和浏览器检查。涉及 ios/ 时还会执行 macOS 编译及匿名 Access 探测。合并可能触发外部 Workers Builds 和 iOS 编译。IPA 发布已改为显式手动选择，仅 main 可执行，旧 RC3 标签不可覆盖。
 - 历史 publish 工作流按各自 main 路径或手动条件运行，不要顺手改动。prepare-queue-hotfix.yml 自身变更合并仍可推送历史构建分支。未发现 tag push 触发部署的工作流。禁止把开发分支当作生产构建源。
 - 正式入口为受 Access 保护的 workers.dev，预览 URL 关闭。匿名 GET 首页、/health、/app.js、/api/session 返回指定团队的 302 登录跳转。`node scripts/check-routing.mjs` 要求路由、Worker、D1、开关与已审阅配置一致，且逐个验证跳转。不能从跳转判定用户策略、登录或业务成功。`node scripts/check-production.mjs --bundle` 在 dry-run 后仅验证本地产物。无参数仍严格检查远端匿名响应，遇 Access 会停止。
 - 合并前核实 Cloudflare 控制台的构建分支、生产版本及流量，保留回滚版本 ID 与 D1 书签。核对 Access 账户限制、独立应用密钥、Worker repovault、专用 DB → repovault-db 的 ID、迁移至 0019（特别是 0018/0019）、活动任务、额度及原 Cron。缺失迁移先单独审阅，不在本轮运行。

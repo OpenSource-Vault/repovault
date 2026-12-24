@@ -230,6 +230,8 @@ test("project coverage requires exact digest and size; incomplete scan cannot cl
  const records=[{kind:"snapshot",state:"metadata_verified",assets:[a,a]},{kind:"batch_index",state:"metadata_verified",assets:[{...a,asset_id:3,sha256:"b".repeat(64)}]}];
  const d=summarize(v,records,true);assert.equal(d.counts.verified,1);assert.equal(d.counts.unmatched,1);assert.equal(d.counts.unknown,1);assert.equal(d.counts.remoteCopies,1);assert.equal(d.counts.remoteBytes,10);assert.equal(d.counts.partial,1);assert.equal(d.counts.noAssets,1);
  const p=summarize(v,records,false);assert.equal(p.counts.unmatched,0);assert.equal(p.counts.unknown,2);assert.equal(p.counts.verified,1);
+ const invalid=summarize([{...v[0],assets:[{id:4,size:10,digest:"malformed"}]}],records,true);
+ assert.equal(invalid.counts.unknown,1);assert.equal(invalid.counts.unmatched,0);
  const bad=summarize([{...v[0],assetsComplete:false}],records,true);assert.equal(bad.versions[0].state,"unconfirmed");
 });
 
@@ -937,4 +939,27 @@ test("business and knowledge imports refuse mixed envelopes even if a checksum i
  const payload={format:"repovault-knowledge",schemaVersion:1,rows:[],tables:{}};
  await assert.rejects(knowledgeAction(db,{action:"importPreview",bundle:{payload,sha256:await checksum(payload)}}),/格式/);
  assert.equal(raw.prepare("SELECT count(*) n FROM knowledge_revisions").get().n,0);
+});
+
+test("foreground reconciliation reads the original workflow with no new dispatch",async t=>{
+ const {act,raw}=await queuedTask(t);
+ let writes=0,reads=0;
+ global.fetch=async()=>{writes++;throw Error("interrupted");};
+ const pending=await act("tick");
+ raw.exec("UPDATE automation_queue SET state='blocked'");
+ const run={id:42,display_title:"RepoVault "+pending.job_id,status:"completed",conclusion:"success"};
+ global.fetch=async(url,opts)=>{
+   if(opts.method==="POST")writes++;
+   assert.equal(opts.method??"GET","GET");
+   reads++;
+   if(url.includes("workflows")){
+     assert.match(new URL(url).searchParams.get("created"),/^>=/);
+     return Response.json({workflow_runs:[run]});
+   }
+   return Response.json(run);
+ };
+ const updated=await act("reconcile");
+ assert.match(updated.detail,/#42/);assert.equal(updated.job_id,pending.job_id);
+ assert.equal(reads,2);assert.equal(writes,1);
+ assert.equal((await act("tick")).phase,"target");assert.equal(writes,1);
 });

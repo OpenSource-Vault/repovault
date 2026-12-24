@@ -127,7 +127,7 @@ async function openAutomation(initial="control"){
   if((data.batches||[]).length)list.append(batchHistory);
   for(const q of data.items){
    const card=el("div",undefined,"task-detail"),phase={validate:"克隆验证",target:"准备目标仓库",mirror:"正式镜像",catalog:"确认发行范围",archive:"发行归档",done:"本次流程结束"}[q.phase]||q.phase;
-   const state=q.lock_id?"执行锁待核对":q.skipped?"已跳过":({ready:"待推进",waiting:"等待核对",retry:"待续备",blocked:"需人工核对",completed:"本次流程完成",paused:"暂停"}[q.state]||q.state);
+   const state=q.lock_id?(Date.now()/1000-q.locked_at>=600?"执行锁待核对":"正在处理"):q.skipped?"已跳过":({ready:"待推进",waiting:"等待核对",retry:"待续备",blocked:"需人工核对",completed:"本次流程完成",paused:"暂停"}[q.state]||q.state);
    const wrapper=el("details",undefined,"app-disclosure task-disclosure"),head=el("summary"),label=el("span",undefined,"task-summary");label.append(el("strong",q.source),el("small",(queueHead?.id===q.id?"队首 · ":"")+phase+" · "+state));head.append(label);wrapper.append(head,card);wrapper.open=openedTasks.has(q.id);wrapper.ontoggle=()=>{if(!wrapper.isConnected)return;if(wrapper.open)openedTasks.add(q.id);else openedTasks.delete(q.id);};const parent=!q.lock_id&&(q.skipped||q.state==="completed")?historyBody:list;
    card.append(el("p",queueHead?.id===q.id?"串行队首":queueHead&&!q.skipped&&q.state!=="completed"?"等待队首结束":"", "muted"),el("p",phase+" · "+state,"muted"),el("p",q.detail||"已登记，等待首次执行"),el("p","目标："+q.target+" · "+(q.target_visibility==="public"?"公开仓库":"私有仓库"),"muted"));
    if(q.batch_id)card.append(el("p","批次："+q.batch_id.slice(0,8),"muted"));
@@ -150,7 +150,7 @@ async function openAutomation(initial="control"){
    }
    if(q.next_at>Date.now()/1000)card.append(el("p","下次可检查："+new Date(q.next_at*1000).toLocaleString()+"（非保证提交时间）","muted"));
    if(q.state==="paused")card.append(btn("恢复队列",()=>safe(async()=>{await jobRequest("/api/automation",{action:"resume",id:q.id});await render();})));
-   if(q.lock_id?Date.now()/1000-q.locked_at>=600:q.state==="blocked")card.append(btn("仅核对未确认操作",()=>safe(async()=>{if(await askAction("核对任务","核对原目标或本地请求记录。若已授权后台推进，下一轮会继续检查。不会重发未确认请求。")&&active()){await jobRequest("/api/automation",{action:"reconcile",id:q.id,confirm:q.target});await render();}})));
+   if(q.lock_id?Date.now()/1000-q.locked_at>=600:q.state==="blocked")card.append(btn("仅核对未确认操作",()=>safe(async()=>{if(await askAction("核对任务","核对原目标或工作流状态。若已授权后台推进，下一轮会继续检查。不会重发未确认请求。")&&active()){await jobRequest("/api/automation",{action:"reconcile",id:q.id,confirm:q.target});await render();}})));
    const policy=(data.policies||[]).find(p=>p.queue_id===q.id);
    const details=el("details",undefined,"form-disclosure"),summary=el("summary","自动化设置"),panel=el("div",undefined,"automation-settings-panel"),group=el("div",undefined,"automation-settings-group");
    panel.append(group);

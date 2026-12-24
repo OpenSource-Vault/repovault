@@ -36,3 +36,21 @@ test("install manifest, icon and service worker bypass private API",()=>{
   assert.equal(fetches,1);
   assert.ok(!SW.includes("caches."));
 });
+
+test("offline home returns a private no-store shell and never caches or replays writes",async()=>{
+  const {SW}=load("pwa.ts",["SW"]),listeners={};
+  const self={location:{origin:"https://example.test"},addEventListener:(name,fn)=>listeners[name]=fn};
+  let calls=0;
+  new Function("self","URL","fetch","Response",SW)(self,URL,async()=>{calls++;throw Error("offline");},Response);
+  let reply;
+  for(const [method,suffix] of [["POST",""],["GET","?key=private"],["GET","api/session"]]){
+    listeners.fetch({request:{method,mode:"navigate",url:self.location.origin+"/"+suffix},respondWith:()=>assert.fail("must bypass")});
+  }
+  listeners.fetch({request:{method:"GET",mode:"navigate",url:self.location.origin+"/"},respondWith:r=>reply=r});
+  const response=await reply;
+  assert.equal(calls,1);assert.equal(response.status,503);
+  assert.equal(response.headers.get("Cache-Control"),"no-store");
+  assert.match(response.headers.get("Content-Security-Policy"),/default-src 'none'/);
+  const html=await response.text();
+  assert.match(html,/重新连接/);assert.doesNotMatch(html,/private|<script|<form/i);
+});

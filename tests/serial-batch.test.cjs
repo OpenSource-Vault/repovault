@@ -139,3 +139,24 @@ test('delete untouched queued task allows new task for same resource, preserves 
 });
 
 test('public queue requires explicit consent and records visibility; legacy default remains private',async()=>{const {sqlite,api,env,base}=setup();const p=await api.automationAction(env,{...base,visibility:'public',action:'batchPreview'});assert.equal(p.items[0].visibility,'public');const body={...base,visibility:'public',action:'batchEnqueue',accept:true,confirm:p.items.map(x=>x.target)};await assert.rejects(api.automationAction(env,body),/公开/);const r=await api.automationAction(env,{...body,publicConsent:true});assert.ok(r.items.every(i=>i.target_visibility==='public'));sqlite.close();});
+
+test('queue pages pin an old periodic lock and show policies for precisely the visible rows',async t=>{
+ const {sqlite,api,env,base}=setup();t.after(()=>sqlite.close());
+ for(let i=0;i<6;i++){
+  const input={...base,urls:Array.from({length:18},(_,k)=>"https://github.com/owner/repo-"+i+"-"+k)};
+  const p=await api.automationAction(env,{...input,action:'batchPreview'});
+  await api.automationAction(env,{...input,action:'batchEnqueue',accept:true,confirm:p.items.map(x=>x.target)});
+ }
+ sqlite.exec("UPDATE automation_queue SET state='completed',phase='done',lock_id='old' WHERE rowid=108");
+ const first=await api.automationList(env);
+ assert.equal(first.counts.pending,107);
+ assert.equal(first.counts.attention,1);
+ assert.equal(first.items[0].lock_id,"old");
+ assert.equal(first.items[1].id,first.serialHead);
+ assert.equal(first.nextOffset,100);
+ const last=await api.automationList(env,first.nextOffset);
+ assert.equal(last.nextOffset,null);assert.equal(last.items.length,8);
+ assert.equal(new Set([...first.items,...last.items].map(q=>q.id)).size,108);
+ for(const page of [first,last])assert.deepEqual(page.policies.map(p=>p.queue_id).sort(),page.items.map(q=>q.id).sort());
+ await assert.rejects(api.automationList(env,-100),/分页/);
+});
