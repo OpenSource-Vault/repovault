@@ -29,7 +29,12 @@ function gitDrill(compareRefs){
  writeFileSync(join(upstream,"sample.bin"),payload);
  git(upstream,"add","sample.bin");git(upstream,"commit","-m","binary");
  git(upstream,"tag","-a","v1","-m","annotated");
- git(upstream,"branch","stable");
+ git(upstream,"switch","-c","stable");
+ // Keep an independent commit reachable only through a non-default branch.
+ const branchPayload=Buffer.from([9,7,5,3,1]);
+ writeFileSync(join(upstream,"stable.bin"),branchPayload);
+ git(upstream,"add","stable.bin");git(upstream,"commit","-m","stable-only");
+ git(upstream,"switch","main");
  writeFileSync(join(upstream,"sample.bin"),Buffer.from([1,2,3]));
  git(upstream,"commit","-am","update");git(upstream,"tag","v2");
  const head=git(upstream,"symbolic-ref","HEAD").toString().trim();
@@ -60,6 +65,23 @@ function gitDrill(compareRefs){
  assert.deepEqual(readFileSync(join(checkout,"sample.bin")),Buffer.from([1,2,3]));
  git(checkout,"checkout","--detach","v1");
  assert.deepEqual(readFileSync(join(checkout,"sample.bin")),payload);
+ // A portable bundle should restore into an empty repository. Incremental
+ // bundles need a base commit and must fail that independent check.
+ const bundle=join(scratch,"full.bundle"),incremental=join(scratch,"delta.bundle");
+ git(restored,"bundle","create",bundle,"--all");
+ git(restored,"bundle","create",incremental,"v1..main");
+ const empty=join(scratch,"empty.git"),portable=join(scratch,"bundle-copy.git");
+ git(scratch,"init","--bare",empty);
+ git(empty,"bundle","verify",bundle);
+ assert.throws(()=>git(empty,"bundle","verify",incremental),e=>Number.isInteger(e.status)&&e.status!==0);
+ clone(bundle,portable);
+ git(portable,"config","--remove-section","remote.origin");
+ renameSync(bundle,join(scratch,"detached.bundle"));
+ git(portable,"fsck","--strict","--full");
+ assert.deepEqual(refs(portable),snapshot);
+ assert.deepEqual(git(portable,"show","stable:stable.bin"),branchPayload);
+ assert.deepEqual(git(portable,"show","v1:sample.bin"),payload);
+ assert.equal(git(portable,"symbolic-ref","HEAD").toString().trim(),head);
  git(restored,"repack","-ad");
  const packs=join(restored,"objects","pack");
  const pack=join(packs,readdirSync(packs).find(file=>file.endsWith(".pack")));
@@ -74,7 +96,7 @@ function gitDrill(compareRefs){
  git(restored,"update-ref","-d","refs/tags/v2");
  git(restored,"update-ref","refs/heads/stable",expected.get("refs/heads/main"));
  assert.deepEqual(compareRefs(expected,refs(restored)),{added:1,changed:1,preserved:1});
- console.log("Offline Git: fsck, 2 branches, 3 tags, HEAD, detached checkout, missing pack, binary blob, missing and moved refs passed");
+ console.log("Offline Git: fsck, 2 branches, 3 tags, HEAD, branch-only commit, full bundle, incomplete bundle rejected, detached checkout, missing pack, binary blob, missing and moved refs passed");
 }
 
 function releaseDrill({verifyManifest,archivePresentation}){
@@ -158,6 +180,15 @@ function releaseDrill({verifyManifest,archivePresentation}){
   }
   writeFileSync(path,original);
  }
+ // Substitute a valid object from a different release with identical name
+ // and size. File existence and size alone must not suffice for a restore.
+ const firstPath=join(incoming,names[0]);
+ assert.equal(again.length,payloads[0].length);
+ writeFileSync(firstPath,readFileSync(join(otherDirectory,names[0])));
+ assert.throws(restore,/SHA-256/);
+ if(sync)assert.throws(restoreFromSync,e=>e.status===1&&e.stderr.toString().includes("Missing or corrupt object"));
+ assert.equal(existsSync(output),false);
+ writeFileSync(firstPath,payloads[0]);
  const missing=join(incoming,names[2]),aside=join(scratch,"aside");
  renameSync(missing,aside);assert.throws(restore,/ENOENT/);assert.equal(existsSync(output),false);renameSync(aside,missing);
  restore();
@@ -181,7 +212,7 @@ function releaseDrill({verifyManifest,archivePresentation}){
  renameSync(otherDirectory,join(scratch,"removed2"));
  assert.deepEqual(readFileSync(join(secondOut,"assets","8","5")),again);
  assert.deepEqual(readFileSync(join(output,"assets","7","1")),payloads[0]);
- console.log("Offline Release: 4 files, 2 releases with same filename, original and legacy names, SHA-256, scope, tamper, truncation, missing and overwrite checks passed");
+ console.log("Offline Release: 4 files, 2 releases with same filename, cross-release substitution rejected, original and legacy names, SHA-256, scope, tamper, truncation, missing and overwrite checks passed");
 }
 
 try{

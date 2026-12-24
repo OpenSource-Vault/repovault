@@ -846,6 +846,22 @@ test("recovery preflight refuses stale scope, paused queue and unconfirmed histo
  const proof=await recoveryEvidence(env,1,"release",123,"repovault-archive-1-1-r7");assert.equal(proof.state,"workflow_passed");wrong=true;await assert.rejects(()=>recoveryEvidence(env,1,"release",123,"repovault-archive-1-1-r7"),/范围不匹配/);
  const n=Math.floor(Date.now()/1000);raw.prepare("INSERT INTO automation_queue(id,resource_id,source,target,strategy,retry_limit,phase,state,created_at,updated_at) VALUES(?,?,?,?, 'full',0,'archive','paused',?,?)").run("paused",1,source,target,n,n);
  await assert.rejects(()=>recoveryPlan(env,{resourceId:1,ids:[7]}),/暂停或阻塞/);assert.equal(dispatch,0);
+ raw.exec("UPDATE automation_queue SET deleted_at=1,skipped=1,job_id='still-reserved'");
+ await assert.rejects(recoveryPlan(env,{resourceId:1,ids:[7]}),/暂停或阻塞/);
+ raw.exec("UPDATE automation_queue SET job_id='',phase='target'");
+ await assert.rejects(recoveryPlan(env,{resourceId:1,ids:[7]}),/暂停或阻塞/);
+ raw.exec("UPDATE automation_queue SET phase='validate'");
+ size=100;
+ assert.equal((await recoveryPlan(env,{resourceId:1,ids:[7]})).confirm,p.confirm);
+ // A new reservation arriving between confirmation and the final INSERT wins.
+ const get=global.fetch;
+ let checks=0;
+ global.fetch=async(url,opts)=>{
+  if(url===remote&&++checks===2)raw.exec("UPDATE automation_queue SET deleted_at=0,skipped=0");
+  return get(url,opts);
+ };
+ await assert.rejects(recoverySubmit(env,{resourceId:1,ids:[7],confirm:p.confirm}),/已有活动归档/);
+ assert.equal(checks,2);assert.equal(dispatch,0);
  const auth={DB:db,REPOVAULT_ACCESS_KEY:"test-advanced-backup-secret-1234567890"};
  assert.equal((await worker.fetch(new Request("https://example.test/api/backup-overview"),auth)).status,401);
  const bad=await worker.fetch(new Request("https://example.test/api/recovery-submit",{method:"POST",headers:{Authorization:"Bearer "+auth.REPOVAULT_ACCESS_KEY,Origin:"https://evil.test","Content-Type":"application/json"},body:"{}"}),auth);assert.equal(bad.status,403);
@@ -1254,4 +1270,31 @@ test("dashboard modes cover all pages and count registrations independently of b
  assert.equal(source,require(path.join(out,"ui.js")).JS,"browser fixtures and production fragments must stay aligned");
  const roots=new Function("categories",source.slice(source.indexOf("function rootCategories("),source.indexOf("function libraryBreakdown("))+"return rootCategories(categories)") ;
  assert.deepEqual(roots(data.categories),[{name:"开发",count:20}]);
+});
+
+test("library counters share the filtered result across pages, including pinned paused items",async t=>{
+ const {db,raw}=fixture(t),{searchLibrary}=require(path.join(out,"library.js"));
+ for(let i=0;i<17;i++)await register(db,{url:"https://github.com/example/r"+i,mode:"star",category:i<15?"开发 / iOS":"文档"});
+ raw.exec("UPDATE resources SET status='paused' WHERE id IN (2,3,17);INSERT INTO library_preferences(kind,name,value) SELECT 'pin',upstream_url,'1' FROM resources WHERE id IN (2,13,15,17)");
+ const read=(extra={})=>searchLibrary(db,new URLSearchParams({category:"开发",...extra}));
+ const first=await read(),last=await read({offset:"12"});
+ assert.deepEqual(first.summary,{total:15,paused:2,pinned:3});
+ assert.deepEqual(last.summary,first.summary);assert.equal(last.resources.length,3);
+ assert.equal("matched" in first.resources[0],false);
+ assert.deepEqual((await read({status:"paused",pinned:"yes"})).summary,{total:1,paused:1,pinned:1});
+ assert.deepEqual((await read({q:"nothing-matches"})).summary,{total:0,paused:0,pinned:0});
+ assert.equal((await read({offset:"24"})).summary,null);
+});
+
+test("coverage excludes hidden queue entries but retains rolling usage and unresolved archive evidence",async t=>{
+ const {db,raw}=fixture(t),{backupOverview}=require(path.join(out,"advanced-backup.js"));
+ for(const [i,state] of ["ready","paused","blocked","waiting","paused","blocked"].entries()){
+  await register(db,{url:"https://github.com/example/r"+i,mode:"mirror"});
+  raw.prepare("INSERT INTO automation_queue(id,resource_id,source,target,strategy,retry_limit,phase,state,created_at,updated_at,deleted_at,skipped) VALUES(?,?,'example/project','target','full',0,'archive',?,1,1,?,?)")
+   .run("task"+i,i+1,state,i===3?1:0,i>=3?1:0);
+ }
+ raw.prepare("INSERT INTO automation_attempts VALUES ('old-request','task3',?)").run(Math.floor(Date.now()/1000));
+ raw.exec("INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,conclusion) VALUES ('pending',4,'example/r3','target',1,'completed','success'),('download',5,'example/r4','target',0,'completed','success'),('unknown',6,'example/r5','target',1,'unknown',null)");
+ const o=await backupOverview(db);
+ assert.deepEqual([o.active,o.paused,o.blocked,o.archiveActive,o.manifestPending,o.recordedArchives,o.used,o.automaticRemaining],[1,1,1,1,1,0,1,9]);
 });

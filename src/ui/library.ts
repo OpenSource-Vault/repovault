@@ -15,7 +15,7 @@ export const LIBRARY = `async function openLibrary(options={}){
   const fromHome=options.fromHome,moreTools=el("details",undefined,"app-disclosure drill-tools");
   moreTools.open=Boolean(options.toolsOpen||options.organize);
   if(Number.isFinite(fromHome))browse.append(btn("‹ 返回工作台",()=>{showPage("home");window.scrollTo(0,fromHome);},"back"));
-  const taxonomy=options.taxonomy;let busy=false,request=0,offset=Number.isSafeInteger(options.offset)?Math.max(0,options.offset):0,multi=false,layout="list",subScroll=0;
+  const taxonomy=options.taxonomy;let busy=false,request=0,offset=Number.isSafeInteger(options.offset)?Math.max(0,options.offset):0,multi=false,layout=window.matchMedia("(min-width: 760px)").matches?"grid":"list",subScroll=0;
   try{const v=localStorage.getItem("repovault-library-layout");if(["list","compact","grid"].includes(v))layout=v;}catch{}
   const subNotice=el("p","","muted");subNotice.setAttribute("role","status");notice.setAttribute("role","status");
   const feedback=message=>{notice.textContent=message;subNotice.textContent=message;};
@@ -85,19 +85,40 @@ export const LIBRARY = `async function openLibrary(options={}){
    for(const b of modeBar.children)b.setAttribute("aria-pressed",String(b.dataset.mode==="pinned"?pin.value==="yes":pin.value!=="yes"&&m.value===b.dataset.mode));
   };
   const detailView=row=>{const back=()=>{resourceView="library";showPage("resources",{skipLibrary:true});openLibrary({fromHome,filters:Object.fromEntries(params()),offset,organize:browseGroups.open,detail:registryRows.find(r=>r.id===row.id)||row,back:options.back});};const card=resourceCard(row,false,back);card.append(btn("项目笔记与 AI 整理",()=>openKnowledge(row.upstream_url)));showSub("资源详情",card);};
+  const summary=el("div",undefined,"library-summary");
+  function renderSummary(s){
+   summary.replaceChildren();
+   if(!s||!s.total)return;
+   const all=el("span",undefined,"library-total");all.append(el("strong",String(s.total)),el("span","项资源"));
+   summary.append(all);
+   for(const [field,value,title,ic,count] of [[st,"paused","暂停","clock",s.paused],[pin,"yes","置顶","pin",s.pinned]]){
+    const active=field.value===value;
+    const b=btn("",()=>{field.value=active?"":value;load(true);});
+    b.append(iconNode(ic),el("span",title),el("strong",String(count)));
+    b.setAttribute("aria-pressed",String(active));b.disabled=!active&&!count;summary.append(b);
+   }
+  }
   async function load(resetPage=false){
    if(resetPage){offset=0;clearSelection();preview.hidden=true;}
-   updateFilters();const req=++request;list.replaceChildren();pager.replaceChildren();notice.textContent="正在读取…";list.setAttribute("aria-busy","true");list.className="library-list view-"+layout;
+   updateFilters();const req=++request;summary.replaceChildren();list.replaceChildren();pager.replaceChildren();notice.textContent="正在读取…";list.setAttribute("aria-busy","true");list.className="library-list view-"+layout;
    try{const r=await jobRequest("/api/library/search?"+params().toString());if(!active()||req!==request)return;
-    notice.textContent=r.resources.length?"本页 "+r.resources.length+" 条 · 置顶优先":"没有匹配项目";
+    if(offset&&!r.resources.length){offset=0;return load();}
+    renderSummary(r.summary);
+    notice.textContent=r.resources.length?(r.summary?"第 "+(offset+1)+"–"+(offset+r.resources.length)+" 项":"本页 "+r.resources.length+" 条")+" · 置顶优先":"";
     for(const row of r.resources){
      const card=el("article",undefined,"repo library-row"+(multi?" selecting":"")),check=el("input");check.type="checkbox";check.hidden=!multi;check.checked=selection.has(row.id);check.setAttribute("aria-label","选择 "+row.upstream_url);
      check.onchange=()=>{if(check.checked&&selection.size>=100){check.checked=false;feedback("最多选择100个项目");return;}if(check.checked)selection.add(row.id);else selection.delete(row.id);updateSelection();preview.hidden=true;};
      const main=btn("",()=>multi?check.click():detailView(row),"library-item"),mark=el("span",undefined,"resource-mark"),body=el("span",undefined,"library-item-body"),title=el("strong",row.upstream_url.replace("https://github.com/","")),catInfo=data.categories.find(x=>x.name===row.category);
      mark.dataset.tone=({star:"amber",mirror:"teal",fork:"blue",snapshot:"indigo"})[row.mode]||"teal";
-     mark.append(iconNode(iconMap[catInfo?.icon]||"folder"));if(row.pinned)title.append(iconNode("pin"));
-     body.append(title,el("small",row.category+" · "+modeLabel(row.mode)+(row.language?" · "+row.language:""),"muted"));
-     if(row.status==="paused")body.append(el("small","已暂停","resource-paused"));
+     mark.append(iconNode(iconMap[catInfo?.icon]||"folder"));if(row.pinned)main.setAttribute("aria-label",title.textContent+"，已置顶，"+row.category+"，"+modeLabel(row.mode)+(row.status==="paused"?"，已暂停":""));
+     body.append(title,el("small",row.category+" · "+modeLabel(row.mode),"muted"));
+     const meta=el("span",undefined,"library-meta");
+     if(row.language)meta.append(el("span",row.language,"language-label"));
+     if(Number.isSafeInteger(row.stars)&&row.stars>=0){
+      const stars=el("span",row.stars.toLocaleString());stars.prepend(iconNode("star"));stars.setAttribute("aria-label","GitHub Star "+row.stars);meta.append(stars);
+     }
+     if(row.status==="paused")meta.append(el("small","已暂停","resource-paused"));
+     if(meta.childElementCount)body.append(meta);
      if(row.backed_up)body.append(el("small","有历史镜像成功记录","muted"));
      const chips=el("span",undefined,"library-chips");for(const v of String(row.tags||"").split(",").map(x=>x.trim()).filter(Boolean)){const style=data.tags.find(x=>x.name===v)?.color||"gray";chips.append(el("span",v,"library-chip lib-"+style));}body.append(chips);
      main.append(mark,body);const action=iconBtn(row.pinned?"取消置顶":"置顶","pin",()=>savePref("pin",row.upstream_url,"1",Boolean(row.pinned)));action.hidden=multi;action.setAttribute("aria-pressed",String(Boolean(row.pinned)));
@@ -115,7 +136,7 @@ export const LIBRARY = `async function openLibrary(options={}){
    }catch(e){if(active()&&req===request){feedback(e.message);list.append(btn("重试",()=>load()));}}finally{if(active()&&req===request)list.setAttribute("aria-busy","false");}
   }
   const filterDetails=el("details",undefined,"library-filter");filterDetails.open=Boolean(options.filterOpen);filterDetails.append(el("summary","高级筛选与排序"),filters);filters.append(cLabel,tLabel,mLabel,sLabel,lLabel,pLabel,bLabel,oLabel,btn("应用筛选",()=>{filterDetails.open=false;load(true);},"primary"),btn("重置筛选",()=>{filterDetails.open=false;reset();}));
-  const searchForm=el("form",undefined,"library-search");q.type="search";q.enterKeyHint="search";q.autocapitalize="none";q.spellcheck=false;searchForm.append(q,iconBtn("搜索","search",()=>load(true)),iconBtn("筛选","filter",()=>{filterDetails.open=!filterDetails.open;}));searchForm.onsubmit=e=>{e.preventDefault();q.blur();load(true);};
+  const searchForm=el("form",undefined,"library-search");q.type="search";q.maxLength=150;q.enterKeyHint="search";q.autocapitalize="none";q.spellcheck=false;searchForm.append(q,iconBtn("搜索","search",()=>{q.blur();load(true);}),iconBtn("筛选","filter",()=>{q.blur();filterDetails.open=!filterDetails.open;}));searchForm.onsubmit=e=>{e.preventDefault();q.blur();load(true);};
   for(const [value,title] of [["","全部"],["star","收藏"],["fork","Fork"],["mirror","镜像"],["snapshot","快照"],["pinned","置顶"]]){const b=btn(title,()=>{m.value=value==="pinned"?"":value;pin.value=value==="pinned"?"yes":"";load(true);},"mode-chip");b.dataset.mode=value;modeBar.append(b);}
   const capture=()=>{const filters=Object.fromEntries(params()),scroll=window.scrollY,page=offset,organize=browseGroups.open;return ()=>{resourceOwner="resources";resourceView="library";openLibrary({fromHome,toolsOpen:moreTools.open,filters,offset:page,scroll,organize});};};
   const tools=el("div",undefined,"library-toolrow library-primary-tools");tools.append(btn("＋ 添加",()=>{clearEdit();resourceFrom("form",capture());},"primary"),btn("批量导入",()=>resourceFrom("bulk",capture())));
@@ -231,7 +252,7 @@ export const LIBRARY = `async function openLibrary(options={}){
    moreTools.append(el("summary","资源工具与分类"),tools,modeBar,catalog);
    browse.append(toolbar,moreTools);
   }else browse.append(toolbar,catalog);
-  browse.append(listHead,selectionBar,notice,preview,list,pager);
+  browse.append(listHead,summary,selectionBar,notice,preview,list,pager);
   libraryRefresh=()=>{if(!active()||busy)return;if(taxonomy&&!trail.length)return openLibrary({taxonomy});if(!sub.hidden){feedback("请先返回上一级，再刷新，避免丢失尚未保存的内容。");return;}if(multi)return load(false);return openLibrary({fromHome,toolsOpen:moreTools.open,filters:Object.fromEntries(params()),offset,scroll:window.scrollY,organize:browseGroups.open,filterOpen:filterDetails.open});};
   if(taxonomy){manage(taxonomy);$("resource-title").textContent="资源工具";const refresh=btn("刷新",()=>openLibrary({taxonomy}));refresh.dataset.taxonomyRefresh="1";refresh.hidden=true;root.append(refresh);if(options.message)feedback(options.message);return;}await load(false);if(active()&&Number.isFinite(options.scroll))window.scrollTo(0,options.scroll);if(active()&&options.message)feedback(options.message);if(active()&&options.detail)detailView(options.detail);
  }catch(e){if(active()){libraryRefresh=()=>active()&&openLibrary(options);const b=el("button","重试");b.onclick=()=>openLibrary(options);root.replaceChildren(el("p",e.message),b);}}

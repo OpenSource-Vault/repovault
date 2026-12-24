@@ -2,10 +2,38 @@ import {RELEASE_VERSION} from "../version";
 export const RECOVERY = `function restoredSummary(result){
  return "新增资源 "+result.inserted+" 条（暂停），跳过 "+result.skipped+" 条。新增配置 "+(result.preferencesInserted||0)+" 项，跳过 "+(result.preferencesSkipped||0)+" 项。"+(result.recheck?"恢复期间数据有变化，请重新预检。":"");
 }
+function restoreStep(index){
+ for(const [i,li] of Array.from($("backup-steps").children).entries()){
+  if(i===index)li.setAttribute("aria-current","step");else li.removeAttribute("aria-current");
+  li.dataset.done=String(i<index);
+ }
+}
+$("backup-download").prepend(iconNode("download"));
+document.querySelector(".backup-import h3").prepend(sectionSymbol("refresh","blue"));
+document.querySelector(".backup-export h3").prepend(sectionSymbol("archive","teal"));
+function verifyPreview(p,sha){
+ const digest=v=>typeof v==="string"&&/^[0-9a-f]{64}$/.test(v);
+ if(!digest(sha)||p?.sha256!==sha||!digest(p.planSha256)||
+    ![p.add,p.skip,p.preferencesAdd,p.preferencesSkip,p.resourceConflicts,p.preferenceConflicts].every(n=>Number.isSafeInteger(n)&&n>=0)||
+    p.add+p.skip!==p.counts?.resources||p.preferencesAdd+p.preferencesSkip!==(p.counts?.library_preferences??0)||
+    p.resourceConflicts>p.skip||p.preferenceConflicts>p.preferencesSkip||p.restoreStatus!=="paused"||p.history!=="reference_only")
+  throw Error("预检范围或校验值不一致，请重新预检。");
+}
+function planBar(label,add,skip){
+ const group=el("div",undefined,"plan-row"),head=el("div",undefined,"plan-head"),bar=el("div",undefined,"plan-bar");
+ head.append(el("strong",label),el("span","共 "+(add+skip)+" 项","muted"));
+ bar.setAttribute("aria-hidden","true");
+ for(const [kind,n] of [["add",add],["skip",skip]])if(n){
+  const part=el("span");part.dataset.kind=kind;part.style.flexGrow=String(n);bar.append(part);
+ }
+ const legend=el("div",undefined,"plan-key");
+ legend.append(el("span","待恢复 "+add),el("span","保留现有 "+skip));
+ group.append(head,bar,legend);return group;
+}
 function recoverySummary(p,version,sha){
  const panel=el("section",undefined,"panel recovery-summary"),grid=el("div",undefined,"recovery-metrics");
- panel.append(el("h3","快照核验通过"),el("p","业务快照 v"+version+" · "+p.createdAt,"muted"));
- for(const [label,value] of [["待恢复资源",p.add],["保留现有资源",p.skip],["待恢复配置",p.preferencesAdd||0],["保留现有配置",p.preferencesSkip||0]]){const cell=el("div");cell.append(el("strong",String(value)),el("span",label,"muted"));grid.append(cell);}
+ panel.append(el("h3","快照核验通过"),el("p","业务快照 v"+version+" · "+taskTime(p.createdAt),"muted"));
+ grid.append(planBar("资源",p.add,p.skip),planBar("资源库配置",p.preferencesAdd,p.preferencesSkip));
  panel.append(grid);
  if(p.resourceConflicts||p.preferenceConflicts){
   const change=el("aside",undefined,"restore-conflicts");
@@ -47,6 +75,7 @@ async function loadIndexDetail(row){
  try{
  const item=await jobRequest("/api/index-detail?digest="+row.digest);
  if(seq!==indexHistoryEpoch||session!==sessionEpoch||!indexHistoryActive())return;
+ verifyPreview(item.preview,item.sha256);
  indexDetailData=item;
  list.append(recoverySummary(item.preview,item.backup.payload.schemaVersion,item.sha256));
  const download=el("button","下载此快照");download.onclick=()=>{
@@ -78,7 +107,7 @@ async function loadIndexDetail(row){
  try{const result=await jobRequest("/api/index-restore",{digest:row.digest,confirm:item.sha256,planSha256:item.preview.planSha256});
  if(seq!==indexHistoryEpoch||session!==sessionEpoch)return;
  indexDetailData=null;notice.textContent=restoredSummary(result);await loadRegistry();
- }catch(e){if(seq===indexHistoryEpoch&&session===sessionEpoch){notice.textContent=e.message;restore.disabled=false;}}
+ }catch(e){if(seq===indexHistoryEpoch&&session===sessionEpoch){notice.textContent=e.message+" 请重新打开快照核对范围。";list.querySelector(".recovery-summary")?.remove();}}
  finally{if(seq===indexHistoryEpoch&&session===sessionEpoch)indexRestoreBusy=false;}
  };list.append(el("p","历史任务仅供参考；恢复不覆盖原记录。","muted"),restore);
  notice.textContent="校验通过；此处不是实际镜像文件恢复。";
@@ -127,15 +156,15 @@ $("index-download").onclick=()=>{
  $("index-notice").textContent="已发起下载；请在文件 App 确认保存。未上传 GitHub。";
 };
 
-$("backup-file").onchange=()=>{backupEpoch++;backupData=null;backupProof=null;$("backup-summary").replaceChildren();$("backup-restore").disabled=true;$("backup-notice").textContent="";};
+$("backup-file").onchange=()=>{$("backup-filename").textContent=$("backup-file").files[0]?.name||"尚未选择文件";restoreStep($("backup-file").files.length?1:0);backupEpoch++;backupData=null;backupProof=null;$("backup-summary").replaceChildren();$("backup-restore").disabled=true;$("backup-notice").textContent="";};
 $("backup-download").onclick=async()=>{
  if(!authenticated||backupBusy)return;const session=sessionEpoch;backupBusy=true;$("backup-download").disabled=true;
  try{const response=await apiFetch("/api/backup",{cache:"no-store"});
  if(!response.ok){const data=await response.json();throw Error(data.error||"备份失败");}
  const blob=await response.blob();if(session!==sessionEpoch||!authenticated)return;
  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="repovault-backup-"+new Date().toISOString().slice(0,10)+".json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
- $("backup-notice").textContent="已发起下载，请在文件 App 中确认保存。";}
- catch(e){if(session===sessionEpoch)$("backup-notice").textContent=e.message;}
+ $("download-notice").textContent="已发起下载，请在文件 App 中确认保存。";}
+ catch(e){if(session===sessionEpoch)$("download-notice").textContent=e.message;}
  finally{if(session===sessionEpoch){backupBusy=false;$("backup-download").disabled=false;}}
 };
 $("backup-preview").onclick=async()=>{
@@ -146,19 +175,30 @@ $("backup-preview").onclick=async()=>{
  const data=JSON.parse(await file.text());if(session!==sessionEpoch||seq!==backupEpoch)return;
  if(data?.payload?.format==="repovault-knowledge")throw Error("这是私人知识文件，请前往资源库的个人知识库导入。");
  const result=await jobRequest("/api/backup/preview",data);if(session!==sessionEpoch||seq!==backupEpoch)return;
+ verifyPreview(result,data.sha256);
  backupData=data;backupProof=result;$("backup-summary").append(recoverySummary(result,data.payload.schemaVersion,result.sha256));
- $("backup-restore").disabled=result.add===0&&!(result.preferencesAdd>0);$("backup-notice").textContent="预检完成";
+ $("backup-restore").disabled=result.add===0&&!(result.preferencesAdd>0);restoreStep($("backup-restore").disabled?1:2);
+ $("backup-notice").textContent=$("backup-restore").disabled?"已核对，没有缺失的资源或配置。":"预检完成，请核对下方范围。";
  }catch(e){if(session===sessionEpoch&&seq===backupEpoch)$("backup-notice").textContent=e.message;}
  finally{if(session===sessionEpoch){backupBusy=false;$("backup-preview").disabled=false;}}
 };
 $("backup-restore").onclick=async()=>{
  if(!authenticated||backupBusy||!backupData||!backupProof)return;
  const session=sessionEpoch,seq=backupEpoch,data=backupData,proof=backupProof;
- if(!await askAction("恢复缺失资源","只补回缺失资源与配置，新资源全部暂停；不覆盖、不恢复历史任务执行状态。确认继续？")||session!==sessionEpoch||seq!==backupEpoch||!authenticated||backupBusy)return;
+ if(!await askAction("恢复缺失资源","将补入 "+proof.add+" 条资源、"+proof.preferencesAdd+" 项配置。新资源全部暂停，保留现有记录，不重放历史任务。确认继续？")||session!==sessionEpoch||seq!==backupEpoch||!authenticated||backupBusy)return;
  backupBusy=true;$("backup-restore").disabled=true;$("backup-file").disabled=true;$("backup-notice").textContent="正在恢复，请等待结果…";
  try{const result=await jobRequest("/api/backup/restore",{backup:data,confirm:proof.sha256,planSha256:proof.planSha256});if(session!==sessionEpoch||seq!==backupEpoch)return;
- backupData=null;backupProof=null;$("backup-summary").replaceChildren();$("backup-notice").textContent=restoredSummary(result);await loadRegistry();}
- catch(e){if(session===sessionEpoch&&seq===backupEpoch)$("backup-notice").textContent=e.message;}
+ if(result.restoredStatus!=="paused"||result.history!=="reference_only"||
+    ![result.inserted,result.skipped,result.preferencesInserted,result.preferencesSkipped].every(n=>Number.isSafeInteger(n)&&n>=0)||
+    result.inserted>proof.add||result.preferencesInserted>proof.preferencesAdd||
+    result.inserted+result.skipped!==proof.add+proof.skip||result.preferencesInserted+result.preferencesSkipped!==proof.preferencesAdd+proof.preferencesSkip)
+  throw Error("未确认实际写入范围。");
+ backupData=null;backupProof=null;$("backup-summary").replaceChildren();restoreStep(result.recheck?1:3);
+ $("backup-notice").textContent=restoredSummary(result);await loadRegistry();}
+ catch(e){if(session===sessionEpoch&&seq===backupEpoch){
+  backupData=null;backupProof=null;$("backup-summary").replaceChildren();restoreStep(1);
+  $("backup-notice").textContent=e.message+" 请重新预检后核对实际缺失范围。";
+ }}
  finally{if(session===sessionEpoch){backupBusy=false;$("backup-file").disabled=false;}}
 };
 const auditNames={scheduler_catalog:"月度目录调度失败",scheduler_automation:"任务调度失败",scheduler_monitor:"监控调度失败",resource_register:"登记资源",resource_bulk:"批量登记",resources_change:"修改资源",resources_metadata:"读取项目资料",resources_operations:"GitHub 操作",targets_change:"准备目标",monitor_change:"监控配置",monitor_check:"上游检查",mirror_request:"镜像任务请求",archive_request:"附件归档请求",task_reconcile:"任务核对",backup_restore:"备份恢复"};

@@ -10,7 +10,7 @@ let writes=0,redirectSession=false,redirectFollowed=0;
 const server=createServer((req,res)=>{
  const url=new URL(req.url,"http://localhost");
  const response=(body,type="application/json")=>{res.writeHead(200,{"content-type":type});res.end(type==="application/json"?JSON.stringify(body):body);};
- if(req.method==="POST"&&url.pathname==="/api/backup/preview")return response({sha256:"b".repeat(64),planSha256:"c".repeat(64),createdAt:"2026-12-20T11:20:00Z",add:2,skip:3,resourceConflicts:1,preferencesAdd:1,preferencesSkip:1,preferenceConflicts:1,counts:{resources:5,mirror_jobs:2,archive_jobs:1}});
+ if(req.method==="POST"&&url.pathname==="/api/backup/preview")return response({sha256:"b".repeat(64),planSha256:"c".repeat(64),createdAt:"2026-12-20T11:20:00Z",add:2,skip:3,resourceConflicts:1,preferencesAdd:1,preferencesSkip:1,preferenceConflicts:1,counts:{resources:5,library_preferences:2,mirror_jobs:2,archive_jobs:1},restoreStatus:"paused",history:"reference_only"});
  if(req.method==="POST"&&url.pathname==="/api/recovery-plan")return response({target:"mirror-example-covered",confirm:"a".repeat(64),versions:[{id:7,tag:"v7",assets:[{id:8},{id:9}]}],stats:{versions:1,assets:2,bytes:100,unknownDigest:0,oversized:[],withinBudget:true}});
  if(req.method!=="GET"){writes++;res.writeHead(403);res.end("{}");return;}
  if(url.pathname==="/")return response(HTML,"text/html; charset=utf-8");
@@ -35,6 +35,7 @@ const server=createServer((req,res)=>{
   }
   const data={items:[{id:"q1",source:"example/paused",target:"mirror-example-paused",state:"paused",phase:"validate",strategy:"latest",detail:"测试暂停",next_at:0},{id:"q2",source:"example/done",target:"mirror-example-done",state:"completed",phase:"done",strategy:"code",detail:"测试完成",next_at:0}],head:{id:"q1",source:"example/paused",state:"paused"},serialHead:"q1",dispatches:3,limit:10,configured:true,scheduled:false,policies:[{queue_id:"q1",background:1,interval_sec:0}],events:[],indexConfigured:false,barkConfigured:false};
   data.counts={total:2,pending:1,attention:1};
+  data.batches=[{batch_id:"batch-77",completed:6,skipped:1,total:10}];
   if(["attention","pending"].includes(url.searchParams.get("filter")))data.items=data.items.slice(0,1);
   const term=url.searchParams.get("q")?.toLowerCase();
   if(term)data.items=data.items.filter(item=>item.source.includes(term)||item.target.includes(term));
@@ -51,7 +52,7 @@ const server=createServer((req,res)=>{
  if(url.pathname==="/api/jobs")return response({jobs:[]});
  if(url.pathname==="/api/archives")return response({jobs:[{id:"archive-1",source:"example/archive",state:"completed",publish:1,conclusion:"success",archive_url:null}]});
  if(url.pathname==="/api/inventory-projects")return response({projects:[{resource_id:1,source:"example/covered",target:"mirror-example-covered"}],nextOffset:null});
- if(url.pathname==="/api/backup-overview")return response({used:2,automaticLimit:10,automaticRemaining:8,active:1,paused:1,blocked:0,archiveActive:0,mirrorActive:0,failedArchives:1,limits:{selectedVersions:8,selectedAssets:200},note:"本地额度，不是账户账单"});
+ if(url.pathname==="/api/backup-overview")return response({used:2,automaticLimit:10,automaticRemaining:8,active:1,paused:1,blocked:0,archiveActive:0,mirrorActive:0,manifestPending:3,failedArchives:1,limits:{selectedVersions:8,selectedAssets:200},note:"本地额度，不是账户账单"});
  if(url.pathname==="/api/inventory")return response({body:{source:"example/covered",target:"mirror-example-covered",repositoryId:22,code:{state:"default_ref_verified",defaultBranch:"main",sha:"a".repeat(40)},records:[{id:21,state:"metadata_verified",kind:"snapshot",assets:[{release_id:7,asset_id:8,size:50,sha256:"a".repeat(64),archive_release_id:21,archive_asset_id:32,url:"https://github.com/OpenSource-Vault/mirror-example-covered/releases/tag/repovault-archive-1-1-r7"}]}],nextPage:null,limitReached:false}});
  if(url.pathname==="/api/archive-catalog/1"){
   if(url.searchParams.get("release")==="7")return response({source:"example/covered",release:7,assets:[{id:8,name:"matched.ipa",size:50,digest:"a".repeat(64)},{id:9,name:"missing.ipa",size:50,digest:"b".repeat(64)}],next:null});
@@ -72,6 +73,112 @@ await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 const engine=process.env.UI_ENGINE==="webkit"?webkit:chromium;
 const browser=await engine.launch({headless:true});
 const base="http://127.0.0.1:"+server.address().port;
+// Local feeds only. A failing mirror read must leave archive history usable.
+async function taskAndRestoreFlow(page,width,check){
+ let archives=Array.from({length:15},(_,i)=>({
+  id:"request-"+(100+i),source:"example/"+(["swift-notes","offline-reader","layout-inspector","http-toolkit"][i]||"project-"+i),
+  target:"mirror-example-"+i,publish:1,state:i===3?"unknown":"completed",run_id:i===3?null:8421-i,
+  updated_at:"2026-12-20 12:"+String(59-i).padStart(2,"0")+":00",
+  conclusion:i===3?null:i===1||i===4?"failure":"success",archive_url:i===0||i===3||i===4?null:"https://github.com/OpenSource-Vault/mirror-example-"+i+"/releases/tag/repovault-archive-"+(8421-i)+"-1"
+ }));
+ await page.route("**/api/jobs",r=>r.fulfill({status:503,json:{error:"模拟镜像读取失败"}}));
+ await page.route("**/api/archives",r=>r.fulfill({json:{jobs:archives}}));
+ await page.locator('button[data-page="manage"]').click();
+ await page.getByText("任务记录",{exact:true}).click();
+ await page.locator("#manage-tasks").getByRole("button",{name:/代码备份/}).click();
+ await page.locator("#job-feed").filter({hasText:"模拟镜像读取失败"}).waitFor();
+ await page.locator("#job-back").click();
+ await page.locator("#manage-tasks").getByRole("button",{name:/发行归档历史/}).click();
+ const tabs=page.locator("#job-tabs"),items=page.locator("#archive-list .task-row"),query=page.locator("#job-query");
+ await items.nth(11).waitFor();
+ await page.locator("#job-feed").waitFor({state:"hidden"});
+ assert.deepEqual(await tabs.locator("strong").allTextContents(),["15","2","11","1","1"]);
+ assert.deepEqual(await tabs.locator(".task-band span").evaluateAll(nodes=>nodes.map(n=>Number(n.style.flexGrow))),[2,11,1,1]);
+ await check("tasks");
+ await tabs.getByRole("button",{name:/待核对/}).click();
+ assert.equal(await items.count(),2);
+ await query.fill("request-103");
+ assert.equal(await items.count(),1);
+ await items.first().click();
+ await page.locator(".task-lead").filter({hasText:"勿重复提交"}).waitFor();
+ await check("task-detail");
+ await page.locator("#job-back").click();
+ assert.equal(await query.inputValue(),"request-103");
+ assert.equal(await tabs.getByRole("button",{name:/待核对/}).getAttribute("aria-pressed"),"true");
+ await query.fill("not-found");
+ await page.locator("#archive-list").getByRole("button",{name:"清除筛选"}).click();
+ await page.locator("#job-pager").getByText("下一页").click();
+ assert.equal(await items.count(),3);
+ await items.last().click();
+ archives=archives.slice(0,8);
+ await page.locator("#jobs-refresh").click();
+ await page.locator("#archive-notice").filter({hasText:"不在近期列表"}).waitFor();
+ assert.equal(await items.count(),8);
+ assert.equal(await tabs.isVisible(),true);
+ if(width===390){
+  const pending={...archives[0],id:"pending",state:"submitted",conclusion:null};
+  let release,reads=0;
+  const gate=new Promise(resolve=>{release=resolve;});
+  archives=[pending];
+  await page.route("**/api/archives/pending/refresh",async r=>{
+   reads++;await gate;
+   archives=[{...pending,state:"completed",conclusion:"success"}];
+   await r.fulfill({json:archives[0]});
+  });
+  const started=page.waitForRequest("**/api/archives/pending/refresh");
+  await page.locator("#jobs-refresh").click();await started;
+  await items.first().click();
+  await page.getByRole("button",{name:"核对归档",exact:true}).click();
+  await page.locator("#archive-notice").filter({hasText:"正在核对归档"}).waitFor();
+  release();
+  await page.locator(".task-lead").getByText("清单待核对").waitFor();
+  await page.locator("#archive-notice").waitFor({state:"hidden"});
+  assert.equal(reads,1);
+ }
+ await page.locator('button[data-page="settings"]').click();
+ await page.locator("#settings-data-shortcut").click();
+ const file=page.locator("#backup-file"),preview=page.locator("#backup-preview"),restore=page.locator("#backup-restore");
+ const select=()=>file.setInputFiles({name:"snapshot.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({sha256:"b".repeat(64),payload:{format:"repovault-backup",schemaVersion:2}}))});
+ await select();
+ if(width===390){
+  for(const patch of [{planSha256:null},{sha256:"e".repeat(64)},{add:44}]){
+   await page.route("**/api/backup/preview",async r=>{const result=await r.fetch();await r.fulfill({json:{...await result.json(),...patch}});},{times:1});
+   await preview.click();
+   await page.locator("#backup-notice").filter({hasText:"预检范围或校验值不一致"}).waitFor();
+   assert.equal(await restore.isDisabled(),true);
+   assert.equal(await page.locator(".recovery-summary").count(),0);
+   await select();
+  }
+ }
+ await preview.click();
+ await page.locator(".restore-conflicts").waitFor();
+ assert.deepEqual(await page.locator(".plan-bar").evaluateAll(bars=>bars.map(b=>[...b.children].map(c=>Number(c.style.flexGrow)))),[[2,3],[1,1]]);
+ assert.equal(await page.locator("#backup-steps [aria-current]").textContent(),"确认恢复");
+ await page.evaluate(()=>window.scrollTo(0,0));
+ await check("backup");
+ await page.locator(".recovery-summary").evaluate(n=>window.scrollBy(0,n.getBoundingClientRect().top-65));
+ await check("plan");
+ assert.equal(await page.locator("#backup-filename").textContent(),"snapshot.json");
+ if(width===390){
+  // Intercept confirmation locally. A changed server plan invalidates the old preview.
+  let submitted;
+  await page.route("**/api/backup/restore",r=>{
+   submitted=r.request().postDataJSON();
+   return r.fulfill({status:400,json:{error:"恢复范围已变化，请重新预检"}});
+  });
+  await restore.click();
+  await page.getByText(/将补入 2 条资源、1 项配置/).waitFor();
+  await page.locator("#action-ok").click();
+  await page.locator("#backup-notice").filter({hasText:"恢复范围已变化"}).waitFor();
+  assert.equal(submitted.planSha256,"c".repeat(64));
+  assert.equal(await restore.isDisabled(),true);
+  assert.equal(await page.locator(".plan-bar").count(),0);
+  assert.equal(await page.locator("#backup-steps [aria-current]").textContent(),"核对范围");
+ }
+ await file.setInputFiles([]);
+ assert.equal(await restore.isDisabled(),true);
+ assert.equal(await page.locator(".plan-bar").count(),0);
+}
 // A separate local data set exercises aggregation, drill-down, and paging.
 // The capture never needs an account, a remote project, or a write request.
 async function overviewFlow(width,height,scheme){
@@ -84,14 +191,14 @@ async function overviewFlow(width,height,scheme){
  const modes={star:16,fork:9,mirror:12,snapshot:5};
  const names=["swift-notes","layout-inspector","offline-reader"];
  const rows=list.map((category,i)=>({...row,id:i+1,category,mode:i<16?"star":i<25?"fork":i<37?"mirror":"snapshot",
-  tags:i%2?"Swift":"Swift, AI",status:i===1?"paused":"registered",
+  tags:i%2?"Swift":"Swift, AI",status:i===1?"paused":"registered",pinned:i===0||i===4?1:0,
   upstream_url:"https://github.com/example/"+(names[i]||(i===15?"design-"+"x".repeat(88):"project-"+i))}));
  let empty=false;
  await page.route("**/api/library",route=>route.fulfill({json:empty?{...state,total:0,categories:[],tags:[],modes:{star:0,fork:0,mirror:0,snapshot:0}}:{...state,total:rows.length,categories:cats,modes}}));
  await page.route("**/api/library/search?*",route=>{
   const q=new URL(route.request().url()).searchParams,offset=Number(q.get("offset")),c=q.get("category");
-  const found=empty?[]:rows.filter(r=>(!q.get("mode")||q.get("mode")===r.mode)&&(!c||r.category===c||r.category.startsWith(c+" / ")));
-  return route.fulfill({json:{resources:found.slice(offset,offset+12),nextOffset:found.length>offset+12?offset+12:null}});
+  const found=empty?[]:rows.filter(r=>(!q.get("status")||q.get("status")===r.status)&&(!q.get("pinned")||r.pinned)&&(!q.get("mode")||q.get("mode")===r.mode)&&(!c||r.category===c||r.category.startsWith(c+" / ")));
+  return route.fulfill({json:{resources:found.slice(offset,offset+12),summary:{total:found.length,paused:found.filter(r=>r.status==="paused").length,pinned:found.filter(r=>r.pinned).length},nextOffset:found.length>offset+12?offset+12:null}});
  });
  const check=async name=>{
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+" overflow "+width);
@@ -117,6 +224,18 @@ async function overviewFlow(width,height,scheme){
  await page.getByText("分类：开发 ×",{exact:true}).waitFor();
  await page.getByText("已暂停",{exact:true}).filter({visible:true}).first().waitFor();
  await check("library");
+ const summary=page.locator(".library-summary");
+ assert.deepEqual(await summary.locator("strong").allTextContents(),["15","1","2"]);
+ await summary.getByRole("button",{name:/暂停/}).click();
+ await page.getByText("状态：已暂停 ×",{exact:true}).waitFor();
+ await summary.getByRole("button",{name:/暂停/,pressed:true}).waitFor();
+ assert.equal(await page.locator(".library-item").count(),1);
+ await summary.getByRole("button",{name:/暂停/}).click();
+ await summary.getByRole("button",{name:/置顶/}).click();
+ await summary.getByRole("button",{name:/置顶/,pressed:true}).waitFor();
+ assert.equal(await page.locator(".library-item").count(),2);
+ await summary.getByRole("button",{name:/置顶/}).click();
+ await summary.getByRole("button",{name:/置顶/,pressed:false}).waitFor();
  const tools=page.locator(".drill-tools");
  assert.equal(await tools.getAttribute("open"),null);
  await tools.locator("summary").first().click();
@@ -146,6 +265,7 @@ async function overviewFlow(width,height,scheme){
  await page.locator('button[data-page="settings"]').click();
  assert.equal(await page.locator("#settings-main .section-symbol").count(),6);
  await check("settings");
+ await taskAndRestoreFlow(page,width,check);
  if(width===390){
   empty=true;await page.reload();
   await page.getByText(/登记资源后，这里会显示/).waitFor();
@@ -199,6 +319,10 @@ try{
   await page.getByRole("button",{name:"应用筛选",exact:true}).click();await page.locator(".library-item").waitFor();
   await page.locator('button[data-page="manage"]').click();await page.getByText("资源工具",{exact:true}).click();assert.equal(await page.locator("#manage-resource-tools>button").count(),4);await page.getByRole("button",{name:/分类管理/}).click();await page.getByRole("heading",{name:"管理分类",exact:true}).waitFor();assert.equal(await page.locator('button[data-page="manage"]').getAttribute("aria-current"),"page");await page.getByRole("button",{name:"编辑",exact:true}).click();await page.getByRole("heading",{name:"编辑分类",exact:true}).waitFor();assert.equal(await page.locator(".icon-picker button").count(),3);await page.getByRole("button",{name:"删除分类并迁移资源",exact:true}).click();await page.getByRole("heading",{name:"删除分类",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回上一级",exact:true}).click();await page.getByRole("heading",{name:"编辑分类",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回上一级",exact:true}).click();await page.getByRole("button",{name:"‹ 返回管理",exact:true}).click();await page.getByRole("heading",{name:"备份与管理",exact:true}).waitFor();await page.getByRole("button",{name:/标签管理/}).click();await page.getByRole("heading",{name:"管理标签",exact:true}).waitFor();await page.getByRole("button",{name:"‹ 返回管理",exact:true}).click();await page.getByText("核验与恢复",{exact:true}).click();await page.locator("#manage-tools").waitFor();
   await page.getByRole("button",{name:/项目备份完整性/}).click();await page.getByText("自动提交 2 / 10 · 剩余 8",{exact:true}).waitFor();
+  assert.equal(await page.getByRole("heading",{name:"项目备份完整性",exact:true}).count(),1);
+  assert.equal(await page.locator(".budget-meter [data-used=true]").count(),2);
+  assert.deepEqual(await page.locator(".budget-stats strong").allTextContents(),["1","1","0","3"]);
+  if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+"/budget-"+process.env.UI_ENGINE+"-"+width+".png",animations:"disabled"});
   await page.getByRole("button",{name:/example\/covered/}).click();await page.getByText("附件 1 / 3 已核验 · 33%",{exact:true}).waitFor();
   await page.getByText("未找到匹配 1 · 待核验 1",{exact:true}).waitFor();
   assert.equal(await page.getByLabel("续备 v10",{exact:true}).count(),0);
@@ -274,6 +398,11 @@ try{
   await page.locator(".queue-advice").getByText(/已暂停。恢复后/).waitFor();
   assert.equal(await page.locator(".quota-dial strong").textContent(),"7");
   assert.equal(await page.locator(".quota-dial circle").last().getAttribute("stroke-dasharray"),"7 10");
+  const batches=page.getByText("批次摘要 · 1",{exact:true});
+  await batches.click();
+  await page.getByText("完成 6 / 10 · 跳过 1 · 未结束 3",{exact:true}).waitFor();
+  assert.deepEqual(await page.locator(".batch-bar span").evaluateAll(b=>b.map(n=>Number(n.style.flexGrow))),[6,1,3]);
+  await batches.click();
   const queueFilters=page.getByRole("group",{name:"筛选任务"});
   const reviewFilter=queueFilters.getByRole("button",{name:"需留意 1"});
   await reviewFilter.click();
@@ -335,7 +464,7 @@ try{
   await page.locator("#backup-notice").filter({hasText:/私人知识文件/}).waitFor();
   assert.equal(await page.locator("#backup-restore").isDisabled(),true);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-  await page.locator("#backup-file").setInputFiles({name:"snapshot.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({payload:{format:"repovault-backup",schemaVersion:2}}))});
+  await page.locator("#backup-file").setInputFiles({name:"snapshot.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({sha256:"b".repeat(64),payload:{format:"repovault-backup",schemaVersion:2}}))});
   await page.locator("#backup-preview").click();
   const conflict=page.locator(".restore-conflicts").filter({hasText:"1 条资源、1 项配置"});
   await conflict.waitFor();

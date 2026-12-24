@@ -1,4 +1,4 @@
-import {dispatchGuard,failureHint,findRun,JobLookupError,verifyWorkflow,verifyPublishedRun,confirmPublishedRun,type CompletedRun} from "./workflow-runs";
+import {dispatchGuard,failureHint,findRun,JobLookupError,verifyWorkflow,terminalResult,verifyPublishedRun,confirmPublishedRun,type CompletedRun} from "./workflow-runs";
 import {publicGithub,githubFailure} from "./public-github";
 import {Database,InputError} from "./resources";
 import {inspectTarget} from "./targets";
@@ -15,6 +15,9 @@ async function get(url:string,token:string){
  return response;
 }
 export async function listArchives(db:Database){return all<Job>(db,"SELECT * FROM archive_jobs ORDER BY rowid DESC LIMIT 100");}
+// Match the durable queue reservation in migration 0018 at preflight and
+// again at insertion. Deletion alone never releases an outstanding request.
+export const RECOVERY_QUEUE_BLOCKER="state<>'completed' AND (deleted_at=0 OR job_id<>'' OR phase='target' OR lock_id<>'')";
 export async function submitArchive(env:Env,input:unknown,requestId?:string,requireIdleQueue=false){
  const db=env.DB!;
  if(!input||typeof input!=="object"||Array.isArray(input))throw new InputError("Invalid archive request");
@@ -32,7 +35,7 @@ export async function submitArchive(env:Env,input:unknown,requestId?:string,requ
  if(!backed.length)throw new InputError("先完成正式 Git 镜像");
  const h=headers(env.GITHUB_ACTIONS_TOKEN),id=requestId??crypto.randomUUID();
  if(!/^[0-9a-f-]{36}$/.test(id))throw new InputError("Invalid request ID");
- const inserted=await write(db,"INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,release_id,asset_id) SELECT ?,id,?,?,?,'dispatching',NULLIF(?,0),NULLIF(?,0) FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=?"+(requireIdleQueue?" AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE resource_id=resources.id AND state<>'completed')":"")+dispatchGuard(requestId)+" ON CONFLICT DO NOTHING",id,t.source,t.target,x.publish?1:0,release,asset,x.resourceId,"https://github.com/"+t.source,...(requestId?[requestId]:[]));
+ const inserted=await write(db,"INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,release_id,asset_id) SELECT ?,id,?,?,?,'dispatching',NULLIF(?,0),NULLIF(?,0) FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=?"+(requireIdleQueue?" AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE resource_id=resources.id AND "+RECOVERY_QUEUE_BLOCKER+")":"")+dispatchGuard(requestId)+" ON CONFLICT DO NOTHING",id,t.source,t.target,x.publish?1:0,release,asset,x.resourceId,"https://github.com/"+t.source,...(requestId?[requestId]:[]));
  if(!inserted)throw new InputError("已有活动归档或资源已变更");
  let state="unknown",runId=0,detail="";
  try{
@@ -62,7 +65,7 @@ export async function refreshArchive(env:Env,id:string){
  const run=await response.json() as CompletedRun;
  if(run.id!==runId||run.display_title!=="RepoVault archive "+id)throw Error("Archive run identity mismatch");
  verifyWorkflow(run,"release-archive");
-  const done=run.status==="completed";
+  const done=run.status==="completed",conclusion=terminalResult(run);
  let archive="";
  if(done&&j.publish)verifyPublishedRun(run,"release-archive");
  if(done&&j.publish&&env.GITHUB_READ_TOKEN){
@@ -82,7 +85,6 @@ export async function refreshArchive(env:Env,id:string){
   }catch{/* execution success is distinct from artifact confirmation */}
  }
  if(done&&j.publish)await confirmPublishedRun(run,"release-archive",url=>get(url,token));
- const conclusion=done?(run.conclusion||"unknown"):"";
  const changed=await write(db,"UPDATE archive_jobs SET state=?,run_id=?,conclusion=NULLIF(?,''),archive_url=COALESCE(NULLIF(?,''),archive_url),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state=? AND archive_url IS NULL AND (run_id IS NULL OR run_id=?)",done?"completed":"submitted",runId,conclusion,archive,id,j.state,runId);
   if(!changed)throw new JobLookupError("任务已更新，请刷新后核对");
  return {...j,state:done?"completed":"submitted",run_id:runId,conclusion:conclusion||null,archive_url:archive||j.archive_url};

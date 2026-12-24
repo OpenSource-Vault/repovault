@@ -154,6 +154,9 @@ export async function searchLibrary(db:Database,q:URLSearchParams){
  if(backup)w.push(backup==="yes"?saved:"NOT "+saved);
  const orders:Record<string,string>={newest:"r.id DESC",oldest:"r.id ASC",name:"r.upstream_url ASC",stars:"coalesce(m.stars,-1) DESC,r.id DESC",checked:"coalesce(m.checked_at,'') DESC,r.id DESC"};
  const order=orders[q.get("sort")||"newest"]||orders.newest;
- const rows=await all(db,"SELECT r.*,m.description,m.language,m.stars,m.license,m.topics,m.suggested_category,m.checked_at,CASE WHEN p.name IS NULL THEN 0 ELSE 1 END pinned,CASE WHEN "+saved+" THEN 1 ELSE 0 END backed_up FROM resources r LEFT JOIN resource_metadata m ON m.resource_id=r.id LEFT JOIN library_preferences p ON p.kind='pin' AND p.name=r.upstream_url"+(w.length?" WHERE "+w.join(" AND "):"")+" ORDER BY pinned DESC,"+order+" LIMIT 13 OFFSET ?",...a,offset);
- return {resources:rows.slice(0,12),nextOffset:rows.length>12?offset+12:null};
+ // Compute the filtered totals in the same read as the page, before LIMIT.
+ const rows=await all<Record<string,unknown>&{matched:number;paused_count:number;pinned_count:number}>(db,"SELECT count(*) OVER() matched,sum(r.status='paused') OVER() paused_count,count(p.name) OVER() pinned_count,r.*,m.description,m.language,m.stars,m.license,m.topics,m.suggested_category,m.checked_at,CASE WHEN p.name IS NULL THEN 0 ELSE 1 END pinned,CASE WHEN "+saved+" THEN 1 ELSE 0 END backed_up FROM resources r LEFT JOIN resource_metadata m ON m.resource_id=r.id LEFT JOIN library_preferences p ON p.kind='pin' AND p.name=r.upstream_url"+(w.length?" WHERE "+w.join(" AND "):"")+" ORDER BY pinned DESC,"+order+" LIMIT 13 OFFSET ?",...a,offset);
+ const first=rows[0];
+ const summary=first?{total:first.matched,paused:first.paused_count,pinned:first.pinned_count}:offset?null:{total:0,paused:0,pinned:0};
+ return {resources:rows.slice(0,12).map(({matched,paused_count,pinned_count,...resource})=>resource),summary,nextOffset:rows.length>12?offset+12:null};
 }

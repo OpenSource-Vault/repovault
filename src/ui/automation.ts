@@ -229,7 +229,17 @@ async function openAutomation(initial="control"){
   const batchHistory=el("details",undefined,"app-disclosure");batchHistory.append(el("summary","批次摘要 · "+(data.batches||[]).length));batchHistory.open=batchExpanded;batchHistory.ontoggle=()=>{if(batchHistory.isConnected)batchExpanded=batchHistory.open;};
   const queueHead=data.head||data.items.find(q=>q.id===data.serialHead);
   const movable=searchTerm||filter==="attention"?[]:data.items.filter(q=>!q.skipped&&q.phase==="validate"&&["ready","paused"].includes(q.state)&&!q.job_id&&!q.lock_id&&(data.policies||[]).some(p=>p.queue_id===q.id&&p.background));
-  for(const b of data.batches||[]){const group=el("article",undefined,"repo");group.append(el("strong","批次 "+b.batch_id.slice(0,8)),el("p","完成 "+b.completed+" / "+b.total+" · 跳过 "+b.skipped+" · 未结束 "+(b.total-b.completed-b.skipped),"muted"));batchHistory.append(group);}
+  for(const b of data.batches||[]){
+   const group=el("article",undefined,"repo batch-summary"),bar=el("div",undefined,"batch-bar");
+   const open=b.total-b.completed-b.skipped;
+   bar.setAttribute("aria-hidden","true");
+   for(const [state,n] of [["done",b.completed],["skip",b.skipped],["open",open]]){
+    if(n<=0)continue;
+    const slice=el("span");slice.dataset.batch=state;slice.style.flexGrow=String(n);bar.append(slice);
+   }
+   group.append(el("strong","批次 "+b.batch_id.slice(0,8)),bar,el("p","完成 "+b.completed+" / "+b.total+" · 跳过 "+b.skipped+" · 未结束 "+open,"muted"));
+   batchHistory.append(group);
+  }
   if((data.batches||[]).length)list.append(batchHistory);
   for(const q of data.items){
    const card=el("div",undefined,"task-detail"),phase={validate:"克隆验证",target:"准备目标仓库",mirror:"正式镜像",catalog:"确认发行范围",archive:"发行归档",done:"本次流程结束"}[q.phase]||q.phase;

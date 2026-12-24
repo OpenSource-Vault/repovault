@@ -153,3 +153,17 @@ test("empty or duplicate manifest metadata cannot prove a published release",asy
  global.fetch=original;
  assert.match((await refreshArchive(env,job.id)).archive_url,/321-1$/);
 });
+
+test("an archive with no terminal result cannot release its slot even if a manifest exists",async t=>{
+ const {env,target,db}=await fixture(t);
+ const calls=mock(target,{release:true}),input={resourceId:1,publish:true,confirm:target};
+ const job=await submitArchive(env,input),fetchMock=global.fetch;
+ global.fetch=async(url,opts)=>url.endsWith("/runs/321")?Response.json({
+  ...identity("release-archive"),id:321,display_title:"RepoVault archive "+job.id,status:"completed",run_attempt:1,conclusion:null
+ }):fetchMock(url,opts);
+ await assert.rejects(refreshArchive(env,job.id),/结果未确认/);
+ await assert.rejects(submitArchive(env,input),/已有活动归档/);
+ assert.equal(calls(),1);
+ const [saved]=await listArchives(db);
+ assert.equal(saved.state,"submitted");assert.equal(saved.archive_url,null);
+});

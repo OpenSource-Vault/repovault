@@ -1,6 +1,6 @@
 import {Database,InputError} from "./resources";
 import {checksum} from "./backup";
-import {releaseCatalog,submitArchive} from "./archives";
+import {releaseCatalog,submitArchive,RECOVERY_QUEUE_BLOCKER} from "./archives";
 import {inspectTarget} from "./targets";
 import {publicGithub} from "./public-github";
 type Env={DB?:Database;GITHUB_READ_TOKEN?:string;GITHUB_MIRROR_ADMIN_TOKEN?:string;GITHUB_ACTIONS_TOKEN?:string};
@@ -34,11 +34,22 @@ export function assessBatch(versions:Version[]){
  return {versions:versions.length,assets,bytes,unknownDigest,oversized,withinBudget:bytes<=MAX_BATCH&&assets<=MAX_ASSETS&&!oversized.length,limits:{versions:MAX_VERSIONS,assets:MAX_ASSETS,bytes:MAX_BATCH,singleFile:MAX_FILE},basis:"selected_upstream_asset_bytes_before_reuse"};
 }
 export async function backupOverview(db:Database){
- const [a]=await all<{used:number;active:number;paused:number;blocked:number;archiveActive:number;mirrorActive:number;failedArchives:number;recordedArchives:number}>(db,"SELECT (SELECT count(*) FROM automation_attempts WHERE created_at>?) used,(SELECT count(*) FROM automation_queue WHERE state IN ('ready','waiting','retry')) active,(SELECT count(*) FROM automation_queue WHERE state='paused') paused,(SELECT count(*) FROM automation_queue WHERE state='blocked') blocked,(SELECT count(*) FROM archive_jobs WHERE state IN ('dispatching','submitted','unknown')) archiveActive,(SELECT count(*) FROM mirror_jobs WHERE state IN ('dispatching','submitted','unknown')) mirrorActive,(SELECT count(*) FROM archive_jobs WHERE state='completed' AND coalesce(conclusion,'')<>'success') failedArchives,(SELECT count(*) FROM archive_jobs WHERE publish=1 AND state='completed' AND conclusion='success' AND archive_url IS NOT NULL) recordedArchives",Math.floor(Date.now()/1000)-86400);
+ const [a]=await all<{used:number;active:number;paused:number;blocked:number;archiveActive:number;mirrorActive:number;failedArchives:number;recordedArchives:number;manifestPending:number}>(db,`
+  SELECT
+   (SELECT count(*) FROM automation_attempts WHERE created_at>?) used,
+   count(*) FILTER (WHERE state IN ('ready','waiting','retry')) active,
+   count(*) FILTER (WHERE state='paused') paused,
+   count(*) FILTER (WHERE state='blocked') blocked,
+   (SELECT count(*) FROM archive_jobs WHERE state IN ('dispatching','submitted','unknown')) archiveActive,
+   (SELECT count(*) FROM mirror_jobs WHERE state IN ('dispatching','submitted','unknown')) mirrorActive,
+   (SELECT count(*) FROM archive_jobs WHERE state='completed' AND coalesce(conclusion,'')<>'success') failedArchives,
+   (SELECT count(*) FROM archive_jobs WHERE publish=1 AND state='completed' AND conclusion='success' AND archive_url IS NOT NULL) recordedArchives,
+   (SELECT count(*) FROM archive_jobs WHERE publish=1 AND state='completed' AND conclusion='success' AND archive_url IS NULL) manifestPending
+  FROM automation_queue WHERE deleted_at=0 AND skipped=0`,Math.floor(Date.now()/1000)-86400);
  return {...a,automaticLimit:10,automaticRemaining:Math.max(0,10-a.used),limits:{selectedVersions:MAX_VERSIONS,selectedAssets:MAX_ASSETS,maxRunBytes:MAX_BATCH,maxFileBytes:MAX_FILE,restoreBytes:MAX_FILE},note:"本地任务记录与滚动24小时自动提交额度；不是 GitHub 账户账单、存储用量或完整恢复证明"};
 }
 async function queueGate(db:Database,id:number){
- const q=await all<{state:string}>(db,"SELECT state FROM automation_queue WHERE resource_id=? AND state<>'completed' LIMIT 1",id);
+ const q=await all<{state:string}>(db,"SELECT state FROM automation_queue WHERE resource_id=? AND "+RECOVERY_QUEUE_BLOCKER+" LIMIT 1",id);
  if(q.length)throw new InputError("此项目存在未完成、暂停或阻塞的自动化队列；请先在原任务控制中处理，不绕过队列");
  const a=await all<{n:number}>(db,"SELECT count(*) n FROM archive_jobs WHERE resource_id=? AND state IN ('dispatching','submitted','unknown')",id);
  if(a[0].n)throw new InputError("已有归档任务待确认，请先核对实际状态");

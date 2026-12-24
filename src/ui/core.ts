@@ -204,10 +204,11 @@ async function exportRegistry(format){
   }catch(e){if(session===sessionEpoch)$("registry-notice").textContent=e.message;}
 }
 for(const format of ["json","csv","md"])$("export-"+format).onclick=()=>exportRegistry(format);
-let jobsEpoch=0, jobBusy=false, mirrorJobs=[],archiveJobs=[];
+let jobsEpoch=0, jobBusy=false, mirrorJobs=[],archiveJobs=[],jobScroll=0;
+const jobFeeds={mirror:"",archive:""},archiveChecks=new Map();
 let resourceView="menu",mirrorView="menu",jobView="menu",jobStatus="all",resourceDetail=null,mirrorDetail=null,jobDetail=null,resourcePage=0,mirrorPage=0,jobPage=0;
 let archiveEpoch=0,archiveBusy=false,wizardEpoch=0,wizardProject=null,wizardStep="projects",wizardPage=1,wizardRelease=0,wizardLabel="";
-function resetJobs(){wizardEpoch++;wizardProject=null;wizardStep="projects";$("archive-screen").replaceChildren();mirrorJobs=[];archiveJobs=[];jobView="menu";jobDetail=null;renderJobMenu();jobsEpoch++;archiveEpoch++;archiveBusy=false;$("archive-list").replaceChildren();$("archive-notice").textContent="";jobBusy=false;$("jobs-list").replaceChildren();$("jobs-notice").textContent="";}
+function resetJobs(){jobFeeds.mirror=jobFeeds.archive="";archiveChecks.clear();$("job-query").value="";$("job-feed").textContent="";wizardEpoch++;wizardProject=null;wizardStep="projects";$("archive-screen").replaceChildren();mirrorJobs=[];archiveJobs=[];jobView="menu";jobDetail=null;renderJobMenu();jobsEpoch++;archiveEpoch++;archiveBusy=false;$("archive-list").replaceChildren();$("archive-notice").textContent="";jobBusy=false;$("jobs-list").replaceChildren();$("jobs-notice").textContent="";}
 async function jobRequest(path,body){
   const opts={headers:{},cache:"no-store"};
   if(body!==undefined){opts.method="POST";opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body);}
@@ -215,41 +216,86 @@ async function jobRequest(path,body){
   if(!res.ok)throw Error(data.error||"任务请求失败");
   return data;
 }
-async function loadJobs(){
-  const session=sessionEpoch,seq=++jobsEpoch;
-  try{
-    const data=await jobRequest("/api/jobs");
-    if(session!==sessionEpoch||seq!==jobsEpoch||!authenticated)return;
-    mirrorJobs=data.jobs;renderJobMenu();loadArchives();
-  }catch(e){if(session===sessionEpoch&&seq===jobsEpoch)$("jobs-notice").textContent=e.message;}
+// Read the two feeds independently. A mirror outage must not hide archive evidence.
+function loadJobs(){return Promise.all([loadMirrorJobs(),loadArchives()]);}
+function showFeed(){
+ const name=jobView==="archive"?"archive":"mirror";
+ $("job-feed").textContent=jobFeeds[name];
+ $("job-feed").hidden=jobView==="archive-create"||!jobFeeds[name];
+}
+function renderFeed(kind){
+ if(jobView!=="menu"&&jobView!=="archive-create"&&(jobView==="archive")!==(kind==="archive")){
+  renderHomeActivity();renderTaskShortcuts();return;
+ }
+ renderJobMenu();
+}
+async function loadMirrorJobs(){
+ const session=sessionEpoch,seq=++jobsEpoch;
+ const current=()=>session===sessionEpoch&&seq===jobsEpoch&&authenticated;
+ jobFeeds.mirror="正在读取镜像任务…";showFeed();
+ try{
+  const data=await jobRequest("/api/jobs");
+  if(!current())return;
+  if(!Array.isArray(data.jobs))throw Error("镜像任务列表格式异常");
+  mirrorJobs=data.jobs;jobFeeds.mirror="";renderFeed("mirror");
+ }catch(e){if(current()){jobFeeds.mirror="镜像任务未更新，请重新读取。"+e.message;showFeed();}}
+}
+function taskOutcome(j){
+ if(j.state!=="completed")return ({dispatching:"提交中",submitted:"已受理，等待核对",unknown:"提交结果未知",rejected:"请求被拒绝"})[j.state]||"尚待核对";
+ return ({success:"执行成功",failure:"执行失败",cancelled:"已取消",timed_out:"执行超时",skipped:"已跳过",neutral:"无明确结果",stale:"已过期",action_required:"需要人工处理",startup_failure:"启动失败",publish_unverified:"推送未核实"})[j.conclusion]||"结果未确认";
+}
+function jobIdentity(j,kind){
+ const box=el("div",undefined,"job-identity");
+ box.append(el("strong",j.source),el("p",kind+" · "+taskOutcome(j),"muted"),el("p","目标："+j.target,"muted"),el("p","请求编号："+j.id,"muted"));
+ return box;
 }
 function taskEvidence(j,archive=false){
  const section=el("section",undefined,"task-evidence"),steps=el("div",undefined,"task-steps");section.append(el("h3","执行与核验"),el("p","以下仅反映已记录证据，不代表全部历史数据完整。","muted"));
  const step=(label,description,state)=>{const row=el("div",undefined,"task-step");row.append(el("span",state==="yes"?"✓":state==="no"?"!":"·","task-step-dot "+state),el("div"));row.lastChild.append(el("strong",label),el("p",description,"muted"));steps.append(row);};
  step("任务提交",j.run_id?"已关联 GitHub Actions":"尚未关联运行编号",j.run_id?"yes":"unknown");
- step("执行结果",j.state==="completed"?(j.conclusion||"未报告"):"尚待核对",j.state==="completed"?(j.conclusion==="success"?"yes":"no"):"unknown");
- if(archive)step("归档清单",j.archive_url?"已记录清单链接，需进一步校验":"尚未确认清单",j.archive_url?"yes":"unknown");else step(j.publish?"正式推送":"克隆验证",j.conclusion==="success"&&j.state==="completed"?"任务记录报告成功，实际覆盖以核验为准":"尚未确认成功",j.conclusion==="success"&&j.state==="completed"?"yes":"unknown");
+ step("执行结果",taskOutcome(j),j.state==="completed"?(j.conclusion==="success"?"yes":"no"):"unknown");
+ if(archive)step("归档清单",!j.publish?"仅验证下载，不发布清单":j.archive_url?"已记录清单链接，需进一步校验":"尚未确认清单",j.archive_url?"yes":"unknown");else step(j.publish?"正式推送":"克隆验证",j.conclusion==="success"&&j.state==="completed"?"任务记录报告成功，实际覆盖以核验为准":"尚未确认成功",j.conclusion==="success"&&j.state==="completed"?"yes":"unknown");
  step("独立恢复","此处没有独立恢复结果，不将任务成功视作恢复验收。","unknown");section.append(steps);return section;
 }
 function renderMirrorJob(j,card){
-      card.append(el("strong",j.source),el("p","目标："+j.target,"muted"),el("p",(j.publish?"正式推送":"仅验证")+" · "+({dispatching:"提交中",submitted:"已受理",unknown:"待核实",rejected:"请求被拒绝",completed:"已结束"}[j.state]||j.state)+(j.conclusion?" / "+j.conclusion:""),"muted"),el("p","任务 ID："+j.id,"muted"),taskEvidence(j));
+      card.append(jobIdentity(j,j.publish?"正式推送":"仅验证"),taskEvidence(j));
       if(!j.run_id){const a=el("a","查看 GitHub 工作流记录");a.href="https://github.com/OpenSource-Vault/vault-sync/actions/workflows/manual-mirror.yml";a.target="_blank";a.rel="noopener noreferrer";card.append(a);}if(j.run_id){const a=el("a","查看 GitHub Actions");a.href="https://github.com/OpenSource-Vault/vault-sync/actions/runs/"+j.run_id;a.target="_blank";a.rel="noopener noreferrer";card.append(a);}
       if(["submitted","unknown","dispatching"].includes(j.state)){const b=el("button","核对运行状态");b.onclick=()=>refreshMirror(j.id);card.append(b);}
       if(!j.publish&&j.state==="completed"&&j.conclusion==="success"){const targetVisibility=el("select");targetVisibility.setAttribute("aria-label","目标仓库可见性");for(const [v,n] of [["private","私有仓库（默认）"],["public","公开仓库"]]){const o=el("option",n);o.value=v;targetVisibility.append(o);}const prepare=el("button","检查 / 准备目标");prepare.onclick=()=>prepareMirrorTarget(j,targetVisibility.value);card.append(el("p","新建目标仓库可见性","muted"),targetVisibility,prepare);const b=el("button","正式推送");b.onclick=()=>submitMirror(j.resource_id,true,j.target);card.append(b);}
       if(j.publish&&j.state==="completed"&&j.conclusion==="success" ){const sync=el("button","立即同步代码");sync.onclick=()=>submitMirror(j.resource_id,true,j.target);card.append(sync);const recovery=el("a","独立恢复验证（GitHub Actions）");recovery.href="https://github.com/OpenSource-Vault/vault-sync/actions/workflows/recovery-check.yml";recovery.target="_blank";recovery.rel="noopener noreferrer";card.append(recovery);const a=el("button","备份 Release 附件");a.onclick=()=>openReleasePicker(j,card);card.append(a);const link=el("a","历史发行归档");link.href="https://github.com/OpenSource-Vault/"+j.target+"/releases";link.target="_blank";link.rel="noopener noreferrer";card.append(link);}
 }
+function checkArchive(id){
+ // Manual and background reads for the same request share a single reconciliation.
+ if(!archiveChecks.has(id)){
+  const pending=jobRequest("/api/archives/"+id+"/refresh",{}).finally(()=>{
+   if(archiveChecks.get(id)===pending)archiveChecks.delete(id);
+  });
+  archiveChecks.set(id,pending);
+ }
+ return archiveChecks.get(id);
+}
 async function loadArchives(){
  const session=sessionEpoch,seq=++archiveEpoch;
+ const current=()=>session===sessionEpoch&&seq===archiveEpoch&&authenticated;
+ jobFeeds.archive="正在读取归档记录…";showFeed();
  try{
   const data=await jobRequest("/api/archives");
-  if(session!==sessionEpoch||seq!==archiveEpoch||!authenticated)return;
-  archiveJobs=data.jobs;renderJobMenu();
+  if(!current())return;
+  if(!Array.isArray(data.jobs))throw Error("归档列表格式异常");
+  archiveJobs=data.jobs;jobFeeds.archive="";renderFeed("archive");
   const pending=archiveJobs.find(j=>j.run_id&&["submitted","unknown","dispatching"].includes(j.state));
-  if(pending&&!archiveBusy){try{const updated=await jobRequest("/api/archives/"+pending.id+"/refresh",{});if(session!==sessionEpoch||seq!==archiveEpoch||!authenticated)return;archiveJobs=archiveJobs.map(j=>j.id===updated.id?{...j,...updated}:j);if(jobView==="archive"||jobView==="menu")renderJobMenu();}catch(e){if(session===sessionEpoch&&seq===archiveEpoch)$("archive-notice").textContent="自动核对未完成："+e.message;}}
- }catch(e){if(session===sessionEpoch&&seq===archiveEpoch)$("archive-notice").textContent=e.message;}
+  if(pending&&!archiveBusy){
+   try{
+    const updated=await checkArchive(pending.id);
+    if(!current())return;
+    if(updated.id!==pending.id||updated.run_id!==pending.run_id)throw Error("运行编号不一致，请核对原请求");
+    archiveJobs=archiveJobs.map(j=>j.id===updated.id?{...j,...updated}:j);renderFeed("archive");
+   }catch(e){if(current()){jobFeeds.archive="自动核对未完成："+e.message;showFeed();}}
+  }
+ }catch(e){if(current()){jobFeeds.archive="归档记录未更新，请重新读取。"+e.message;showFeed();}}
 }
 function renderArchiveJob(j,card){
-   card.append(el("strong",j.source),el("p",(j.publish?"持久归档":"仅下载验证")+" · "+j.state+(j.conclusion?" / "+j.conclusion:""),"muted"),el("p",j.archive_url?("归档清单已发布 · 核对所选范围与附件结果"):j.state==="completed"?(j.conclusion==="success"?"尚未确认持久归档（可能没有 Release 或查询失败）":"归档执行失败 · 查看 GitHub Actions 日志") :"需核对运行结果","muted"),taskEvidence(j,true));
+   card.append(jobIdentity(j,j.publish?"持久归档":"仅下载验证"),taskEvidence(j,true));
    const log=el("a","查看 GitHub Actions");log.href=j.run_id?"https://github.com/OpenSource-Vault/vault-sync/actions/runs/"+j.run_id:"https://github.com/OpenSource-Vault/vault-sync/actions/workflows/release-archive.yml";log.target="_blank";log.rel="noopener noreferrer";card.append(log);
    if(j.archive_url&&j.conclusion!=="success"){card.append(el("p","批次已保存索引；可继续选择范围。新批次会核验既有附件，相同内容尽量复用；无上游哈希时仍需下载验证。","muted"));const retry=el("button","继续备份（核验已有附件）");retry.onclick=()=>startArchive(j);card.append(retry);}
    if(j.archive_url){const a=el("a","打开归档清单（下载 manifest.json）");a.href=j.archive_url;a.target="_blank";a.rel="noopener noreferrer";card.append(a);}
@@ -271,11 +317,11 @@ async function submitRelease(j,releaseId,assetId,label,batchIds=[]){
 async function refreshRelease(id){
  if(!authenticated||archiveBusy)return;
  const session=sessionEpoch;archiveBusy=true;
- try{await jobRequest("/api/archives/"+id+"/refresh",{});if(session===sessionEpoch)await loadArchives();}
+ $("archive-notice").textContent="正在核对归档…";
+ try{await checkArchive(id);if(session===sessionEpoch){$("archive-notice").textContent="";await loadArchives();}}
  catch(e){if(session===sessionEpoch)$("archive-notice").textContent=e.message;}
  finally{if(session===sessionEpoch)archiveBusy=false;}
 }
-$("archive-refresh").onclick=loadArchives;
 async function prepareMirrorTarget(job,visibility="private"){
   if(!authenticated||jobBusy)return;
   const session=sessionEpoch;jobBusy=true;
@@ -305,11 +351,12 @@ async function submitMirror(id,publish,target){
 async function refreshMirror(id){
   if(!authenticated||jobBusy)return;
   const session=sessionEpoch;jobBusy=true;
-  try{await jobRequest("/api/jobs/"+id+"/refresh",{});if(session===sessionEpoch)await loadJobs();}
+  $("jobs-notice").textContent="正在核对运行…";
+  try{await jobRequest("/api/jobs/"+id+"/refresh",{});if(session===sessionEpoch){$("jobs-notice").textContent="";await loadMirrorJobs();}}
   catch(e){if(session===sessionEpoch)$("jobs-notice").textContent=e.message;}
   finally{if(session===sessionEpoch)jobBusy=false;}
 }
-$("jobs-refresh").onclick=loadJobs;
+$("jobs-refresh").onclick=()=>jobView==="archive"?loadArchives():jobView==="menu"?loadJobs():loadMirrorJobs();
 
 const pages=["home","resources","manage","mirrors","jobs","settings"];
 let currentPage="home",discoveryReturn=null,resourceReturn=null,settingsReturn="main",resourceOwner="resources";

@@ -45,6 +45,15 @@ export type CompletedRun=RunIdentity & {
  id:number;display_title:string;head_sha?:string;repository?:{full_name?:string};
  status:string;conclusion:string|null;run_attempt?:number
 };
+// An absent or malformed conclusion is not a terminal failure. Keep the
+// reservation until the executor confirms a real outcome.
+export function terminalResult(run:CompletedRun){
+ if(run.status!=="completed")return "";
+ const result=run.conclusion;
+ if(typeof result!=="string"||!["success","failure","timed_out","cancelled","skipped","neutral","stale","action_required","startup_failure"].includes(result))
+  throw new JobLookupError("工作流结束但结果未确认，请核对原请求，禁止重发");
+ return result;
+}
 export function verifyPublishedRun(run:CompletedRun,workflow:Workflow){
  if(run?.status!=="completed"||run.repository?.full_name!=="OpenSource-Vault/vault-sync"||
     run.path!==".github/workflows/"+workflow+".yml"||run.event!=="workflow_dispatch"||run.head_branch!=="main"||

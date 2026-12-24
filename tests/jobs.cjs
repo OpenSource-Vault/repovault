@@ -144,3 +144,27 @@ test("stale attempts, missing identity and a live rerun never confirm a mirror p
  const saved=(await listJobs(db)).find(x=>x.id===j.id);
  assert.equal(saved.state,"submitted");assert.equal(saved.conclusion,null);assert.equal(saved.run_id,123);
 });
+
+test("an unconfirmed outcome or a rerun after failure keeps the original mirror reservation",async t=>{
+ const {db,raw}=await fixture(t),target=await targetFor("example/project");
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,conclusion) VALUES('validated',1,'example/project',?,0,'completed','success')").run(target);
+ let posts=0;
+ global.fetch=async()=>{posts++;return successDispatch();};
+ const args={...input,publish:true,confirm:target},job=await submitJob(db,token,args);
+ const run={...identity("manual-mirror"),id:123,display_title:"RepoVault "+job.id,status:"completed",run_attempt:1};
+ for(const conclusion of [null,"",["success"],"unknown"]){
+  global.fetch=async()=>Response.json({...run,conclusion});
+  await assert.rejects(refreshJob(db,token,job.id),/结果未确认/);
+ }
+ let reads=0;
+ global.fetch=async(_,opts)=>{
+  if(opts.method==="POST"){posts++;return successDispatch();}
+  return Response.json(reads++?{...run,status:"queued",run_attempt:2,conclusion:null}:{...run,conclusion:"failure"});
+ };
+ await assert.rejects(refreshJob(db,token,job.id),/工作流已变化/);
+ await assert.rejects(submitJob(db,token,args),/Active job/);
+ assert.equal(posts,1);
+ assert.equal((await listJobs(db)).find(j=>j.id===job.id).state,"submitted");
+ global.fetch=async()=>Response.json({...run,run_attempt:2,conclusion:"cancelled"});
+ assert.equal((await refreshJob(db,token,job.id)).conclusion,"cancelled");
+});

@@ -74,6 +74,16 @@ try{
  assert.match(plan.planSha256,/^[0-9a-f]{64}$/);
  const restore={backup,confirm:plan.sha256,planSha256:plan.planSha256};
  await call(target,"backup/restore",{...restore,confirm:"wrong"},400);
+ // Replace a matching resource with another snapshot entry. The number
+ // of additions and conflicts stays the same, but the approved rows change.
+ await target.prepare("UPDATE resources SET upstream_url=? WHERE upstream_url=?").bind(missing,existing).run();
+ const swapped=await call(target,"backup/preview",backup);
+ assert.deepEqual([swapped.add,swapped.skip,swapped.resourceConflicts],[1,1,1]);
+ assert.notEqual(swapped.planSha256,plan.planSha256);
+ await call(target,"backup/restore",restore,400);
+ assert.equal(await target.prepare("SELECT count(*) n FROM resources").first("n"),1);
+ assert.equal(await target.prepare("SELECT count(*) n FROM library_preferences").first("n"),0);
+ await target.prepare("UPDATE resources SET upstream_url=? WHERE upstream_url=?").bind(existing,missing).run();
  await target.prepare("CREATE TRIGGER fail_preferences BEFORE INSERT ON library_preferences BEGIN SELECT RAISE(ABORT,'rollback test'); END").run();
  await call(target,"backup/restore",restore,502);
  assert.equal((await call(target,"backup/preview",backup)).add,1);
@@ -89,6 +99,10 @@ try{
  assert.equal(await target.prepare("SELECT status FROM resources WHERE upstream_url=?").bind(missing).first("status"),"paused");
  for(const table of ["mirror_jobs","archive_jobs","automation_queue","automation_policies","login_sessions","knowledge_revisions"])
   assert.equal(await target.prepare("SELECT count(*) n FROM "+table).first("n"),0,table);
+ const library=await call(target,"library/search?mode=mirror&status=paused&pinned=yes");
+ assert.deepEqual(library.summary,{total:1,paused:1,pinned:1});
+ assert.equal(library.resources[0].upstream_url,missing);
+ assert.equal(library.resources[0].backed_up,0);
  const queue=await call(target,"automation?filter=attention");
  assert.equal(queue.counts.total,0);assert.deepEqual(queue.items,[]);
  const preview=await call(target,"knowledge",{action:"importPreview",bundle});
@@ -136,9 +150,35 @@ try{
   const evidence=await call(target,"automation?history="+q.id);
   assert.equal(evidence.items.length,1);assert.equal(evidence.items[0].status,"unknown");
   assert.equal(evidence.items[0].requestId,sent[0]);
+  // Move the local retry clock forward. Ambiguous results must leave the
+  // original request in place, even after manual reconciliation.
+  await target.prepare("UPDATE automation_queue SET next_at=0 WHERE id=?").bind(q.id).run();
+  const run={id:735,display_title:"RepoVault "+sent[0],path:".github/workflows/manual-mirror.yml",
+   head_branch:"main",event:"workflow_dispatch",status:"completed",conclusion:"success",run_attempt:1};
+  const reads=[];
+  let matches=[run,{...run,id:736}];
+  globalThis.fetch=async(url,opts)=>{
+   if(opts.method==="POST"){sent.push("unexpected");throw Error("repeated dispatch");}
+   reads.push(url);
+   if(url.includes("/manual-mirror.yml/runs?"))return Response.json({workflow_runs:matches});
+   if(url.endsWith("/runs/735"))return Response.json(run);
+   throw Error("unexpected request");
+  };
+  const ambiguous=await tick();
+  assert.equal(ambiguous.state,"blocked");assert.match(ambiguous.detail,/多个运行/);
+  assert.equal(ambiguous.job_id,sent[0]);
+  matches=[run];
+  const linked=await call(target,"automation",{action:"reconcile",id:q.id,confirm:candidate.target},200,offline);
+  assert.equal(linked.job_id,sent[0]);assert.equal(linked.state,"waiting");
+  const next=await tick();
+  assert.equal(next.phase,"target");assert.equal(next.state,"ready");
+  assert.equal(sent.length,1);assert.equal(reads.length,3);
+  const resolved=await call(target,"automation?history="+q.id);
+  assert.equal(resolved.items.length,1);assert.equal(resolved.items[0].requestId,sent[0]);
+  assert.equal(resolved.items[0].runId,735);assert.equal(resolved.items[0].status,"run-success");
  }finally{globalThis.fetch=originalFetch;}
- console.log("Isolated D1 queue: failed ledger rollback, recovery and single dispatch to simulated transport passed.");
- console.log("Local D1 x2: "+files.length+" migrations, rollback, repeat restore, paused inserts, no task replay and independent knowledge round-trip passed.");
+ console.log("Isolated D1 queue: failed ledger rollback, lost reply, ambiguous matches, reconciliation and single dispatch to simulated transport passed.");
+ console.log("Local D1 x2: "+files.length+" migrations, changed plan with same counts, rollback, filtered restore counts, repeat restore, paused inserts, no task replay and independent knowledge round-trip passed.");
 }finally{
  try{await platform?.dispose();}finally{await rm(scratch,{recursive:true,force:true});}
 }
