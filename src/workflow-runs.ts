@@ -41,6 +41,28 @@ export function verifyWorkflow(run: RunIdentity, workflow: Workflow) {
     throw new JobLookupError("工作流路径、触发方式或分支不符，请人工核对");
 }
 
+export type CompletedRun=RunIdentity & {
+ id:number;display_title:string;head_sha?:string;repository?:{full_name?:string};
+ status:string;conclusion:string|null;run_attempt?:number
+};
+export function verifyPublishedRun(run:CompletedRun,workflow:Workflow){
+ if(run?.status!=="completed"||run.repository?.full_name!=="OpenSource-Vault/vault-sync"||
+    run.path!==".github/workflows/"+workflow+".yml"||run.event!=="workflow_dispatch"||run.head_branch!=="main"||
+    !Number.isSafeInteger(run.run_attempt)||run.run_attempt!<1||
+    typeof run.head_sha!=="string"||!/^[0-9a-f]{40}$/.test(run.head_sha))
+  throw new JobLookupError("正式运行的工作流、提交或尝试次数未确认，请核对原请求");
+}
+
+// GitHub keeps the run ID when rerunning a workflow. A step or Release read
+// from the first attempt must not be attributed to a newer attempt.
+export async function confirmPublishedRun(run:CompletedRun,workflow:Workflow,get:(url:string)=>Promise<Response>){
+ const current=await (await get(base+"/runs/"+run.id)).json() as CompletedRun;
+ if(current?.id!==run.id||current.display_title!==run.display_title||current.head_sha!==run.head_sha||
+    current.run_attempt!==run.run_attempt||current.status!==run.status||current.conclusion!==run.conclusion)
+  throw new JobLookupError("核对期间工作流已变化，请重新核对原请求，禁止重发");
+ verifyPublishedRun(current,workflow);
+}
+
 // Evaluated in the same INSERT ... SELECT as the durable job record. A queue
 // reservation and a competing manual or monitor request cannot both win.
 export function dispatchGuard(requestId?:string){

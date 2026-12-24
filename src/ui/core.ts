@@ -386,14 +386,17 @@ async function renderDashboardLibrary(){
   for(const [title,value,ic] of [["已登记资源",data.total,"library"],["分类",data.categories.length,"folder"],["标签",data.tags.length,"tag"]]){
    const tile=el("div",undefined,"dashboard-metric");tile.append(iconNode(ic),el("strong",String(value)),el("span",title,"muted"));grid.append(tile);
   }
-  summary.replaceChildren(grid);
+  summary.replaceChildren(grid,libraryBreakdown(data));
   const head=el("div",undefined,"section-head");head.append(el("h3","最近收藏"));recent.replaceChildren(head);
   for(const row of rows.resources.slice(0,3)){
    const item=compactRow(row.upstream_url.replace("https://github.com/",""),modeLabel(row.mode)+" · "+row.category,()=>{resourceOwner="home";resourceView="library";showPage("resources",{skipLibrary:true});openLibrary({detail:row,back:()=>showPage("home")});});
    item.prepend(iconNode(({star:"star",mirror:"mirror",fork:"fork"})[row.mode]||"bookmark"));recent.append(item);
   }
   if(!rows.resources.length)recent.append(el("p","还没有登记资源，可先添加或批量导入。","muted"));
- }catch(e){if(valid()){summary.replaceChildren(el("p","资源统计暂不可用","muted"));recent.replaceChildren(el("p","资源读取失败，请刷新重试。","muted"));}}
+ }catch(e){if(valid()){
+  const retry=el("button","重新读取资源统计");retry.onclick=()=>{retry.disabled=true;renderDashboardLibrary();};
+  summary.replaceChildren(el("p","资源统计暂不可用","muted"),retry);recent.replaceChildren(el("p","资源读取失败，请刷新重试。","muted"));
+ }}
 }
 
 let libraryEpoch=0,libraryRefresh=null;

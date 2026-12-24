@@ -1,4 +1,4 @@
-import {dispatchGuard,failureHint,findRun,JobLookupError,verifyWorkflow,type RunIdentity} from "./workflow-runs";
+import {dispatchGuard,failureHint,findRun,JobLookupError,verifyWorkflow,verifyPublishedRun,confirmPublishedRun,type CompletedRun} from "./workflow-runs";
 import { Database, InputError } from "./resources";
 const BASE = "https://api.github.com/repos/OpenSource-Vault/vault-sync/actions";
 type Job = {created_at:string; id: string; resource_id: number; source: string; target: string; publish: number; state: string; run_id: number | null; conclusion: string | null };
@@ -79,22 +79,24 @@ export async function refreshJob(db: Database, token: string, id: string) {
     if(!runId)return job;
   }
   const response=await lookup(BASE+"/runs/"+runId,token);
-  const run=await response.json() as RunIdentity & {id:number;display_title:string;status:string;conclusion:string|null;run_attempt?:number};
+  const run=await response.json() as CompletedRun;
   if (run.id!==runId || run.display_title!=="RepoVault "+id) throw Error("Run identity mismatch");
   verifyWorkflow(run,"manual-mirror");
   const done=run.status==="completed";
   let conclusion=done?(run.conclusion||"unknown"):"";
   if(done&&conclusion==="success"&&job.publish){
     // A successful validation-only run is not proof that a publish step executed.
-    if(!Number.isSafeInteger(run.run_attempt)||run.run_attempt!<1)throw new JobLookupError("无法确认运行尝试次数");
+    verifyPublishedRun(run,"manual-mirror");
     const check=await lookup(BASE+"/runs/"+runId+"/attempts/"+run.run_attempt+"/jobs?per_page=100",token);
-    const result=await check.json() as {jobs?:{name:string;conclusion:string;steps?:{name:string;conclusion:string}[]}[]};
-    if(!Array.isArray(result.jobs))throw new JobLookupError("无法核对正式推送步骤");
-    const jobs=result.jobs.filter(j=>j.name==="mirror");
-    const steps=jobs.length===1&&jobs[0].conclusion==="success"?jobs[0].steps:undefined;
+    const result=await check.json() as {total_count:number;jobs?:{name:string;run_id:number;run_attempt:number;head_sha:string;status:string;conclusion:string;steps?:{name:string;status:string;conclusion:string}[]}[]};
+    const entry=Array.isArray(result.jobs)&&result.total_count===1&&result.jobs.length===1?result.jobs[0]:null;
+    if(entry?.name!=="mirror"||entry.run_id!==runId||entry.run_attempt!==run.run_attempt||entry.head_sha!==run.head_sha||entry.status!=="completed")
+      throw new JobLookupError("镜像作业与本次运行或提交不匹配，请核对原请求");
+    const steps=entry.conclusion==="success"?entry.steps:undefined;
     if(!Array.isArray(steps))throw new JobLookupError("未确认镜像执行记录");
     const publish=steps.filter(s=>s.name==="Verify destination and publish");
-    if(publish.length!==1||publish[0].conclusion!=="success")conclusion="publish_unverified";
+    if(publish.length!==1||publish[0].status!=="completed"||publish[0].conclusion!=="success")conclusion="publish_unverified";
+    await confirmPublishedRun(run,"manual-mirror",url=>lookup(url,token));
   }
   const changed=await write(db,"UPDATE mirror_jobs SET state=?,run_id=?,conclusion=NULLIF(?,''),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state IN ('submitted','unknown','dispatching') AND (run_id IS NULL OR run_id=?)",done?"completed":"submitted",runId,conclusion,id,runId);
   if(!changed)throw new JobLookupError("任务已更新，请刷新后核对");

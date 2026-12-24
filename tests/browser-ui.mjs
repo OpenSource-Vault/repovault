@@ -4,7 +4,7 @@ import {createServer} from "node:http";
 import {chromium,webkit} from "playwright";
 const {HTML,JS,CSS}=ui;
 const row={id:1,upstream_url:"https://github.com/example/project",mode:"star",category:"开发 / iOS",tags:"Swift, AI",notes:"测试备注",status:"registered",created_at:"2026-11-30 00:00:00",language:"Swift",stars:5,checked_at:"2026-11-30",description:"Example project",license:"MIT",topics:"ios",suggested_category:"iOS",pinned:0,backed_up:0};
-const state={total:1,categories:[{name:"开发 / iOS",count:1,icon:"📱"}],tags:[{name:"Swift",count:1,color:"blue"},{name:"AI",count:1,color:"teal"}],icons:["📁","📱","🛠️"],colors:["gray","teal","blue"]};
+const state={total:1,modes:{star:1,fork:0,mirror:0,snapshot:0},categories:[{name:"开发 / iOS",count:1,icon:"📱"}],tags:[{name:"Swift",count:1,color:"blue"},{name:"AI",count:1,color:"teal"}],icons:["📁","📱","🛠️"],colors:["gray","teal","blue"]};
 const note={id:"12345678-1234-4123-8123-123456789abc",revision:2,title:"测试知识笔记",body:"Markdown 原文",resource_url:row.upstream_url,kind:"guide",state:"reading",favorite:1,related:[],updated_at:"2026-12-03T00:00:00.000Z"};
 let writes=0,redirectSession=false,redirectFollowed=0;
 const server=createServer((req,res)=>{
@@ -72,7 +72,91 @@ await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 const engine=process.env.UI_ENGINE==="webkit"?webkit:chromium;
 const browser=await engine.launch({headless:true});
 const base="http://127.0.0.1:"+server.address().port;
+// A separate local data set exercises aggregation, drill-down, and paging.
+// The capture never needs an account, a remote project, or a write request.
+async function overviewFlow(width,height,scheme){
+ const context=await browser.newContext({viewport:{width,height},colorScheme:scheme,serviceWorkers:"block"});
+ const page=await context.newPage(),errors=[];
+ page.setDefaultTimeout(12000);
+ page.on("pageerror",err=>errors.push(err.message));
+ const cats=[["开发 / iOS",10,"📱"],["开发",5,"🛠️"],["设计",10,"🎨"],["效率工具",7,"⚡"],["文档",5,"📚"],["学习",3,"💻"],["其他",2,"📁"]].map(([name,count,icon])=>({name,count,icon}));
+ const list=cats.flatMap(c=>Array(c.count).fill(c.name));
+ const modes={star:16,fork:9,mirror:12,snapshot:5};
+ const names=["swift-notes","layout-inspector","offline-reader"];
+ const rows=list.map((category,i)=>({...row,id:i+1,category,mode:i<16?"star":i<25?"fork":i<37?"mirror":"snapshot",
+  tags:i%2?"Swift":"Swift, AI",status:i===1?"paused":"registered",
+  upstream_url:"https://github.com/example/"+(names[i]||(i===15?"design-"+"x".repeat(88):"project-"+i))}));
+ let empty=false;
+ await page.route("**/api/library",route=>route.fulfill({json:empty?{...state,total:0,categories:[],tags:[],modes:{star:0,fork:0,mirror:0,snapshot:0}}:{...state,total:rows.length,categories:cats,modes}}));
+ await page.route("**/api/library/search?*",route=>{
+  const q=new URL(route.request().url()).searchParams,offset=Number(q.get("offset")),c=q.get("category");
+  const found=empty?[]:rows.filter(r=>(!q.get("mode")||q.get("mode")===r.mode)&&(!c||r.category===c||r.category.startsWith(c+" / ")));
+  return route.fulfill({json:{resources:found.slice(offset,offset+12),nextOffset:found.length>offset+12?offset+12:null}});
+ });
+ const check=async name=>{
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+" overflow "+width);
+  if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+"/"+name+"-"+process.env.UI_ENGINE+"-"+width+".png",animations:"disabled"});
+ };
+ await page.goto(base);
+ const panel=page.locator(".library-breakdown");
+ await panel.getByRole("button",{name:"独立镜像，12 个资源"}).waitFor();
+ assert.equal(await panel.locator("circle").count(),4);
+ await page.locator("#home-recent").getByText("example/swift-notes").waitFor();
+ assert.equal(await page.locator("#home-recent").evaluate(n=>n.getBoundingClientRect().left>document.querySelector("#home-library-summary").getBoundingClientRect().right),width>=760);
+ await check("dashboard");
+ await panel.getByRole("button",{name:"一级分类"}).click();
+ await panel.getByRole("button",{name:"开发，15 个资源"}).waitFor();
+ assert.equal(await panel.locator(".segment-track").count(),4);
+ await check("categories");
+ await panel.getByRole("button",{name:"下一组"}).click();
+ await panel.getByRole("button",{name:"其他，2 个资源"}).waitFor();
+ await panel.getByRole("button",{name:"上一组"}).click();
+ await panel.getByRole("button",{name:"开发，15 个资源"}).click();
+ await page.locator(".library-item").first().waitFor();
+ assert.equal(await page.locator(".library-item").count(),12);
+ await page.getByText("分类：开发 ×",{exact:true}).waitFor();
+ await page.getByText("已暂停",{exact:true}).filter({visible:true}).first().waitFor();
+ await check("library");
+ const tools=page.locator(".drill-tools");
+ assert.equal(await tools.getAttribute("open"),null);
+ await tools.locator("summary").first().click();
+ await page.getByRole("button",{name:"批量导入",exact:true}).waitFor();
+ await tools.locator("summary").first().click();
+ await page.locator(".library-browse>.pager").getByRole("button",{name:"下一页"}).click();
+ await page.locator(".library-browse>.pager").getByText("第 2 页").waitFor();
+ assert.equal(await page.locator(".library-item").count(),3);
+ assert.equal(await page.locator(".library-browse>.section-head").evaluate(n=>document.activeElement===n),true);
+ await page.locator(".library-item").first().click();await page.getByRole("button",{name:"‹ 返回资源库",exact:true}).click();
+ await page.locator("#registry-refresh").click();
+ await page.locator(".library-browse>.pager").getByText("第 2 页").waitFor();
+ await page.getByRole("button",{name:"‹ 返回工作台",exact:true}).click();
+ await panel.getByRole("button",{name:"保存方式"}).click();
+ await panel.getByRole("button",{name:"独立镜像，12 个资源"}).click();
+ await page.locator(".library-item").first().waitFor();
+ assert.equal(await page.locator(".library-modebar [aria-pressed=true]").getAttribute("data-mode"),"mirror");
+ assert.equal(await page.locator(".library-item").count(),12);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"long repository name");
+ await page.locator('button[data-page="manage"]').click();
+ await page.locator("#manage-runtime").waitFor();
+ assert.equal(await page.locator(".manage-disclosure>summary .section-symbol").count(),7);
+ await check("manage");
+ await page.locator("#manage-backup>summary").click();
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"expanded backup menu");
+ await page.locator("#manage-backup>summary").click();
+ await page.locator('button[data-page="settings"]').click();
+ assert.equal(await page.locator("#settings-main .section-symbol").count(),6);
+ await check("settings");
+ if(width===390){
+  empty=true;await page.reload();
+  await page.getByText(/登记资源后，这里会显示/).waitFor();
+  assert.equal(await panel.locator("circle").count(),0);
+ }
+ assert.deepEqual(errors,[]);await context.close();
+ console.log("Overview drill-down passed: "+width+"x"+height+" "+scheme);
+}
+
 try{
+ for(const viewport of [[390,844,"light"],[375,667,"dark"],[1024,768,"light"],[320,640,"light"],[768,1024,"light"]])await overviewFlow(...viewport);
  for(const [width,height,scheme] of [[390,844,"light"],[375,667,"dark"],[1024,768,"light"]]){
   const context=await browser.newContext({viewport:{width,height},colorScheme:scheme,serviceWorkers:"block"}),page=await context.newPage(),errors=[];
   page.on("pageerror",e=>errors.push(e.message));

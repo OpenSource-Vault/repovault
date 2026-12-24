@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
-import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,renameSync,rmSync,writeFileSync} from "node:fs";
+import {existsSync,lstatSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,renameSync,rmSync,writeFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {dirname,join,resolve} from "node:path";
@@ -32,6 +32,7 @@ function gitDrill(compareRefs){
  git(upstream,"branch","stable");
  writeFileSync(join(upstream,"sample.bin"),Buffer.from([1,2,3]));
  git(upstream,"commit","-am","update");git(upstream,"tag","v2");
+ const head=git(upstream,"symbolic-ref","HEAD").toString().trim();
  const expected=refs(upstream);
  assert.equal(expected.size,4);
  clone(upstream,mirror);
@@ -50,12 +51,30 @@ function gitDrill(compareRefs){
  assert.equal(existsSync(join(restored,"objects","info","alternates")),false);
  git(restored,"fsck","--full","--strict");
  assert.deepEqual(refs(restored),snapshot);
+ assert.equal(git(restored,"symbolic-ref","HEAD").toString().trim(),head);
+ // Read actual checked-out files after both the original and the mirror have
+ // moved away. A shared object store could otherwise hide an incomplete copy.
+ const checkout=join(scratch,"checkout");
+ git(scratch,"clone","--no-local","--",restored,checkout);
+ git(checkout,"config","--remove-section","remote.origin");
+ assert.deepEqual(readFileSync(join(checkout,"sample.bin")),Buffer.from([1,2,3]));
+ git(checkout,"checkout","--detach","v1");
+ assert.deepEqual(readFileSync(join(checkout,"sample.bin")),payload);
+ git(restored,"repack","-ad");
+ const packs=join(restored,"objects","pack");
+ const pack=join(packs,readdirSync(packs).find(file=>file.endsWith(".pack")));
+ const hidden=join(scratch,"missing.pack");
+ renameSync(pack,hidden);
+ try{
+  assert.throws(()=>git(restored,"fsck","--full","--strict"),e=>Number.isInteger(e.status)&&e.status!==0);
+ }finally{renameSync(hidden,pack);}
+ git(restored,"fsck","--full","--strict");
  assert.deepEqual(git(restored,"show","v1:sample.bin"),payload);
  assert.equal(git(restored,"cat-file","-t","v1").toString().trim(),"tag");
  git(restored,"update-ref","-d","refs/tags/v2");
  git(restored,"update-ref","refs/heads/stable",expected.get("refs/heads/main"));
  assert.deepEqual(compareRefs(expected,refs(restored)),{added:1,changed:1,preserved:1});
- console.log("Offline Git: fsck, 2 branches, 3 tags, binary blob, missing and moved refs passed");
+ console.log("Offline Git: fsck, 2 branches, 3 tags, HEAD, detached checkout, missing pack, binary blob, missing and moved refs passed");
 }
 
 function releaseDrill({verifyManifest,archivePresentation}){
@@ -81,15 +100,19 @@ function releaseDrill({verifyManifest,archivePresentation}){
   if(bytes.length!==meta.size||"sha256:"+sha(bytes)!==meta.digest)throw Error("size or SHA-256 mismatch");
   return bytes;
  }
+ function restoreFromSync(){
+  python("-c","import sys; sys.path.insert(0,sys.argv[1]); import remote_archive; assert remote_archive.restore(sys.argv[2],sys.argv[3])==3",sync,incoming,output);
+ }
  function restore(){
   const raw=read("manifest.json",assets.at(-1)),data=JSON.parse(raw);
   const checked=verify(data);
   assert.equal(checked.kind,"snapshot");assert.equal(checked.assets.length,3);
   const mapping=archivePresentation(data,tag,target).assets;
+  assert.deepEqual(mapping.map(a=>a.storedName),names.slice(0,3));
   const bytes=checked.assets.map((a,i)=>read(mapping[i].storedName,assets.find(m=>m.id===a.archive_asset_id)));
   // Reconstruct using numeric IDs only. Display names never become paths.
   if(sync){
-   python("-c","import sys; sys.path.insert(0,sys.argv[1]); import remote_archive; assert remote_archive.restore(sys.argv[2],sys.argv[3])==3",sync,incoming,output);
+   restoreFromSync();
   }else{
    mkdirSync(output);
    writeFileSync(join(output,"manifest.json"),raw,{flag:"wx"});
@@ -99,6 +122,21 @@ function releaseDrill({verifyManifest,archivePresentation}){
    });
   }
  }
+ // A second release can have the same display filename. It must map to
+ // its own numeric path even when its bytes and remote asset ID differ.
+ const again=Buffer.from([6,5,4,3,2,1,0]),otherTag="repovault-archive-18-1-r8";
+ const second={version:1,source,releases:[{id:8,tag_name:"v2"}],files:[{...files[0],path:"assets/8/5",asset:{...files[0].asset,id:5},sha256:sha(again)}]};
+ const otherDirectory=join(scratch,"release2");
+ mkdirSync(otherDirectory);
+ const secondMeta=[again,Buffer.from(JSON.stringify(second))].map((bytes,i)=>{
+  const name=i?"manifest.json":"Build-1.ipa";
+  writeFileSync(join(otherDirectory,name),bytes,{flag:"wx"});
+  return {id:51+i,name,size:bytes.length,digest:"sha256:"+sha(bytes),state:"uploaded"};
+ });
+ const secondRow={...row,id:18,tag_name:otherTag};
+ const otherFile=verify(second,secondMeta,secondRow).assets[0];
+ assert.equal(otherFile.archive_asset_id,51);assert.equal(otherFile.release_id,8);
+ assert.throws(()=>verify(second,assets,secondRow),/摘要/);
  for(const other of ["repovault-archive-17-2-r8","repovault-archive-17-2-r7-a1"])
   assert.throws(()=>verify(manifest,assets,{...row,tag_name:other}),/发行范围/);
  assert.throws(()=>verify(manifest,assets.map(a=>({...a,id:1}))),/重复/);
@@ -114,14 +152,16 @@ function releaseDrill({verifyManifest,archivePresentation}){
   const path=join(incoming,names[i]),original=readFileSync(path),corrupt=Buffer.from(original);
   corrupt[0]^=1;
   for(const invalid of [corrupt,original.subarray(1)]){
-   writeFileSync(path,invalid);assert.throws(restore,/SHA-256/);assert.equal(existsSync(output),false);
+   writeFileSync(path,invalid);assert.throws(restore,/SHA-256/);
+   if(sync&&i!==3)assert.throws(restoreFromSync,e=>e.status===1&&e.stderr.toString().includes("Missing or corrupt object"));
+   assert.equal(existsSync(output),false);
   }
   writeFileSync(path,original);
  }
  const missing=join(incoming,names[2]),aside=join(scratch,"aside");
  renameSync(missing,aside);assert.throws(restore,/ENOENT/);assert.equal(existsSync(output),false);renameSync(aside,missing);
  restore();
- assert.throws(restore); // cannot overwrite an existing destination
+ assert.throws(restore,e=>sync?e.status===1&&e.stderr.toString().includes("FileExistsError"):e.code==="EEXIST");
  renameSync(incoming,join(scratch,"removed"));
  const recovered=JSON.parse(readFileSync(join(output,"manifest.json")));
  assert.deepEqual(recovered,manifest);
@@ -129,7 +169,19 @@ function releaseDrill({verifyManifest,archivePresentation}){
   const bytes=readFileSync(join(output,f.path));
   assert.deepEqual(bytes,payloads[i]);assert.equal(sha(bytes),f.sha256);
  }
- console.log("Offline Release: 3 files, original and legacy names, SHA-256, scope, tamper, truncation, missing and overwrite checks passed");
+ const secondOut=join(scratch,"files2");
+ if(sync){
+  python("-c","import sys; sys.path.insert(0,sys.argv[1]); import remote_archive; assert remote_archive.restore(sys.argv[2],sys.argv[3])==1",sync,otherDirectory,secondOut);
+ }else{
+  const location=join(secondOut,"assets",String(otherFile.release_id),String(otherFile.asset_id));
+  const bytes=readFileSync(join(otherDirectory,archivePresentation(second,otherTag,target).assets[0].storedName));
+  assert.equal(bytes.length,otherFile.size);assert.equal(sha(bytes),otherFile.sha256);
+  mkdirSync(dirname(location),{recursive:true});writeFileSync(location,bytes,{flag:"wx"});
+ }
+ renameSync(otherDirectory,join(scratch,"removed2"));
+ assert.deepEqual(readFileSync(join(secondOut,"assets","8","5")),again);
+ assert.deepEqual(readFileSync(join(output,"assets","7","1")),payloads[0]);
+ console.log("Offline Release: 4 files, 2 releases with same filename, original and legacy names, SHA-256, scope, tamper, truncation, missing and overwrite checks passed");
 }
 
 try{

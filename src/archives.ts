@@ -1,4 +1,4 @@
-import {dispatchGuard,failureHint,findRun,JobLookupError,verifyWorkflow,type RunIdentity} from "./workflow-runs";
+import {dispatchGuard,failureHint,findRun,JobLookupError,verifyWorkflow,verifyPublishedRun,confirmPublishedRun,type CompletedRun} from "./workflow-runs";
 import {publicGithub,githubFailure} from "./public-github";
 import {Database,InputError} from "./resources";
 import {inspectTarget} from "./targets";
@@ -59,22 +59,29 @@ export async function refreshArchive(env:Env,id:string){
     if(!runId)return j;
   }
   const response=await get(BASE+"/runs/"+runId,token);
- const run=await response.json() as RunIdentity & {id:number;display_title:string;status:string;conclusion:string|null;run_attempt:number};
+ const run=await response.json() as CompletedRun;
  if(run.id!==runId||run.display_title!=="RepoVault archive "+id)throw Error("Archive run identity mismatch");
  verifyWorkflow(run,"release-archive");
   const done=run.status==="completed";
  let archive="";
- if(done&&j.publish&&env.GITHUB_READ_TOKEN&&Number.isSafeInteger(run.run_attempt)&&run.run_attempt>0){
+ if(done&&j.publish)verifyPublishedRun(run,"release-archive");
+ if(done&&j.publish&&env.GITHUB_READ_TOKEN){
   try{
    const t=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,j.resource_id);
    if(t.state==="ready"&&t.target===j.target&&t.source===j.source){
     const tag="repovault-archive-"+runId+"-"+run.run_attempt;
     const res=await get("https://api.github.com/repos/OpenSource-Vault/"+j.target+"/releases/tags/"+tag,env.GITHUB_READ_TOKEN);
-    const release=await res.json() as {tag_name:string;draft:boolean;assets?:{name:string;digest?:string;state?:string}[]};
-    if(release.tag_name===tag&&release.draft===false&&Array.isArray(release.assets)&&release.assets.some(a=>a.name==="manifest.json"&&a.state==="uploaded"&&/^sha256:[0-9a-f]{64}$/.test(a.digest||"")))archive="https://github.com/OpenSource-Vault/"+j.target+"/releases/tag/"+tag;
+    const release=await res.json() as {id:number;tag_name:string;draft:boolean;assets?:{id:number;size:number;name:string;digest?:string;state?:string}[]};
+    const manifests=Array.isArray(release.assets)?release.assets.filter(a=>a.name==="manifest.json"):[];
+    const m=manifests[0];
+    if(Number.isSafeInteger(release.id)&&release.id>0&&release.tag_name===tag&&release.draft===false&&
+       manifests.length===1&&Number.isSafeInteger(m.id)&&m.id>0&&Number.isSafeInteger(m.size)&&m.size>0&&
+       m.state==="uploaded"&&typeof m.digest==="string"&&/^sha256:[0-9a-f]{64}$/.test(m.digest))
+     archive="https://github.com/OpenSource-Vault/"+j.target+"/releases/tag/"+tag;
    }
   }catch{/* execution success is distinct from artifact confirmation */}
  }
+ if(done&&j.publish)await confirmPublishedRun(run,"release-archive",url=>get(url,token));
  const conclusion=done?(run.conclusion||"unknown"):"";
  const changed=await write(db,"UPDATE archive_jobs SET state=?,run_id=?,conclusion=NULLIF(?,''),archive_url=COALESCE(NULLIF(?,''),archive_url),updated_at=CURRENT_TIMESTAMP WHERE id=? AND state=? AND archive_url IS NULL AND (run_id IS NULL OR run_id=?)",done?"completed":"submitted",runId,conclusion,archive,id,j.state,runId);
   if(!changed)throw new JobLookupError("任务已更新，请刷新后核对");

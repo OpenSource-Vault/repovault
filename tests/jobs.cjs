@@ -1,3 +1,4 @@
+const {identity,publishedJob}=require("./fixtures/workflows.cjs");
 const assert = require("node:assert/strict");
 const {test}=require("node:test");
 const {DatabaseSync}=require("node:sqlite");
@@ -74,7 +75,7 @@ test("successful validation-only run cannot certify a formal push",async t=>{
  raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,conclusion) VALUES('verified',1,'example/project',?,0,'completed','success')").run(target);
  global.fetch=async()=>successDispatch();
  const j=await submitJob(db,token,{resourceId:1,publish:true,confirm:target});
- global.fetch=async url=>url.includes("/attempts/")?Response.json({jobs:[{name:"mirror",conclusion:"success",steps:[{name:"Verify destination and publish",conclusion:"skipped"}]}]}):Response.json({id:123,display_title:"RepoVault "+j.id,status:"completed",conclusion:"success",run_attempt:1});
+ global.fetch=async url=>url.includes("/attempts/")?Response.json(publishedJob(123,1,"skipped")):Response.json({...identity("manual-mirror"),id:123,display_title:"RepoVault "+j.id,status:"completed",conclusion:"success",run_attempt:1});
  assert.equal((await refreshJob(db,token,j.id)).conclusion,"publish_unverified");
 });
 test("formal push success requires successful publish step in exact run attempt",async t=>{
@@ -82,7 +83,7 @@ test("formal push success requires successful publish step in exact run attempt"
  raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,conclusion) VALUES('verified',1,'example/project',?,0,'completed','success')").run(target);
  global.fetch=async()=>successDispatch();
  const j=await submitJob(db,token,{resourceId:1,publish:true,confirm:target});
- global.fetch=async url=>url.includes("/attempts/2/jobs")?Response.json({jobs:[{name:"mirror",conclusion:"success",steps:[{name:"Verify destination and publish",conclusion:"success"}]}]}):Response.json({id:123,display_title:"RepoVault "+j.id,status:"completed",conclusion:"success",run_attempt:2});
+ global.fetch=async url=>url.includes("/attempts/2/jobs")?Response.json(publishedJob(123,2,"success")):Response.json({...identity("manual-mirror"),id:123,display_title:"RepoVault "+j.id,status:"completed",conclusion:"success",run_attempt:2});
  assert.equal((await refreshJob(db,token,j.id)).conclusion,"success");
 });
 
@@ -117,4 +118,29 @@ test("ambiguous page matches, rate limits and unrelated workflows cannot confirm
  await assert.rejects(refreshJob(db,token,job.id),/权限/);
  await assert.rejects(submitJob(db,token,input),/Active job/);
  assert.equal((await listJobs(db))[0].state,"unknown");
+});
+
+test("stale attempts, missing identity and a live rerun never confirm a mirror publish",async t=>{
+ const {db,raw}=await fixture(t),target=await targetFor("example/project");
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,conclusion) VALUES('check',1,'example/project',?,0,'completed','success')").run(target);
+ global.fetch=async()=>successDispatch();
+ const j=await submitJob(db,token,{...input,publish:true,confirm:target});
+ const run={...identity("manual-mirror"),id:123,display_title:"RepoVault "+j.id,status:"completed",conclusion:"success",run_attempt:2};
+ let current=run,job=publishedJob(123,2),reads=0;
+ global.fetch=async(url,opts)=>{
+  assert.equal(opts.method??"GET","GET");
+  if(url.includes("/attempts/2/jobs"))return Response.json(job);
+  return Response.json(current);
+ };
+ for(const patch of [{run_id:124},{run_attempt:1},{head_sha:"c".repeat(40)},{status:"in_progress"}]){
+  job=publishedJob(123,2);Object.assign(job.jobs[0],patch);
+  await assert.rejects(refreshJob(db,token,j.id),/镜像作业/);
+ }
+ current={...run,repository:null};
+ await assert.rejects(refreshJob(db,token,j.id),/正式运行/);
+ job=publishedJob(123,2);
+ global.fetch=async url=>Response.json(url.includes("/jobs")?job:reads++?{...run,run_attempt:3,status:"queued"}:run);
+ await assert.rejects(refreshJob(db,token,j.id),/工作流已变化/);
+ const saved=(await listJobs(db)).find(x=>x.id===j.id);
+ assert.equal(saved.state,"submitted");assert.equal(saved.conclusion,null);assert.equal(saved.run_id,123);
 });

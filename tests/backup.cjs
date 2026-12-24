@@ -1,3 +1,4 @@
+const {identity,publishedJob,publishedRelease}=require("./fixtures/workflows.cjs");
 const assert=require("node:assert/strict");
 const {test}=require("node:test");
 const {DatabaseSync}=require("node:sqlite");
@@ -342,18 +343,18 @@ test("automation first backup: validate, private target, publish, latest archive
   const method=opt.method||"GET",path=new URL(url).pathname;
   if(path.endsWith("/dispatches")){
    const x=JSON.parse(opt.body).inputs,n=++runId;dispatches++;
-   runs.set(n,{id:n,status:"completed",conclusion:"success",run_attempt:1,display_title:(path.includes("release-archive")?"RepoVault archive ":"RepoVault ")+x.request_id});
+   runs.set(n,{...identity(path.includes("release-archive")?"release-archive":"manual-mirror"),id:n,status:"completed",conclusion:"success",run_attempt:1,display_title:(path.includes("release-archive")?"RepoVault archive ":"RepoVault ")+x.request_id});
    if(path.includes("release-archive"))assert.equal(x.release_id,"91");
    return Response.json({workflow_run_id:n});
   }
-  if(path.endsWith("/jobs"))return Response.json({jobs:[{name:"mirror",conclusion:"success",steps:[{name:"Verify destination and publish",conclusion:"success"}]}]});
+  if(path.endsWith("/jobs"))return Response.json(publishedJob(Number(path.split("/").at(-4)),1));
   if(/\/runs\/\d+$/.test(path))return Response.json(runs.get(Number(path.split("/").at(-1))));
   if(path==="/orgs/OpenSource-Vault/repos"){assert.equal(method,"POST");assert.equal(JSON.parse(opt.body).private,true);created=true;return Response.json(repo,{status:201});}
   if(path.endsWith("/actions/permissions")){if(method==="PUT"){enabled=false;return new Response(null,{status:204});}return Response.json({enabled});}
   if(path==="/repos/OpenSource-Vault/"+p.target)return created?Response.json(repo):new Response(null,{status:404});
   if(path.endsWith("/releases/latest"))return Response.json({id:91,tag_name:"v1",draft:false,prerelease:false});
   if(path==="/repos/example/a/releases")return Response.json([{id:91,tag_name:"v1",draft:false}]);
-  if(path.includes("/releases/tags/repovault-archive-"))return Response.json({tag_name:path.split("/").at(-1),draft:false,assets:[{name:"manifest.json",state:"uploaded",digest:"sha256:"+"a".repeat(64)}]});
+  if(path.includes("/releases/tags/repovault-archive-"))return Response.json(publishedRelease(path.split("/").at(-1)));
   throw Error("Unexpected request "+path);
  };
  async function tick(){raw.prepare("UPDATE automation_queue SET next_at=0 WHERE id=?").run(q.id);q=await automationAction(env,{action:"tick",id:q.id});return q;}
@@ -1237,4 +1238,20 @@ test("Git recovery proof requires the same completed attempt, commit and ordered
   result={...job,...patch};await assert.rejects(read,/恢复作业|恢复步骤/);
  }
  result=job;rerun=true;await assert.rejects(read,/运行已变化/);
+});
+
+test("dashboard modes cover all pages and count registrations independently of backup evidence",async t=>{
+ const {db,raw}=fixture(t),{libraryState,searchLibrary}=require(path.join(out,"library.js"));
+ for(let i=0;i<20;i++)await register(db,{url:"https://github.com/example/r"+i,mode:["star","mirror","fork","snapshot"][i%4],category:i%2?"开发 / iOS":"开发"});
+ raw.exec("UPDATE resources SET status='paused' WHERE mode='mirror'");
+ const data=await libraryState(db);
+ assert.equal(data.total,20);assert.deepEqual(data.modes,{star:5,fork:5,mirror:5,snapshot:5});
+ for(const [mode,n] of Object.entries(data.modes)){
+  const page=await searchLibrary(db,new URLSearchParams({mode}));assert.equal(page.resources.length,n);
+  assert.ok(page.resources.every(item=>!item.backed_up));
+ }
+ const source=require("./ui-fixture.cjs").JS;
+ assert.equal(source,require(path.join(out,"ui.js")).JS,"browser fixtures and production fragments must stay aligned");
+ const roots=new Function("categories",source.slice(source.indexOf("function rootCategories("),source.indexOf("function libraryBreakdown("))+"return rootCategories(categories)") ;
+ assert.deepEqual(roots(data.categories),[{name:"开发",count:20}]);
 });
