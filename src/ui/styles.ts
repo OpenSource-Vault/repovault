@@ -222,6 +222,11 @@ body input[type=checkbox]:focus-visible{outline:2px solid var(--muted);outline-o
 #automation-panel :is(input,textarea,select){scroll-margin-block:84px calc(110px + env(safe-area-inset-bottom))}
 @media(max-width:600px){#automation-panel :is(input[type=url],textarea,select){font-size:16px}}
 
+#automation-panel .queue-search{display:flex;gap:8px;align-items:center;margin-top:14px}
+#automation-panel .queue-search input{flex:1;min-width:0;width:0;font-size:16px;min-height:46px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:9px 12px}
+#automation-panel .queue-search button{min-height:46px;flex:none;padding-inline:13px}
+#automation-panel .queue-results{overflow-wrap:anywhere;margin:10px 2px;line-height:1.55}
+@media(min-width:760px){#automation-panel .queue-search{max-width:480px}}
 .queue-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;background:var(--soft);border-radius:16px;margin-block:12px}
 .queue-filters button{min-height:44px;min-width:0;padding:6px 3px;background:transparent;border:0;box-shadow:none;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums;border-radius:12px}
 .queue-filters button[aria-pressed=true]{background:var(--panel);color:var(--text);font-weight:650;box-shadow:0 1px 4px #0001}

@@ -9,7 +9,7 @@ function load(path,deps={}){
 }
 function setup(){
  const sqlite=new DatabaseSync(':memory:');
- sqlite.exec("CREATE TABLE resources (id INTEGER PRIMARY KEY, upstream_url TEXT UNIQUE COLLATE NOCASE,mode TEXT,category TEXT,tags TEXT,notes TEXT,status TEXT DEFAULT 'registered'); CREATE TABLE mirror_monitor(resource_id INTEGER,mode TEXT); CREATE TABLE mirror_jobs(id TEXT,state TEXT,run_id INTEGER,conclusion TEXT,resource_id INTEGER,source TEXT,target TEXT,publish INTEGER); CREATE TABLE archive_jobs(id TEXT,state TEXT,run_id INTEGER,conclusion TEXT,resource_id INTEGER,source TEXT,target TEXT,publish INTEGER);");
+ sqlite.exec("CREATE TABLE resources (id INTEGER PRIMARY KEY, upstream_url TEXT UNIQUE COLLATE NOCASE,mode TEXT,category TEXT,tags TEXT,notes TEXT,status TEXT DEFAULT 'registered'); CREATE TABLE mirror_monitor(resource_id INTEGER,mode TEXT); CREATE TABLE mirror_jobs(id TEXT,state TEXT,run_id INTEGER,conclusion TEXT,resource_id INTEGER,source TEXT,target TEXT,publish INTEGER); CREATE TABLE archive_jobs(id TEXT,release_id INTEGER,asset_id INTEGER,state TEXT,run_id INTEGER,conclusion TEXT,resource_id INTEGER,source TEXT,target TEXT,publish INTEGER);");
  for(const path of ['migrations/0012_automation.sql','migrations/0013_automation_policies.sql','migrations/0014_queue_management.sql','migrations/0018_queue_delete.sql','migrations/0019_target_visibility.sql'])sqlite.exec(fs.readFileSync(path,'utf8'));
  const db={prepare(sql){return {bind(...args){return {async all(){return {success:true,results:sqlite.prepare(sql).all(...args)};},async run(){return {success:true,meta:sqlite.prepare(sql).run(...args)};}};}};},async batch(statements){sqlite.exec('BEGIN');try{const r=[];for(const s of statements)r.push(await s.run());sqlite.exec('COMMIT');return r;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
  const resources=load('src/resources.ts');
@@ -165,6 +165,14 @@ test('queue pages pin an old periodic lock and show policies for precisely the v
  assert.deepEqual(pending.items.map(q=>q.id),[...first.items.slice(1),last.items[0]].map(q=>q.id));
  assert.equal(pending.lockOwner.id,review.items[0].id);
  assert.equal(pending.counts.total,108);assert.equal(pending.counts.pending,107);
+ const wanted=last.items[4];
+ const hit=await api.automationList(env,0,"pending"," "+wanted.target.toUpperCase()+" ");
+ assert.deepEqual(hit.items.map(q=>q.id),[wanted.id]);
+ assert.equal(hit.counts.total,108);
+ assert.equal(hit.nextOffset,null);
+ assert.equal((await api.automationList(env,0,"all","%")).items.length,0);
+ assert.equal((await api.automationList(env,0,"attention",wanted.source)).items.length,0);
+ await assert.rejects(api.automationList(env,0,"all","a".repeat(161)),/搜索/);
  await assert.rejects(api.automationList(env,0,"unknown"),/筛选/);
  await assert.rejects(api.automationList(env,-100),/分页/);
 });

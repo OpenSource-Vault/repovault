@@ -55,7 +55,9 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: "false"
       - name: Restore synthetic snapshots into isolated local D1
-        run: node tests/restore-d1.mjs
+        run: |
+          node tests/restore-d1.mjs
+          node tests/restore-clone.mjs
         env:
           WRANGLER_SEND_METRICS: "false"
       - name: Verify compiled application and queue controls in isolation

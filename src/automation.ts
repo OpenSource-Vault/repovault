@@ -14,10 +14,18 @@ function id(x:unknown){if(typeof x!=="string"||! /^[0-9a-f-]{36}$/.test(x))throw
 async function row(db:Database,key:string){const q=(await all<Queue>(db,"SELECT * FROM automation_queue WHERE id=?",key))[0];if(!q)throw new InputError("任务不存在");return q;}
 // The list and the conditional mutation use the same evidence. In particular,
 // a run belonging to another resource or a validation-only run cannot free a publish.
+const archiveSelection=" AND COALESCE(j.release_id,0)=automation_queue.release_id AND COALESCE(j.asset_id,0)=0";
+async function matchesRequest(db:Database,q:Queue){
+ const archive=q.phase==="archive";
+ if(!archive&&q.phase!=="validate"&&q.phase!=="mirror")return false;
+ const rows=await all(db,"SELECT j.id FROM automation_queue JOIN "+(archive?"archive_jobs":"mirror_jobs")+" j ON j.id=automation_queue.job_id WHERE automation_queue.id=? AND j.id=? AND j.resource_id=? AND j.source=? AND j.target=? AND j.publish=?"+(archive?archiveSelection:""),q.id,q.job_id,q.resource_id,q.source,q.target,q.phase==="validate"?0:1);
+ return rows.length===1;
+}
 const failedJob=(table:"mirror_jobs"|"archive_jobs")=>`EXISTS(
  SELECT 1 FROM ${table} j WHERE j.id=automation_queue.job_id
  AND j.resource_id=automation_queue.resource_id AND j.source=automation_queue.source
  AND j.target=automation_queue.target AND j.publish=(automation_queue.phase<>'validate')
+ ${table==="archive_jobs"?archiveSelection:""}
  AND j.state='completed' AND j.run_id>0 AND j.conclusion IN ('failure','timed_out','cancelled'))`;
 const canSkip=`deleted_at=0 AND skipped=0 AND lock_id=''
  AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'')
@@ -27,16 +35,19 @@ const canSkip=`deleted_at=0 AND skipped=0 AND lock_id=''
  OR (phase='archive' AND ${failedJob("archive_jobs")}))))`;
 const pending="skipped=0 AND state<>'completed'";
 const attention="lock_id<>'' OR (skipped=0 AND state IN ('paused','blocked'))";
-export async function automationList(env:Env,offset=0,filter="all"){
+export async function automationList(env:Env,offset=0,filter="all",query=""){
  if(!Number.isSafeInteger(offset)||offset<0||offset%100!==0)throw new InputError("无效队列分页");
  if(!["all","pending","attention"].includes(filter))throw new InputError("无效任务筛选");
+ const term=query.trim().toLowerCase();
+ if(term.length>160||/[\x00-\x1f\x7f]/.test(term))throw new InputError("搜索内容无效或超过 160 字符");
+ const search=term?" AND (instr(lower(source),?) OR instr(lower(target),?) OR instr(lower(job_id),?) OR EXISTS(SELECT 1 FROM automation_attempts a WHERE a.queue_id=automation_queue.id AND instr(lower(a.job_id),?)))":"";
  const db=env.DB!,where=filter==="pending"?pending:filter==="attention"?attention:"1";
  const head=(await all<Queue>(db,SERIAL_HEAD))[0],serialHead=head?.id??null;
  const counts=(await all<{total:number;pending:number;attention:number}>(db,
   "SELECT count(*) total,count(*) FILTER(WHERE "+pending+") pending,count(*) FILTER(WHERE "+attention+") attention FROM automation_queue WHERE deleted_at=0"))[0];
  const lockOwner=(await all<Pick<Queue,"id"|"source"|"locked_at">>(db,"SELECT id,source,locked_at FROM automation_queue WHERE lock_id<>'' LIMIT 1"))[0]??null;
  // Apply the filter before pagination. A lock on a completed row can block other pages.
- const items=await all<Queue&{can_skip:number}>(db,"SELECT *,("+canSkip+") can_skip FROM automation_queue WHERE deleted_at=0 AND ("+where+") ORDER BY CASE WHEN lock_id<>'' THEN 0 WHEN id=? THEN 1 WHEN state='completed' OR skipped=1 THEN 3 ELSE 2 END, CASE WHEN serial_rank>0 THEN serial_rank ELSE rowid END,rowid LIMIT 101 OFFSET ?",serialHead||"",offset);
+ const items=await all<Queue&{can_skip:number}>(db,"SELECT *,("+canSkip+") can_skip FROM automation_queue WHERE deleted_at=0 AND ("+where+")"+search+" ORDER BY CASE WHEN lock_id<>'' THEN 0 WHEN id=? THEN 1 WHEN state='completed' OR skipped=1 THEN 3 ELSE 2 END, CASE WHEN serial_rank>0 THEN serial_rank ELSE rowid END,rowid LIMIT 101 OFFSET ?",...(term?[term,term,term,term]:[]),serialHead||"",offset);
  const truncated=items.length>100;
  if(truncated)items.pop();
  const policies=await all<Policy>(db,"SELECT * FROM automation_policies WHERE queue_id IN (SELECT value FROM json_each(?))",JSON.stringify(items.map(q=>q.id)));
@@ -112,7 +123,7 @@ async function batchNotice(db:Database,q:Queue){
 }
 async function skipQueue(db:Database,q:Queue,x:Record<string,unknown>){
  if(x.confirm!==q.target||x.accept!==true)throw new InputError("请确认跳过目标；不会删除已保存内容");
- const changed=await write(db,"UPDATE automation_queue SET skipped=1,batch_result=CASE WHEN batch_id<>'' AND batch_result='' THEN 'skipped' ELSE batch_result END,updated_at=? WHERE id=? AND phase=? AND job_id=? AND "+canSkip,now(),q.id,q.phase,q.job_id);
+ const changed=await write(db,"UPDATE automation_queue SET skipped=1,batch_result=CASE WHEN batch_id<>'' AND batch_result='' THEN 'skipped' ELSE batch_result END,updated_at=? WHERE id=? AND phase=? AND job_id=? AND release_id=? AND "+canSkip,now(),q.id,q.phase,q.job_id,q.release_id);
  if(!changed)throw new InputError("仅可跳过未开始或已确认失败的任务；未知结果须先核对");
  const result=await row(db,q.id);await batchNotice(db,result);return result;
 }
@@ -188,7 +199,7 @@ export async function automationAction(env:Env,input:unknown){
   // Compare the complete reservation again after remote reads. A racing delete,
   // detach or newly recorded job must win over this stale snapshot.
   const update=async(set:string,detail:string)=>{
-   const changed=await write(db,"UPDATE automation_queue SET "+set+",detail=?,lock_id='',locked_at=0,updated_at=? WHERE id=? AND lock_id=? AND state=? AND phase=? AND job_id=? AND skipped=0 AND deleted_at=0",detail,now(),key,q.lock_id,q.state,q.phase,q.job_id);
+   const changed=await write(db,"UPDATE automation_queue SET "+set+",detail=?,lock_id='',locked_at=0,updated_at=? WHERE id=? AND lock_id=? AND state=? AND phase=? AND job_id=? AND release_id=? AND skipped=0 AND deleted_at=0",detail,now(),key,q.lock_id,q.state,q.phase,q.job_id,q.release_id);
    if(!changed)throw new InputError("任务已变化，请刷新后核对");
   };
   if(q.phase==="done"&&q.state==="completed"){
@@ -198,9 +209,7 @@ export async function automationAction(env:Env,input:unknown){
    if(t?.state!=="ready"||t.target!==q.target||t.source!==q.source)await update("state='blocked'","目标尚未核实就绪，请在目标管理中检查身份、可见性和 Actions 后再核对");
    else await update("phase='mirror',state='ready',retries=0,next_at=0","目标已核对，等待镜像");
   }else if(q.job_id){
-   const table=q.phase==="archive"?"archive_jobs":"mirror_jobs";
-   const known=await all(db,"SELECT id FROM "+table+" WHERE id=? AND resource_id=? AND source=? AND target=? AND publish=?",q.job_id,q.resource_id,q.source,q.target,q.phase==="validate"?0:1);
-   if(!known.length)await update("state='blocked'","缺少匹配的工作流记录，不能证明未提交；按原编号人工核查，禁止自动重发");
+   if(!await matchesRequest(db,q))await update("state='blocked'","缺少匹配的工作流记录，不能证明未提交；按原编号人工核查，禁止自动重发");
    else {
     // Manual reconciliation performs a read even when background work is disabled.
     // Only the normal queue tick may advance to a new phase.
@@ -241,13 +250,25 @@ async function advance(env:Env,q:Queue,background=false){
  // Serialize all automatic side effects; interrupted claims are not stolen automatically.
  if(!await write(db,"UPDATE automation_queue SET lock_id=?,locked_at=?,updated_at=? WHERE id=? AND skipped=0 AND lock_id='' AND state=? AND phase=? AND updated_at=? AND job_id=? AND next_at<=? AND NOT EXISTS(SELECT 1 FROM automation_queue WHERE lock_id<>'')"+SERIAL_GUARD+(background?" AND EXISTS(SELECT 1 FROM automation_policies p WHERE p.queue_id=automation_queue.id AND p.background=1)":""),lock,t,t,q.id,q.state,q.phase,q.updated_at,q.job_id,t))return row(db,q.id);
  const finish=async(phase:string,state:string,detail:string,job="",retries=0,next=0,release=q.release_id)=>{
-  if(!await write(db,"UPDATE automation_queue SET phase=?,state=?,detail=?,job_id=?,retries=?,next_at=?,release_id=?,lock_id='',locked_at=0,updated_at=?,batch_result=CASE WHEN batch_id<>'' AND batch_result='' AND ?='completed' THEN 'completed' ELSE batch_result END WHERE id=? AND lock_id=?",phase,state,detail,job,retries,next,release,now(),state,q.id,lock))return row(db,q.id);
+  const change=db.prepare("UPDATE automation_queue SET phase=?,state=?,detail=?,job_id=?,retries=?,next_at=?,release_id=?,lock_id='',locked_at=0,updated_at=?,batch_result=CASE WHEN batch_id<>'' AND batch_result='' AND ?='completed' THEN 'completed' ELSE batch_result END WHERE id=? AND lock_id=?"+(state==="completed"?" RETURNING id":"")).bind(phase,state,detail,job,retries,next,release,now(),state,q.id,lock);
+  if(state==="completed"){
+   if(!db.batch)throw Error("Atomic completion unavailable");
+   // Keep the lock until both schedule and completion are committed.
+   const schedule=db.prepare("UPDATE automation_policies SET release_digest=CASE WHEN pending_digest<>'' THEN pending_digest ELSE release_digest END,pending_digest='',next_check=?+interval_sec WHERE queue_id=? AND EXISTS(SELECT 1 FROM automation_queue WHERE id=? AND lock_id=?)").bind(now(),q.id,q.id,lock);
+   const results=await db.batch([schedule,change]);
+   if(!results[0]?.success||!results[1]?.success)throw Error("Completion unconfirmed");
+   if(!results[1].results?.length)return row(db,q.id);
+  }else{
+   const applied=await change.run();
+   if(!applied.success)throw Error("Queue update failed");
+   if(!applied.meta.changes)return row(db,q.id);
+  }
   const result=await row(db,q.id);
-  if(state==="completed")await write(db,"UPDATE automation_policies SET release_digest=CASE WHEN pending_digest<>'' THEN pending_digest ELSE release_digest END,pending_digest='',next_check=?+interval_sec WHERE queue_id=?",now(),q.id);
   await terminalEvent(db,result);
   if(state==="completed")await batchNotice(db,result);
   return result;
  };
+ const saveDigest=(digest:string)=>write(db,"UPDATE automation_policies SET pending_digest=? WHERE queue_id=? AND EXISTS(SELECT 1 FROM automation_queue WHERE id=? AND lock_id=?)",digest,q.id,q.id,lock);
  try{
   const active=(await all(db,"SELECT id FROM resources WHERE id=? AND upstream_url=? AND mode='mirror' AND status='registered'",q.resource_id,"https://github.com/"+q.source)).length;
   if(!active)return finish(q.phase,"blocked","资源已暂停或改变保存方式",q.job_id,q.retries);
@@ -260,7 +281,7 @@ async function advance(env:Env,q:Queue,background=false){
    const p=await policy(db,q.id);
    if(p){const fingerprint=await releaseFingerprint(env,q.source,q.strategy);
     if(p.release_digest&&p.release_digest===fingerprint&&!p.pending_digest)return finish("done","completed","代码镜像已核验，发行元数据未变化");
-    await write(db,"UPDATE automation_policies SET pending_digest=? WHERE queue_id=?",fingerprint,q.id);
+    if(!await saveDigest(fingerprint))return row(db,q.id);
    }
    const catalog=await releaseCatalog(env,q.resource_id,0,1,false);
    if(!("releases" in catalog)||!catalog.releases)throw new InputError("发行列表异常");
@@ -274,6 +295,7 @@ async function advance(env:Env,q:Queue,background=false){
   }
   if(!["validate","mirror","archive"].includes(q.phase))return finish(q.phase,"blocked","未知阶段",q.job_id,q.retries);
   if(q.job_id){
+   if(!await matchesRequest(db,q))return finish(q.phase,"blocked","原请求与任务或发行范围不符，请核对请求编号，不会重发",q.job_id,q.retries);
    const job=q.phase==="archive"?await refreshArchive(env,q.job_id):await refreshJob(db,env.GITHUB_ACTIONS_TOKEN,q.job_id);
    if(job.source!==q.source||job.target!==q.target||job.resource_id!==q.resource_id||job.publish!==(q.phase==="validate"?0:1))
     return finish(q.phase,"blocked","工作流与任务身份不符，请核对原编号",q.job_id,q.retries);
@@ -300,7 +322,7 @@ async function advance(env:Env,q:Queue,background=false){
   if(usage.n>=DAY_LIMIT)return finish(q.phase,"retry","已达到每日自动提交上限（10次/滚动24小时）","",q.retries,usage.oldest+86400);
   if(q.phase==="archive"){
    const p=await policy(db,q.id);
-   if(p&&!p.pending_digest)await write(db,"UPDATE automation_policies SET pending_digest=? WHERE queue_id=?",await releaseFingerprint(env,q.source,q.strategy),q.id);
+   if(p&&!p.pending_digest&&!await saveDigest(await releaseFingerprint(env,q.source,q.strategy)))return row(db,q.id);
   }
   if(q.phase==="mirror"||q.phase==="archive"){
    const target=await inspectTarget(db,env.GITHUB_MIRROR_ADMIN_TOKEN,q.resource_id,q.target_visibility);
@@ -321,6 +343,10 @@ async function advance(env:Env,q:Queue,background=false){
  }
 }
 
+const currentCheck=`EXISTS(SELECT 1 FROM automation_queue q JOIN resources r ON r.id=q.resource_id
+ WHERE q.id=? AND q.lock_id=? AND q.state='completed' AND q.skipped=0 AND q.deleted_at=0
+ AND r.mode='mirror' AND r.status='registered' AND r.upstream_url='https://github.com/'||q.source
+ AND NOT EXISTS(SELECT 1 FROM automation_queue newer WHERE newer.resource_id=q.resource_id AND newer.rowid>q.rowid))`;
 export async function scheduledAutomation(env:Env){
  if(!env.DB||env.AUTOMATION_SCHEDULER_ENABLED!=="true")return {state:"disabled"};
  const db=env.DB,t=now();
@@ -340,17 +366,21 @@ export async function scheduledAutomation(env:Env){
   const p=await policy(db,due.id);
   if(!p||!p.background||!p.interval_sec)return {state:"disabled"};
   const d=await detectChanges(env,due,p);
-  // Advance schedule before releasing lock; unchanged resources do not dispatch workflows.
-  const saved=await write(db,"UPDATE automation_policies SET next_check=?,check_note=?,pending_digest=? WHERE queue_id=? AND EXISTS(SELECT 1 FROM automation_queue WHERE id=? AND lock_id=?)",t+p.interval_sec,d.note,d.archive?d.release:"",due.id,due.id,lock);
-  if(!saved)return {state:"superseded"};
+  // A new registration or pause during the remote reads invalidates this check.
+  const schedule=db.prepare("UPDATE automation_policies SET next_check=?,check_note=?,pending_digest=? WHERE queue_id=? AND "+currentCheck).bind(t+p.interval_sec,d.note,d.archive?d.release:"",due.id,due.id,lock);
   if(d.code||d.archive){
-   const queued=await write(db,"UPDATE automation_queue SET phase=?,state='ready',job_id='',release_id=0,retries=0,next_at=0,detail=?,updated_at=? WHERE id=? AND lock_id=?",d.code?"mirror":"catalog","检测到上游更新或已确认归档缺失；进入增量备份",now(),due.id,lock);
-   return {state:queued?"queued":"superseded"};
+   if(!db.batch)throw Error("Atomic reschedule unavailable");
+   const enqueue=db.prepare("UPDATE automation_queue SET phase=?,state='ready',job_id='',release_id=0,retries=0,next_at=0,detail=?,updated_at=? WHERE id=? AND "+currentCheck+" RETURNING id")
+    .bind(d.code?"mirror":"catalog","检测到上游更新或已确认归档缺失；进入增量备份",now(),due.id,due.id,lock);
+   const results=await db.batch([schedule,enqueue]);
+   if(!results[0]?.success||!results[1]?.success)throw Error("Reschedule unconfirmed");
+   return {state:results[1].results?.length?"queued":"superseded"};
   }
-  return {state:"current"};
+  const saved=await schedule.run();
+  if(!saved.success)throw Error("Schedule update failed");
+  return {state:saved.meta.changes?"current":"superseded"};
  }catch{
-  const saved=await write(db,"UPDATE automation_policies SET next_check=?,check_note=? WHERE queue_id=? AND EXISTS(SELECT 1 FROM automation_queue WHERE id=? AND lock_id=?)",t+3600,"增量检查未确认；保留旧备份，稍后重新检查",due.id,due.id,lock);
-  if(!saved)return {state:"superseded"};
-  return {state:"review"};
+  const saved=await write(db,"UPDATE automation_policies SET next_check=?,check_note=? WHERE queue_id=? AND "+currentCheck,t+3600,"增量检查未确认；保留旧备份，稍后重新检查",due.id,due.id,lock);
+  return {state:saved?"review":"superseded"};
  }finally{await write(db,"UPDATE automation_queue SET lock_id='',locked_at=0 WHERE id=? AND lock_id=?",due.id,lock);}
 }

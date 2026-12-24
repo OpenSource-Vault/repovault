@@ -13,6 +13,18 @@
 
 ## 2026-12-24 · PR #42 的 Workers Builds 排查
 
+### 第三阶段的离线复现
+
+`8c13ff7` 的外部构建 `ffcadf28-741f-4a4f-b5c4-5903f0278729` 在 20 秒后失败，GitHub 检查没有错误注释。本地 Wrangler 4.169.1 读取当前配置，发现预览 URL 关闭、没有 `previews` 块，生产绑定包含 D1 和一个 Cron。`node scripts/diagnose-build.mjs --local` 可在安装锁定依赖后复核，无需令牌。
+
+用临时目录、虚构账户和数据库标识、禁用网络连接、忽略控制台基准配置，在非交互环境单独检查锁定版 Wrangler 的 preview 配置解析。CLI 以状态 1 退出，报告 `Your Wrangler configuration is missing a previews block`。其建议包含待配置的 D1、调度开关及 Cron 限制。[Cloudflare 文档](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/#preview-command)列出的默认预览命令会走这条路径。两种 dry-run 均不经过这个步骤。远端有可能使用自定义命令或更早失败，尚不能确认同因。
+
+1. 取得已有的只读权限后，执行 `node scripts/diagnose-build.mjs <构建UUID> <完整提交SHA>`。脚本先读取[构建元数据](https://developers.cloudflare.com/api/builds/methods/get/)，核对 UUID、仓库、提交，输出固定命令分类后再读日志。提供 UUID 单一参数可单独诊断日志。不要把原始构建元数据贴入 PR，其中可能有环境变量。
+2. 如果命令标识为 preview，且首个错误为 preview-config-missing，核对开发分支是否确实需要可访问的预览。只有打包需求时可评审非生产命令改用已验证的 dry-run，保留失败检查。若确需预览，应先单独评审隔离 D1、关闭调度和通知、独立身份及访问拒绝测试，不能继承生产绑定。勿直接添加空配置、开启公开 URL 或部署试错。
+3. 若实际命令是 versions upload 或自定义命令，按日志定位安装、编译、权限或上传问题。构建设置和生产保护本轮未变。
+
+### 历史对照
+
 核对 GitHub 检查与 `git rev-parse <sha>^{tree}`。历史上有三组开发分支失败、main 成功且文件树相同的记录。
 
 | 开发提交 | main 提交 | 相同树的前 12 位 |

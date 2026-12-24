@@ -527,6 +527,11 @@ test("release priority ignores ref-only changes but requeues actual release meta
  assert.equal((await scheduledAutomation(env)).state,"current");assert.equal(calls,0);
  assert.match(raw.prepare("SELECT check_note FROM automation_policies").get().check_note,/发行优先/);
  change=true;raw.prepare("UPDATE automation_policies SET next_check=0").run();
+ raw.exec("CREATE TRIGGER fail_requeue BEFORE UPDATE OF phase ON automation_queue WHEN NEW.phase='catalog' BEGIN SELECT RAISE(ABORT,'requeue failed');END");
+ assert.equal((await scheduledAutomation(env)).state,"review");
+ assert.equal(raw.prepare("SELECT pending_digest FROM automation_policies").get().pending_digest,"");
+ assert.equal(raw.prepare("SELECT phase FROM automation_queue").get().phase,"done");
+ raw.exec("DROP TRIGGER fail_requeue;UPDATE automation_policies SET next_check=0");
  assert.equal((await scheduledAutomation(env)).state,"queued");assert.equal(raw.prepare("SELECT phase FROM automation_queue").get().phase,"catalog");assert.equal(calls,0);
 });
 
@@ -1024,4 +1029,83 @@ test("a queue reservation prevents manual dispatch and a lost reservation cannot
  raw.exec("UPDATE automation_queue SET lock_id=''");
  await assert.rejects(submitJob(db,env.GITHUB_ACTIONS_TOKEN,input,undefined,job),/Active job/);
  assert.equal(calls,0);
+});
+
+test("archive identity includes release and asset scope before lookup, reconciliation and skipping",async t=>{
+ const {raw,api,env,q,act}=await queuedTask(t);
+ let calls=0;global.fetch=async()=>{calls++;throw Error("wrong release contacted")};
+ raw.prepare("INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,run_id,conclusion,release_id) VALUES('wrong',?,?,?,1,'completed',89,'failure',7)").run(q.resource_id,q.source,q.target);
+ raw.exec("UPDATE automation_queue SET phase='archive',job_id='wrong',state='waiting',release_id=8");
+ const result=await act("tick");
+ assert.equal(result.state,"blocked");assert.match(result.detail,/发行范围/);
+ assert.equal((await act("reconcile")).state,"blocked");
+ assert.equal((await api.automationList(env)).items[0].can_skip,0);
+ await assert.rejects(act("skip"),/未知/);
+ raw.exec("UPDATE archive_jobs SET release_id=8,asset_id=20");
+ await assert.rejects(act("skip"),/未知/);
+ assert.equal((await act("reconcile")).state,"blocked");
+ assert.equal(calls,0);
+ raw.exec("UPDATE archive_jobs SET asset_id=NULL");
+ assert.equal((await api.automationList(env)).items[0].can_skip,1);
+ assert.equal((await act("skip")).skipped,1);
+});
+test("failed completion leaves schedule and pending digest intact until explicit reconciliation",async t=>{
+ const {raw,api,env,q,act}=await queuedTask(t);
+ await api.automationAction(env,{action:"policy",id:q.id,confirm:q.target,background:true,interval:21600,indexSync:false,bark:false});
+ raw.prepare("INSERT INTO archive_jobs(id,resource_id,source,target,publish,state,run_id,conclusion,archive_url,release_id) VALUES('verified',?,?,?,1,'completed',99,'success','https://github.com/example/verified',8)").run(q.resource_id,q.source,q.target);
+ raw.exec("UPDATE automation_queue SET phase='archive',job_id='verified',state='waiting',release_id=8;UPDATE automation_policies SET next_check=12,release_digest='old',pending_digest='new'");
+ raw.exec("CREATE TRIGGER fail_finish BEFORE UPDATE OF state ON automation_queue WHEN NEW.state='completed' BEGIN SELECT RAISE(ABORT,'atomic completion');END");
+ await assert.rejects(act("tick"),/atomic completion/);
+ const policy=()=>raw.prepare("SELECT * FROM automation_policies").get();
+ assert.equal(policy().next_check,12);assert.equal(policy().release_digest,"old");assert.equal(policy().pending_digest,"new");
+ assert.equal(raw.prepare("SELECT state FROM automation_queue").get().state,"waiting");
+ assert.equal(raw.prepare("SELECT count(*) n FROM automation_events").get().n,0);
+ raw.exec("DROP TRIGGER fail_finish;UPDATE automation_queue SET locked_at=1");
+ assert.equal((await act("reconcile")).state,"waiting");
+ assert.equal((await act("tick")).state,"completed");
+ assert.equal(policy().pending_digest,"");assert.equal(policy().release_digest,"new");
+ assert.ok(policy().next_check>12);
+});
+test("a worker that lost its catalog lock cannot overwrite the pending release digest",async t=>{
+ const {raw,api,env,q,act}=await queuedTask(t);
+ await api.automationAction(env,{action:"policy",id:q.id,confirm:q.target,background:true,interval:21600,indexSync:false,bark:false});
+ raw.exec("UPDATE automation_queue SET phase='catalog'");
+ let calls=0;
+ global.fetch=async()=>{
+  calls++;
+  raw.exec("UPDATE automation_queue SET lock_id='other';UPDATE automation_policies SET pending_digest='keep'");
+  return Response.json([]);
+ };
+ const result=await act("tick");
+ assert.equal(result.lock_id,"other");assert.equal(calls,1);
+ assert.equal(raw.prepare("SELECT pending_digest FROM automation_policies").get().pending_digest,"keep");
+});
+test("backup preflight rejects impossible calendar dates even with valid checksums",async t=>{
+ const {db}=fixture(t);await register(db,{url:"https://github.com/example/date",mode:"star"});
+ const b=await exportBackup(db);
+ for(const date of ["2026-02-29 00:00:00","2026-01-10 24:00:00","2026-04-31 09:20:00"]){
+  b.payload.tables.resources[0].created_at=date;b.sha256=await checksum(b.payload);
+  await assert.rejects(previewRestore(db,b),/资源字段/);
+  await assert.rejects(restoreBackup(db,{backup:b,confirm:b.sha256}),/资源字段/);
+ }
+});
+
+test("a paused registration invalidates in-flight checks without changing their policy",async t=>{
+ const {raw,env,q,api}=await queuedTask(t);
+ env.AUTOMATION_SCHEDULER_ENABLED="true";
+ await api.automationAction(env,{action:"policy",id:q.id,confirm:q.target,background:true,interval:21600,indexSync:false,bark:false});
+ raw.exec("UPDATE automation_queue SET state='completed',phase='done';UPDATE automation_policies SET next_check=0,check_note='preserve'");
+ global.fetch=async()=>{raw.exec("UPDATE resources SET status='paused'");throw Error("interrupted")};
+ assert.equal((await api.scheduledAutomation(env)).state,"superseded");
+ assert.equal(raw.prepare("SELECT check_note FROM automation_policies").get().check_note,"preserve");
+ assert.equal(raw.prepare("SELECT lock_id FROM automation_queue").get().lock_id,"");
+});
+test("request search uses retained attempts and never reveals deleted queue entries",async t=>{
+ const {raw,env,q,api,act}=await queuedTask(t);
+ raw.prepare("INSERT INTO automation_attempts(job_id,queue_id,created_at) VALUES('history-abc',?,1)").run(q.id);
+ const lookup=()=>api.automationList(env,0,"all","HISTORY-ABC");
+ assert.equal((await lookup()).items[0].id,q.id);
+ await act("delete");
+ assert.equal((await lookup()).items.length,0);
+ assert.equal(raw.prepare("SELECT count(*) n FROM automation_attempts").get().n,1);
 });

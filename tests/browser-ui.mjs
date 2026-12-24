@@ -28,6 +28,8 @@ const server=createServer((req,res)=>{
   const data={items:[{id:"q1",source:"example/paused",target:"mirror-example-paused",state:"paused",phase:"validate",strategy:"latest",detail:"测试暂停",next_at:0},{id:"q2",source:"example/done",target:"mirror-example-done",state:"completed",phase:"done",strategy:"code",detail:"测试完成",next_at:0}],serialHead:"q1",dispatches:0,limit:10,configured:true,scheduled:false,policies:[{queue_id:"q1",background:1,interval_sec:0}],events:[],indexConfigured:false,barkConfigured:false};
   data.counts={total:2,pending:1,attention:1};
   if(["attention","pending"].includes(url.searchParams.get("filter")))data.items=data.items.slice(0,1);
+  const term=url.searchParams.get("q")?.toLowerCase();
+  if(term)data.items=data.items.filter(item=>item.source.includes(term)||item.target.includes(term));
   return response(data);
  }
  if(url.pathname==="/api/discovery/personal")return response({items:[],limits:{follow:30,saved:30,history:50,mark:100}});
@@ -136,6 +138,21 @@ try{
   assert.equal(await reviewFilter.getAttribute("aria-pressed"),"true");
   await queueFilters.getByRole("button",{name:"全部 2"}).click();
   await page.waitForFunction(()=>document.querySelectorAll(".task-disclosure").length===2);
+  const taskSearch=page.getByRole("searchbox",{name:"搜索任务"});
+  await taskSearch.fill("MIRROR-EXAMPLE-DONE");
+  await taskSearch.press("Enter");
+  await page.locator(".queue-results").filter({hasText:"本页 1 项"}).waitFor();
+  await page.getByText("example/done",{exact:true}).waitFor();
+  assert.equal(await page.locator(".task-disclosure").count(),1);
+  await page.getByRole("button",{name:"刷新状态",exact:true}).click();
+  await page.waitForFunction(()=>!document.querySelector(".automation-overview-head button").disabled);
+  assert.equal(await taskSearch.inputValue(),"MIRROR-EXAMPLE-DONE");
+  await taskSearch.fill("x".repeat(150));await taskSearch.press("Enter");
+  await page.locator(".queue-results").filter({hasText:"没有匹配"}).waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.getByRole("search",{name:"查找队列任务"}).getByRole("button",{name:"清除"}).click();
+  await page.waitForFunction(()=>document.querySelectorAll(".task-disclosure").length===2);
+  assert.equal(await taskSearch.inputValue(),"");
   const runtimeHeading=page.locator(".automation-overview-head h3");
   assert.equal(await runtimeHeading.evaluate(h=>h.offsetHeight<=parseFloat(getComputedStyle(h).fontSize)*2),true,"runtime heading must fit one line");
   if(process.env.UI_SCREENSHOTS){

@@ -38,6 +38,25 @@ try{
  const note={action:"save",id:randomUUID(),expected:0,title:"Local note",body:"private sentinel",resource_url:missing,kind:"note",state:"unread",favorite:0,related:[]};
  await call(source,"knowledge",note);
  await call(source,"knowledge",{...note,expected:1,body:"revised sentinel"});
+ // A confirmed local job is sufficient to finish the queue without network I/O.
+ const queueId=randomUUID();
+ await source.prepare("UPDATE mirror_jobs SET run_id=123 WHERE id='old'").run();
+ await source.prepare("INSERT INTO automation_queue(id,resource_id,source,target,strategy,retry_limit,phase,state,job_id,created_at,updated_at) VALUES(?,2,'example/missing','historical','code',0,'mirror','waiting','old',1,1)").bind(queueId).run();
+ await source.prepare("INSERT INTO automation_attempts VALUES('old',?,1)").bind(queueId).run();
+ await source.prepare("INSERT INTO automation_policies(queue_id,resource_id,updated_at,pending_digest) VALUES(?,2,1,'checked')").bind(queueId).run();
+ const originalFetch=globalThis.fetch;
+ let networkCalls=0;
+ try{
+  globalThis.fetch=async()=>{networkCalls++;throw Error("external fetch disabled")};
+  const req=new Request("https://local.test/api/automation",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({action:"tick",id:queueId})});
+  const result=await worker.fetch(req,{DB:source,REPOVAULT_ACCESS_KEY:key,GITHUB_ACTIONS_TOKEN:"offline",GITHUB_READ_TOKEN:"offline",GITHUB_MIRROR_ADMIN_TOKEN:"offline"});
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).state,"completed");
+ }finally{globalThis.fetch=originalFetch;}
+ assert.equal(networkCalls,0);
+ assert.equal(await source.prepare("SELECT release_digest FROM automation_policies").first("release_digest"),"checked");
+ const found=await call(source,"automation?q=OLD");
+ assert.equal(found.items[0].id,queueId);assert.equal(found.items[0].job_id,"");
  const backup=await call(source,"backup");
  const bundle=JSON.parse((await call(source,"knowledge/export?format=json")).body);
  assert.equal(bundle.payload.rows.length,2);
@@ -66,10 +85,17 @@ try{
  const queue=await call(target,"automation?filter=attention");
  assert.equal(queue.counts.total,0);assert.deepEqual(queue.items,[]);
  const preview=await call(target,"knowledge",{action:"importPreview",bundle});
+ await call(target,"knowledge",{action:"importConfirm",bundle,confirm:"wrong"},400);
+ await target.prepare("CREATE TRIGGER fail_revision BEFORE INSERT ON knowledge_revisions WHEN NEW.revision=2 BEGIN SELECT RAISE(ABORT,'rollback revision'); END").run();
+ await call(target,"knowledge",{action:"importConfirm",bundle,confirm:preview.confirm},502);
+ assert.equal(await target.prepare("SELECT COUNT(*) n FROM knowledge_revisions").first("n"),0);
+ await target.prepare("DROP TRIGGER fail_revision").run();
  const applied=await call(target,"knowledge",{action:"importConfirm",bundle,confirm:preview.confirm});
  assert.deepEqual([applied.inserted,applied.revisions],[1,2]);
+ await call(target,"knowledge",{action:"importConfirm",bundle,confirm:preview.confirm},400);
  const second=await call(target,"knowledge",{action:"importPreview",bundle});
  assert.deepEqual([second.add,second.skip],[0,1]);
+ assert.equal((await call(target,"knowledge",{action:"importConfirm",bundle,confirm:second.confirm})).inserted,0);
  const exported=JSON.parse((await call(target,"knowledge/export?format=json")).body);
  assert.deepEqual(exported,bundle);
  assert.ok(!JSON.stringify(await call(target,"backup")).includes("sentinel"));

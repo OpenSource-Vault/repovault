@@ -8,14 +8,49 @@ const hints = [
   ["worker-build", /error TS\d{4}|build failed with|[1-9]\d* tests? failed|✖ fail [1-9]/i],
   ["authorization", /authentication error|permission denied|not authorized|insufficient permissions|code: 10000\b/i],
   ["quota", /quota exceeded|rate limit exceeded|exceeded.*build minutes/i],
+  ["preview-config-missing", /(?:missing|needs) (?:a )?.?previews.? block/i],
+  ["preview-config-placeholder", /preview configuration still contains <REPLACE_ME>/i],
   ["preview-settings", /preview.*(?:disabled|not enabled|not configured|not supported)/i],
   ["bindings", /(?:binding|D1 database).*(?:missing|not found|does not exist|invalid)/i],
   ["upload", /failed to (?:upload|deploy)|error occurred while executing deploy command/i],
 ];
 
-export async function diagnose(id,token,request=fetch) {
+function validateRequest(id,token) {
   if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id))throw new DiagnosticError("请指定一个构建 UUID");
   if(!token)throw new DiagnosticError("未配置本地 Cloudflare API 访问，无法读取构建日志");
+}
+
+function commandKind(value){
+ if(typeof value!=="string"||!value.trim())return "unspecified";
+ const match=/^(?:npx\s+)?wrangler\s+(preview|versions\s+upload|deploy)(?:\s|$)/.exec(value.trim());
+ if(!match)return "custom";
+ return match[1].startsWith("versions")?"versions upload":match[1];
+}
+
+// Only report fixed labels and equality checks. Trigger metadata can include
+// environment variables, token names, user details and shell command arguments.
+export async function describeBuild(id,token,sha,request=fetch){
+ validateRequest(id,token);
+ if(!/^[a-f0-9]{40}$/i.test(sha))throw new DiagnosticError("请指定完整提交 SHA");
+ const url=new URL("https://api.cloudflare.com/client/v4/accounts/"+account+"/builds/builds/"+id);
+ const response=await request(url,{method:"GET",redirect:"error",headers:{Authorization:"Bearer "+token},signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw new DiagnosticError("构建信息访问失败 HTTP "+response.status);
+ const {success,result}=await response.json(),m=result?.build_trigger_metadata;
+ if(!success||result?.build_uuid!==id||!m||m.commit_hash!==sha||m.repo_name?.toLowerCase()!=="repovault"||m.provider_account_name?.toLowerCase()!=="opensource-vault")
+  throw new DiagnosticError("无法确认仓库、构建编号和提交一致，请在控制台核对");
+ return {sourceVerified:true,branch:m.branch==="main"?"main":m.branch?"other":"unknown",
+  buildCommand:commandKind(m.build_command),deployCommand:commandKind(m.deploy_command)};
+}
+
+export async function localPreviewStatus(){
+ const {default:wrangler}=await import("wrangler");
+ const config=wrangler.unstable_readConfig({config:"wrangler.toml"});
+ return {previewsBlock:config.previews!==undefined,previewUrls:config.preview_urls??"default",
+   hasD1:Boolean(config.d1_databases?.length),cronCount:config.triggers?.crons?.length??0};
+}
+
+export async function diagnose(id,token,request=fetch) {
+  validateRequest(id,token);
   const signals=new Set(),commands=new Set(),seen=new Set();
   let cursor="",lines=0;
   for(let page=1;page<=20;page++){
@@ -43,8 +78,16 @@ export async function diagnose(id,token,request=fetch) {
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
-    console.log(await diagnose(process.argv[2],process.env.CLOUDFLARE_API_TOKEN));
-    console.log("以上仅为日志线索，须核对控制台失败步骤。");
+    const [id,sha]=process.argv.slice(2),token=process.env.CLOUDFLARE_API_TOKEN;
+    if(id==="--local"){
+      const state=await localPreviewStatus();
+      console.log(state);
+      if(!state.previewsBlock)console.log("本地配置缺少 previews 块，使用 wrangler preview 前须先核对非生产命令和资源隔离。");
+    }else{
+      if(sha)console.log(await describeBuild(id,token,sha));
+      console.log(await diagnose(id,token));
+      console.log("以上仅为日志线索，须核对控制台失败步骤。");
+    }
   }catch(error){
     console.error(error instanceof DiagnosticError?error.message:"读取日志失败，请在控制台核对");
     process.exitCode=1;

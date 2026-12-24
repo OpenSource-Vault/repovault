@@ -57,6 +57,11 @@ export async function indexSnapshot(db:Database){
  return {backup,contentSha256:await indexFingerprint(tables),bytes:new TextEncoder().encode(JSON.stringify(backup)).byteLength,counts,totalRows:Object.values(counts).reduce((a,b)=>a+b,0)};
 }
 function object(x:unknown):x is Record<string,unknown>{return Boolean(x)&&typeof x==="object"&&!Array.isArray(x);}
+function validResourceDate(value:unknown){
+ if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value))return false;
+ const iso=value.replace(" ","T")+".000Z",time=Date.parse(iso);
+ return Number.isFinite(time)&&new Date(time).toISOString()===iso;
+}
 async function validate(input:unknown){
  if(!object(input)||!object(input.payload)||typeof input.sha256!=="string"||! /^[a-f0-9]{64}$/.test(input.sha256))throw new InputError("无效备份格式");
  const p=input.payload;
@@ -76,7 +81,7 @@ async function validate(input:unknown){
  const items=rows.map(r=>{
   if(typeof r.id!=="number"||!Number.isSafeInteger(r.id)||r.id<1||ids.has(r.id))throw new InputError("资源 ID 无效或重复");
   ids.add(r.id);
-  if(typeof r.tags!=="string"||r.tags.length>600||typeof r.notes!=="string"||r.notes.length>2000||typeof r.created_at!=="string"||! /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(r.created_at)||!["registered","paused"].includes(String(r.status)))throw new InputError("资源字段无效");
+  if(typeof r.tags!=="string"||r.tags.length>600||typeof r.notes!=="string"||r.notes.length>2000||!validResourceDate(r.created_at)||!["registered","paused"].includes(String(r.status)))throw new InputError("资源字段无效");
   const x=normalize({url:r.upstream_url,mode:r.mode,category:r.category,notes:r.notes,tags:""});
   if(x.url!==r.upstream_url||seen.has(x.url))throw new InputError("资源链接不规范或重复");
   seen.add(x.url);

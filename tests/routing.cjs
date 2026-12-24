@@ -42,3 +42,23 @@ test("build log diagnostics use read-only pagination and only emit fixed classif
  await assert.rejects(diagnose(id,"local",async()=>new Response("private-data",{status:403})),/^Error: Cloudflare 日志访问失败 HTTP 403$/);
  await assert.rejects(diagnose(id,"local",async()=>Response.json({success:true,result:{lines:[],cursor:"repeat",truncated:true}})),/分页/);
 });
+
+test("build metadata binds diagnostics to one commit and never exposes trigger details",async()=>{
+ const {describeBuild,diagnose,localPreviewStatus}=await import("../scripts/diagnose-build.mjs");
+ const id="11111111-2222-3333-4444-555555555555",sha="a".repeat(40);
+ const meta={branch:"private-topic",repo_name:"repovault",provider_account_name:"OpenSource-Vault",commit_hash:sha,build_command:"npm ci",deploy_command:"npx wrangler preview --tag private",environment_variables:{private:"never"}};
+ const request=async(url,options)=>{
+  assert.equal(url.origin,"https://api.cloudflare.com");
+  assert.ok(url.pathname.endsWith("/builds/builds/"+id));
+  assert.equal(options.method,"GET");assert.equal(options.redirect,"error");
+  return Response.json({success:true,result:{build_uuid:id,build_trigger_metadata:meta}});
+ };
+ assert.deepEqual(await describeBuild(id,"local",sha,request),{sourceVerified:true,branch:"other",buildCommand:"custom",deployCommand:"preview"});
+ await assert.rejects(describeBuild(id,"local","b".repeat(40),request),/一致/);
+ meta.provider_account_name="elsewhere";
+ await assert.rejects(describeBuild(id,"local",sha,request),/一致/);
+ const found=await diagnose(id,"local",async()=>Response.json({success:true,result:{lines:[[1,"Your Wrangler configuration is missing a previews block"]],truncated:false}}));
+ assert.deepEqual(found.possibleCauses,["preview-config-missing"]);
+ const status=await localPreviewStatus();
+ assert.equal(status.previewUrls,false);assert.equal(status.hasD1,true);
+});

@@ -1,5 +1,15 @@
 # 开发日记
 
+## 2026-12-24 · 第三阶段，归档范围与隔离恢复
+
+沿用 [草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42) 和 `codex/repovault-resume`。从 `8c13ff7` 继续。[该提交的 iOS 重跑](https://github.com/OpenSource-Vault/repovault/actions/runs/51576270003/attempts/2) 在 macos-15 通过 Swift 11/11、模拟器和 arm64 设备编译、未签名 IPA 校验，发布跳过。本轮未改 iOS 源码或切换运行器。新提交的 CI 以 PR 记录为准。
+
+- 归档对账、推进与跳过校验原发行版和资产范围。完成任务与写回周期策略、调度检查与增量入队分别放入 D1 事务。过期锁或已暂停资源不能覆盖新的调度结果。注入事务失败并核对回滚。
+- 任务页增加全队列搜索，包括历史请求编号。保留关键词和筛选，可返回队首，搜索期间隐藏跨项排序。业务恢复拒绝无效日历日期，知识导入验证过期确认及第二条修订写入失败的回滚。
+- Windows / Node 24.24.0 的 `npm run check`、`npm test` 187/187、两种 Wrangler dry-run、编译产物访问检查、Chromium 与 WebKit 各 3 个视口及 PWA 断网重连通过。更新导航断言，明确检查任务页同时包含搜索表单和列表。
+- `node tests/restore-d1.mjs` 验证业务与知识导入，以及无网络请求的已完成任务核对。新增 `node tests/restore-clone.mjs` 用 Wrangler 在临时目录执行 19 个迁移，向全部 20 张表各写 1 条合成记录，进行本地 SQL 整库导出和隔离导入，校验结构、索引、逐表内容、外键、quick_check 及独立写入。该脚本仅接受内置合成数据，不接收真实备份，CI 只在本地执行。
+- Cloudflare 默认预览命令的配置错误已离线复现，仍需真实构建日志确认。见[排障步骤](DEPLOYMENT.md)。未操作生产、主分支、跨仓数据或发布。生产登录、真机、真实 Git / 附件恢复、真实 D1 副本恢复、2027 年 1 月刷新及稳定发行待验。
+
 ## 2026-12-24 · 第二阶段，任务并发、移动端与恢复
 
 沿用 [草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42) 与 `codex/repovault-resume`，从 `43b2a17` 继续。该提交的 [验证](https://github.com/OpenSource-Vault/repovault/actions/runs/51573187678)、[浏览器](https://github.com/OpenSource-Vault/repovault/actions/runs/51573187706) 和匿名 Access 通过。[iOS 作业](https://github.com/OpenSource-Vault/repovault/actions/runs/51573187718/job/159396651013) 因 GitHub macOS ARM64 容量不足，15 分钟内未获运行器，取消时零步骤。iOS 源码和构建工作流与通过的 `51c0175` 相同。本轮保留 SwiftUI + WKWebView。最新提交的检查以 PR 内同一 SHA 为准。
