@@ -11,6 +11,24 @@
 
 ---
 
+## 2026-12-24 · PR #42 的 Workers Builds 排查
+
+核对 GitHub 检查与 `git rev-parse <sha>^{tree}`。历史上有三组开发分支失败、main 成功且文件树相同的记录。
+
+| 开发提交 | main 提交 | 相同树的前 12 位 |
+| --- | --- | --- |
+| f940887 | 79d6089 | 6cc8fed9f3e0 |
+| 5ec9d1e | d095fc7 | 4cc40a6b50a7 |
+| 58312b6 | d93741a | 9a8422b7c780 |
+
+`43b2a17` 对应构建 `c068e89f-0ef3-47ea-8ad8-2c8007715a3a` 失败，GitHub 无错误正文或注释。本机没有已登录的 Wrangler 或可用日志凭据。这个差异支持优先检查分支相关设置，不足以确认本次根因。本机登录状态与远端构建权限分别核查。
+
+1. 从具体 SHA 的外部检查链接进入对应 UUID，记录首个失败阶段、退出码、Node 和 Wrangler 版本。分别比对依赖安装、构建命令、生产命令、[预览命令](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/#preview-command)、工作目录、绑定和执行身份。检查是否使用独立预览或版本上传，不能仅凭配置文件猜测。
+2. 若已有 Workers CI Read 访问，可在安全环境中运行 `node scripts/diagnose-build.mjs <构建UUID>`。[只读日志 API](https://developers.cloudflare.com/api/builds/methods/logs/) 从环境读取 CLOUDFLARE_API_TOKEN。脚本只打印页数、行数和固定分类，不存原文。分类只供定位，空结果也要查看首个失败步骤。不要粘贴令牌或把日志放入 PR。
+3. 用锁文件安装后执行 `npm run build:check` 和 `npm run build:version:check`。两者只打包，不能证明远端命令、上传、预览或绑定可用。不得用真实上传、重试部署或放宽 Access 来排障。核对非生产资源隔离及失败原因后再决定是否需要调整 Cloudflare。保留 workers_dev、preview_urls 和现有检查。
+
+---
+
 以下为历史部署过程，冲突时以上述记录为准。
 
 # 部署与移动端使用 · 0.5.0-dev

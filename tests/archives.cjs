@@ -11,7 +11,7 @@ const {register}=require(path.join(out,"resources.js"));
 process.on("exit",()=>fs.rmSync(out,{recursive:true,force:true}));
 async function fixture(t,backed=true){
  const raw=new DatabaseSync(":memory:");t.after(()=>raw.close());
- for(const name of ["0002_resources.sql","0003_mirror_jobs.sql","0005_archive_jobs.sql","0006_archive_selection.sql"])raw.exec(fs.readFileSync(path.join(__dirname,"../migrations",name),"utf8"));
+ for(const name of ["0002_resources.sql","0003_mirror_jobs.sql","0012_automation.sql","0005_archive_jobs.sql","0006_archive_selection.sql"])raw.exec(fs.readFileSync(path.join(__dirname,"../migrations",name),"utf8"));
  const db={prepare(q){return {bind(...v){return {async run(){return {success:true,meta:{changes:Number(raw.prepare(q).run(...v).changes)}}},async all(){return {success:true,results:raw.prepare(q).all(...v)}}}}}}};
  await register(db,{url:"https://github.com/example/project",mode:"mirror"});
  const target=await targetFor("example/project");
@@ -109,4 +109,11 @@ test("a slow archive refresh cannot overwrite a confirmed manifest",async t=>{
  const [saved]=await listArchives(env.DB);
  assert.equal(saved.state,"completed");assert.equal(saved.conclusion,"success");
  assert.equal(saved.archive_url,"https://example.test/manifest");
+});
+
+test("manual archive cannot dispatch over a locked queue reservation",async t=>{
+ const {env,raw,target}=await fixture(t),count=mock(target);
+ raw.prepare("INSERT INTO automation_queue(id,resource_id,source,target,strategy,retry_limit,phase,state,job_id,lock_id,created_at,updated_at) VALUES('q',1,'example/project',?,'latest',0,'archive','ready','reserved','owner',1,1)").run(target);
+ await assert.rejects(submitArchive(env,{resourceId:1,publish:true,confirm:target}),/活动归档/);
+ assert.equal(count(),0);
 });

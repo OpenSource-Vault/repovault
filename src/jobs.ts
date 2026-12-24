@@ -1,4 +1,4 @@
-import {failureHint,findRun,JobLookupError,verifyWorkflow,type RunIdentity} from "./workflow-runs";
+import {dispatchGuard,failureHint,findRun,JobLookupError,verifyWorkflow,type RunIdentity} from "./workflow-runs";
 import { Database, InputError } from "./resources";
 const BASE = "https://api.github.com/repos/OpenSource-Vault/vault-sync/actions";
 type Job = {created_at:string; id: string; resource_id: number; source: string; target: string; publish: number; state: string; run_id: number | null; conclusion: string | null };
@@ -42,7 +42,7 @@ export async function submitJob(db: Database, token: string, input: unknown, aut
   const jobId = requestId??crypto.randomUUID();
   if(!/^[0-9a-f-]{36}$/.test(jobId))throw new InputError("Invalid request ID");
   const guard = autoGuard ? " AND EXISTS (SELECT 1 FROM mirror_monitor WHERE resource_id=resources.id AND mode='sync' AND revision=? AND checked_at=?)" : "";
-  const inserted = await write(db,"INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state) SELECT ?,id,?,?,?,'dispatching' FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=?"+guard+" ON CONFLICT DO NOTHING",jobId,source,target,x.publish?1:0,id,row.upstream_url,...(autoGuard?[autoGuard.revision,autoGuard.checkedAt]:[]));
+  const inserted = await write(db,"INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state) SELECT ?,id,?,?,?,'dispatching' FROM resources WHERE id=? AND mode='mirror' AND status='registered' AND upstream_url=?"+guard+dispatchGuard(requestId)+" ON CONFLICT DO NOTHING",jobId,source,target,x.publish?1:0,id,row.upstream_url,...(autoGuard?[autoGuard.revision,autoGuard.checkedAt]:[]),...(requestId?[requestId]:[]));
   if (!inserted) throw new InputError("Active job exists or resource changed");
   let state="unknown",runId=0,detail="";
   try {

@@ -114,7 +114,8 @@ const worker = {
       if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
       if(!(await authorized(request,env.REPOVAULT_ACCESS_KEY,env.DB)))return json({error:"Unauthorized"},401);
       if(!env.DB)return json({error:"Database not configured"},503);
-      try{return json(request.method==="GET"?await automationList(env,Number(new URL(request.url).searchParams.get("offset"))):await automationAction(env,await readInput(request,16384)));}
+      const query=new URL(request.url).searchParams;
+      try{return json(request.method==="GET"?await automationList(env,Number(query.get("offset")),query.get("filter")??"all"):await automationAction(env,await readInput(request,16384)));}
       catch(e){return e instanceof InputError?json({error:e.message},400):json({error:"自动化请求未确认，请检查队列与实际任务，不要重复提交"},502);}
     }
     if(["/api/sync-status","/api/sync-check","/api/release-watch","/api/release-check","/api/release-ack"].includes(path)){

@@ -29,4 +29,8 @@ v1.6.0-rc.1 已发行、151 项源码与六组双浏览器验收、生产构建�
 
 `GET /api/automation?offset=0` 延续现有会话与访问限制。offset 为 100 的非负整数倍，默认 0。items 最多 100 行，policies 对应当页。nextOffset 为空表示已到底。counts.pending / attention 为全局待处理和需留意数。serialHead 仍为队首 ID，head 提供队首详情。排序优先列出执行锁、队首。列表动态更新，翻页期间可能变化，操作继续按任务 ID 和最新状态校验。
 
+可选 `filter=all|pending|attention` 在分页前生效，默认 all，非法值返回 400。pending 排除已跳过和已完成项，attention 包含持锁项以及未跳过的暂停和受阻项。counts.total、pending、attention 均跨页且不随筛选改变。lockOwner 返回全局锁的 id、source、locked_at 或 null。items[].can_skip 为 0 或 1，提交时重新检查原操作、运行结果和锁，列表结果不能代替授权。
+
+业务恢复将缺失资源和分类配置放入同一批事务，重复导入保留已有值。失败或响应中断请重新预检，核对新增和跳过数。私人知识需走独立入口，不恢复执行中任务、访问凭据或调度授权。
+
 手动 reconcile 只检查原目标或工作流并更新本地状态，后台未授权也可操作。核对成功不代表已完成下一阶段。对账扫描按请求创建时间留一小时余量，最多 5 页，每页 100 次运行。超出范围或匹配冲突需人工核实。暂停和移出不取消在途工作流。后续推进须沿用已有授权。

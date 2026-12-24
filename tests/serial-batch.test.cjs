@@ -9,7 +9,7 @@ function load(path,deps={}){
 }
 function setup(){
  const sqlite=new DatabaseSync(':memory:');
- sqlite.exec("CREATE TABLE resources (id INTEGER PRIMARY KEY, upstream_url TEXT UNIQUE COLLATE NOCASE,mode TEXT,category TEXT,tags TEXT,notes TEXT,status TEXT DEFAULT 'registered'); CREATE TABLE mirror_monitor(resource_id INTEGER,mode TEXT); CREATE TABLE mirror_jobs(id TEXT,state TEXT,run_id INTEGER,conclusion TEXT); CREATE TABLE archive_jobs(id TEXT,state TEXT,run_id INTEGER,conclusion TEXT);");
+ sqlite.exec("CREATE TABLE resources (id INTEGER PRIMARY KEY, upstream_url TEXT UNIQUE COLLATE NOCASE,mode TEXT,category TEXT,tags TEXT,notes TEXT,status TEXT DEFAULT 'registered'); CREATE TABLE mirror_monitor(resource_id INTEGER,mode TEXT); CREATE TABLE mirror_jobs(id TEXT,state TEXT,run_id INTEGER,conclusion TEXT,resource_id INTEGER,source TEXT,target TEXT,publish INTEGER); CREATE TABLE archive_jobs(id TEXT,state TEXT,run_id INTEGER,conclusion TEXT,resource_id INTEGER,source TEXT,target TEXT,publish INTEGER);");
  for(const path of ['migrations/0012_automation.sql','migrations/0013_automation_policies.sql','migrations/0014_queue_management.sql','migrations/0018_queue_delete.sql','migrations/0019_target_visibility.sql'])sqlite.exec(fs.readFileSync(path,'utf8'));
  const db={prepare(sql){return {bind(...args){return {async all(){return {success:true,results:sqlite.prepare(sql).all(...args)};},async run(){return {success:true,meta:sqlite.prepare(sql).run(...args)};}};}};},async batch(statements){sqlite.exec('BEGIN');try{const r=[];for(const s of statements)r.push(await s.run());sqlite.exec('COMMIT');return r;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
  const resources=load('src/resources.ts');
@@ -81,7 +81,7 @@ test('safe skip preserves evidence, reordering is limited to untouched entries, 
  sqlite.prepare("UPDATE automation_queue SET state='blocked',job_id='unknown-job' WHERE id=?").run(b.id);
  await assert.rejects(api.automationAction(env,{action:'skip',id:b.id,confirm:b.target,accept:true}),/未知结果/);
  await assert.rejects(api.automationAction(env,{action:'reorder',id:b.id,otherId:a.id,confirm:b.target}),/尚未开始/);
- sqlite.prepare("INSERT INTO mirror_jobs VALUES ('unknown-job','completed',123,'failure')").run();
+ sqlite.prepare("INSERT INTO mirror_jobs VALUES ('unknown-job','completed',123,'failure',?,?,?,0)").run(b.resource_id,b.source,b.target);
  await api.automationAction(env,{action:'skip',id:b.id,confirm:b.target,accept:true});
  assert.equal(sqlite.prepare('SELECT job_id FROM automation_queue WHERE id=?').get(b.id).job_id,'unknown-job');
  await assert.rejects(api.automationAction(env,{action:'restoreSkipped',id:b.id,confirm:b.target}),/当前串行队列/);
@@ -158,5 +158,13 @@ test('queue pages pin an old periodic lock and show policies for precisely the v
  assert.equal(last.nextOffset,null);assert.equal(last.items.length,8);
  assert.equal(new Set([...first.items,...last.items].map(q=>q.id)).size,108);
  for(const page of [first,last])assert.deepEqual(page.policies.map(p=>p.queue_id).sort(),page.items.map(q=>q.id).sort());
+ const review=await api.automationList(env,0,"attention");
+ assert.deepEqual(review.items.map(q=>q.id),[first.items[0].id]);
+ const pending=await api.automationList(env,0,"pending");
+ assert.equal(pending.items.length,100);
+ assert.deepEqual(pending.items.map(q=>q.id),[...first.items.slice(1),last.items[0]].map(q=>q.id));
+ assert.equal(pending.lockOwner.id,review.items[0].id);
+ assert.equal(pending.counts.total,108);assert.equal(pending.counts.pending,107);
+ await assert.rejects(api.automationList(env,0,"unknown"),/筛选/);
  await assert.rejects(api.automationList(env,-100),/分页/);
 });

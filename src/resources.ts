@@ -4,7 +4,7 @@ export interface BoundStatement {
 }
 export interface Database {
  prepare(sql:string):{bind(...values:(string|number)[]):BoundStatement};
- batch?(statements:BoundStatement[]):Promise<{success:boolean}[]>;
+ batch?(statements:BoundStatement[]):Promise<{success:boolean;results?:unknown[]}[]>;
 }
 export class InputError extends Error {}
 export const INSERT = "INSERT INTO resources (upstream_url, mode, category, tags, notes) VALUES (?, ?, ?, ?, ?) ON CONFLICT(upstream_url) DO NOTHING";

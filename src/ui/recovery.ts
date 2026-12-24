@@ -135,6 +135,7 @@ $("backup-preview").onclick=async()=>{
  const session=sessionEpoch,seq=++backupEpoch;backupBusy=true;backupData=null;backupProof=null;$("backup-preview").disabled=true;$("backup-restore").disabled=true;$("backup-summary").replaceChildren();$("backup-notice").textContent="正在预检…";
  try{
  const data=JSON.parse(await file.text());if(session!==sessionEpoch||seq!==backupEpoch)return;
+ if(data?.payload?.format==="repovault-knowledge")throw Error("这是私人知识文件，请前往资源库的个人知识库导入。");
  const result=await jobRequest("/api/backup/preview",data);if(session!==sessionEpoch||seq!==backupEpoch)return;
  backupData=data;backupProof=result;$("backup-summary").append(recoverySummary(result,data.payload.schemaVersion,result.sha256));
  $("backup-restore").disabled=result.add===0&&!(result.preferencesAdd>0);$("backup-notice").textContent="预检完成";
@@ -145,13 +146,13 @@ $("backup-restore").onclick=async()=>{
  if(!authenticated||backupBusy||!backupData||!backupProof)return;
  const session=sessionEpoch,seq=backupEpoch,data=backupData,proof=backupProof;
  if(!await askAction("恢复缺失资源","只补回缺失资源与配置，新资源全部暂停；不覆盖、不恢复历史任务执行状态。确认继续？")||session!==sessionEpoch||seq!==backupEpoch||!authenticated||backupBusy)return;
- backupBusy=true;$("backup-restore").disabled=true;
+ backupBusy=true;$("backup-restore").disabled=true;$("backup-file").disabled=true;$("backup-notice").textContent="正在恢复，请等待结果…";
  try{const result=await jobRequest("/api/backup/restore",{backup:data,confirm:proof.sha256});if(session!==sessionEpoch||seq!==backupEpoch)return;
  backupData=null;backupProof=null;$("backup-summary").replaceChildren();$("backup-notice").textContent="恢复完成："+result.inserted+" 条新增（暂停），"+result.skipped+" 条原有记录保留；配置新增 "+(result.preferencesInserted||0)+"。";await loadRegistry();}
  catch(e){if(session===sessionEpoch&&seq===backupEpoch)$("backup-notice").textContent=e.message;}
- finally{if(session===sessionEpoch){backupBusy=false;}}
+ finally{if(session===sessionEpoch){backupBusy=false;$("backup-file").disabled=false;}}
 };
-const auditNames={resource_register:"登记资源",resource_bulk:"批量登记",resources_change:"修改资源",resources_metadata:"读取项目资料",resources_operations:"GitHub 操作",targets_change:"准备目标",monitor_change:"监控配置",monitor_check:"上游检查",mirror_request:"镜像任务请求",archive_request:"附件归档请求",task_reconcile:"任务核对",backup_restore:"备份恢复"};
+const auditNames={scheduler_catalog:"月度目录调度失败",scheduler_automation:"任务调度失败",scheduler_monitor:"监控调度失败",resource_register:"登记资源",resource_bulk:"批量登记",resources_change:"修改资源",resources_metadata:"读取项目资料",resources_operations:"GitHub 操作",targets_change:"准备目标",monitor_change:"监控配置",monitor_check:"上游检查",mirror_request:"镜像任务请求",archive_request:"附件归档请求",task_reconcile:"任务核对",backup_restore:"备份恢复"};
 async function loadAudit(append){
  if(!authenticated)return;const session=sessionEpoch,seq=++auditEpoch,before=append?auditCursor:0;
  if(append&&!before)return;$("audit-more").hidden=true;

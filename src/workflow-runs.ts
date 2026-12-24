@@ -40,3 +40,11 @@ export function verifyWorkflow(run: RunIdentity, workflow: Workflow) {
       (run.head_branch !== undefined && run.head_branch !== "main"))
     throw new JobLookupError("工作流路径、触发方式或分支不符，请人工核对");
 }
+
+// Evaluated in the same INSERT ... SELECT as the durable job record. A queue
+// reservation and a competing manual or monitor request cannot both win.
+export function dispatchGuard(requestId?:string){
+ return requestId
+  ? " AND EXISTS(SELECT 1 FROM automation_queue q WHERE q.resource_id=resources.id AND q.lock_id<>'' AND q.job_id=?)"
+  : " AND NOT EXISTS(SELECT 1 FROM automation_queue q WHERE q.resource_id=resources.id AND q.lock_id<>'' AND q.job_id<>'')";
+}

@@ -50,6 +50,14 @@ jobs:
         run: npm run build:check
         env:
           WRANGLER_SEND_METRICS: "false"
+      - name: Validate version packaging without a remote upload
+        run: npm run build:version:check
+        env:
+          WRANGLER_SEND_METRICS: "false"
+      - name: Restore synthetic snapshots into isolated local D1
+        run: node tests/restore-d1.mjs
+        env:
+          WRANGLER_SEND_METRICS: "false"
       - name: Verify compiled application and queue controls in isolation
         run: node scripts/check-production.mjs --bundle
   deploy:

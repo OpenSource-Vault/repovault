@@ -221,4 +221,14 @@ body input[type=checkbox]:focus-visible{outline:2px solid var(--muted);outline-o
 #automation-panel .automation-overview-head{gap:12px;flex-wrap:wrap}
 #automation-panel :is(input,textarea,select){scroll-margin-block:84px calc(110px + env(safe-area-inset-bottom))}
 @media(max-width:600px){#automation-panel :is(input[type=url],textarea,select){font-size:16px}}
+
+.queue-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;background:var(--soft);border-radius:16px;margin-block:12px}
+.queue-filters button{min-height:44px;min-width:0;padding:6px 3px;background:transparent;border:0;box-shadow:none;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums;border-radius:12px}
+.queue-filters button[aria-pressed=true]{background:var(--panel);color:var(--text);font-weight:650;box-shadow:0 1px 4px #0001}
+#automation-panel .queue-advice p{margin:0}
+#automation-panel .queue-advice button{margin-top:8px;min-height:44px}
+#automation-panel .task-detail .queue-remove{display:block;color:var(--muted);margin:8px 0 0;background:transparent}
+#backup-panel input[type=file]{min-width:0;width:100%;font-size:16px}
+#backup-panel .recovery-summary{overflow-wrap:anywhere;min-width:0}
+@media(min-width:760px){.queue-filters{max-width:480px}}
 `;

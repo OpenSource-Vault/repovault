@@ -1,5 +1,15 @@
 # 开发日记
 
+## 2026-12-24 · 第二阶段，任务并发、移动端与恢复
+
+沿用 [草稿 PR #42](https://github.com/OpenSource-Vault/repovault/pull/42) 与 `codex/repovault-resume`，从 `43b2a17` 继续。该提交的 [验证](https://github.com/OpenSource-Vault/repovault/actions/runs/51573187678)、[浏览器](https://github.com/OpenSource-Vault/repovault/actions/runs/51573187706) 和匿名 Access 通过。[iOS 作业](https://github.com/OpenSource-Vault/repovault/actions/runs/51573187718/job/159396651013) 因 GitHub macOS ARM64 容量不足，15 分钟内未获运行器，取消时零步骤。iOS 源码和构建工作流与通过的 `51c0175` 相同。本轮保留 SwiftUI + WKWebView。最新提交的检查以 PR 内同一 SHA 为准。
+
+- 自动派发和手动请求在登记时互查，已在途的请求优先。过期调度回写需仍持有原锁。安全跳过要求原资源、来源、目标、操作类型与已失败运行匹配，保留未开始任务的跳过入口。覆盖两个请求顺序、旧锁接管和错误操作类型。
+- 任务控制新增跨页筛选与全局锁提示。保留刷新前的筛选、展开项和当前页面未提交的设置，服务端授权变化时丢弃草稿。业务恢复拦截误选知识文件。补充调度失败说明。
+- 业务资源和分类配置改为同一 D1 事务。先 `npm run build:check`，再 `node tests/restore-d1.mjs`。两个临时本地 D1 各执行 19 个迁移，验证错包、校验破坏、确认错误、第二次写入失败整批回滚、重复导入、保留已有数据、新条目暂停、无任务重放、私人知识及修订独立往返。仅使用合成样本。
+- Windows / Node 24.24.0 的类型检查、180/180 测试、两种 Wrangler dry-run、隔离产物与 Chromium PWA 离线检查通过。Chromium、WebKit 在 390×844、375×667 和 1024×768 均通过，含筛选、设置草稿、错包阻止和横向溢出检查。新增版本打包模拟和本地 D1 演练进入 GitHub verify，未新增部署触发。Workers Builds 失败证据和只读日志步骤见[部署说明](DEPLOYMENT.md)。
+- 仍待授权环境核对 Cloudflare 日志和实际分支命令。未做生产登录、真机、真实 Git 和附件恢复、完整 D1 副本恢复、上线或稳定发行。2027 年 1 月真实目录刷新尚未到期。保留原数据、队列、账户和路由，未改另两个仓库。
+
 ## 2026-12-24 · 恢复开发，第一轮修复
 
 用户已授权恢复开发。分支 `codex/repovault-resume` 从 main `a9162e28d610cae9ad9c4cf878c853992eb60eb0` 建立。核对时无开放 PR。冻结基线后已有队列移出和逻辑删除、可见性、分组导航与构建分支，保留 #36–41 的成果。开发冻结说明自此作为历史记录。只读核对 Index 目录标记和 Vault Sync 两个工作流，未改跨仓数据、授权、调度、路由、版本或 D1 结构。

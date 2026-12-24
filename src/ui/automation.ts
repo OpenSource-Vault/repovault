@@ -2,7 +2,7 @@ export const AUTOMATION = `
 var automationEpoch=0,automationBack=null,automationRefresh=null,manageRuntimeEpoch=0;
 const backupDestinations=[["single","单项备份","plus","手动启动一个仓库"],["batch","批量备份","archive","多个仓库依次备份"],["control","任务控制","clock","暂停、恢复与核对"],["notifications","站内通知","list","查看执行结果"]];
 function queueAdvice(data){
- const lock=data.items.find(q=>q.lock_id);
+ const lock=data.lockOwner||data.items.find(q=>q.lock_id);
  const head=data.head||data.items.find(q=>q.id===data.serialHead);
  if(lock)return lock.source+" · 执行锁占用中，"+(Date.now()/1000-lock.locked_at>=600?"请展开任务核对过期锁。":"满 10 分钟仍未释放时可人工核对。");
  if(!head)return "";
@@ -28,7 +28,7 @@ async function loadManageRuntime(){
  try{const data=await jobRequest("/api/automation");if(!active())return;
   const pending=data.items.filter(q=>!q.skipped&&q.state!=="completed"),attention=pending.filter(q=>q.state==="paused"||q.state==="blocked"||q.lock_id);
   status.textContent="滚动24小时自动提交 "+data.dispatches+"/"+data.limit+" · 后台调度"+(data.scheduled?"已启用":"未启用");
-  notice.textContent=(data.configured?"连接已配置（实际权限以执行核验为准）":"需要现有 Actions、镜像管理与只读令牌")+" · "+(data.counts?.pending??pending.length)+" 待处理 · "+(data.counts?.attention??attention.length)+" 需留意 "+queueAdvice(data);
+  notice.textContent=(data.configured?"已配置连接，执行时核验权限":"需要现有 Actions、镜像管理与只读令牌")+" · "+(data.counts?.pending??pending.length)+" 待处理 · "+(data.counts?.attention??attention.length)+" 需留意 "+queueAdvice(data);
  }catch(e){if(active())status.textContent=e.message;}finally{if(active())refresh.disabled=false;}
 }
 $("manage-runtime").addEventListener("toggle",()=>{if($("manage-runtime").open)loadManageRuntime();else{manageRuntimeEpoch++;$("manage-runtime-refresh").disabled=false;}});
@@ -40,7 +40,8 @@ async function openAutomation(initial="control"){
  root.replaceChildren();
  const notice=el("p","正在读取备份状态…","muted"),form=el("div",undefined,"panel library-controls backup-form"),list=el("div"),status=el("p","","muted"),notifications=el("div"),batchForm=el("div",undefined,"panel library-controls backup-form");
  const state=el("section",undefined,"panel backup-overview"),stateHead=el("div",undefined,"automation-overview-head"),refresh=el("button","刷新状态");refresh.type="button";refresh.onclick=()=>automationRefresh?.();stateHead.append(el("h3","运行状态"),refresh);state.append(stateHead,status,notice);notice.setAttribute("role","status");root.append(state,form,batchForm,list,notifications);
- let offset=0,openedTasks=new Set(),historyExpanded=false,batchExpanded=false;
+ let offset=0,filter="all",openedTasks=new Set(),historyExpanded=false,batchExpanded=false;
+ const draftPolicies=new Map(),expandedSettings=new Set();
  const views={single:form,batch:batchForm,control:list,notifications};
  function displayView(next){if(!active())return;const view=Object.hasOwn(views,next)?next:"control";for(const [key,node] of Object.entries(views))node.hidden=key!==view;$("resource-title").textContent=backupDestinations.find(x=>x[0]===view)[1];$("resource-back").textContent="‹ 返回管理";window.scrollTo(0,0);}
  automationBack=()=>false;
@@ -102,23 +103,44 @@ async function openAutomation(initial="control"){
   }),"primary"));
   bulkStatus.textContent="预览不会创建仓库或触发 Actions。";
  }),"primary"),bulkStatus,preview);
- async function render(page=offset){
+ async function render(page=offset,scope=filter){
   const seq=++readSeq;
   refresh.disabled=true;
   let data;
-  try{data=await jobRequest("/api/automation"+(page?"?offset="+page:""));}
+  const query=new URLSearchParams();
+  if(page)query.set("offset",String(page));
+  if(scope!=="all")query.set("filter",scope);
+  try{data=await jobRequest("/api/automation"+(query.size?"?"+query:""));}
   finally{if(active()&&seq===readSeq)refresh.disabled=false;}
   if(!active()||seq!==readSeq)return;
-  offset=page;
+  if(page&&!data.items.length)return render(0,scope);
+  offset=page;filter=scope;
   notice.textContent=data.configured?"连接已配置（实际权限以执行核验为准）":"需要现有 Actions、镜像管理与只读令牌";
   status.textContent="滚动24小时自动提交 "+data.dispatches+"/"+data.limit+" · 后台调度"+(data.scheduled?"已启用":"未启用");
   stop.hidden=!running;
   const pending=data.items.filter(q=>!q.skipped&&q.state!=="completed"),attention=pending.filter(q=>q.state==="paused"||q.state==="blocked"||q.lock_id);
   const count=data.counts?.attention??attention.length;
   if(count)notice.textContent+=" · "+count+" 项需人工留意";
-  list.replaceChildren(el("p","已授权项目按顺序推进；受阻任务可移出队列或删除。删除仅移除任务，不删除仓库、归档或操作凭据。","muted"));
+  list.replaceChildren();
+  const filters=el("div",undefined,"queue-filters");
+  filters.setAttribute("role","group");filters.setAttribute("aria-label","筛选任务");
+  for(const [key,title,n] of [["all","全部",data.counts?.total??data.items.length],["pending","待处理",data.counts?.pending??pending.length],["attention","需留意",count]]){
+   const button=btn(title+" "+n,()=>safe(async()=>{
+    await render(0,key);
+    if(active())list.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+   }));
+   button.setAttribute("aria-pressed",String(key===filter));
+   filters.append(button);
+  }
+  list.append(filters);
   const advice=queueAdvice(data);
-  if(advice)list.prepend(el("p",advice,"queue-advice"));
+  if(advice){
+   const note=el("div",undefined,"queue-advice");
+   note.append(el("p",advice));
+   const target=data.lockOwner?.id||data.serialHead;
+   if(target&&!data.items.some(q=>q.id===target))note.append(btn("返回队列首屏",()=>safe(()=>render(0,"all"))));
+   list.append(note);
+  }
   const history=el("details",undefined,"app-disclosure"),historyBody=el("div");history.append(el("summary","已完成与跳过 · "+data.items.filter(q=>!q.lock_id&&(q.skipped||q.state==="completed")).length),historyBody);history.open=historyExpanded;history.ontoggle=()=>{if(history.isConnected)historyExpanded=history.open;};
   const batchHistory=el("details",undefined,"app-disclosure");batchHistory.append(el("summary","批次摘要 · "+(data.batches||[]).length));batchHistory.open=batchExpanded;batchHistory.ontoggle=()=>{if(batchHistory.isConnected)batchExpanded=batchHistory.open;};
   const queueHead=data.head||data.items.find(q=>q.id===data.serialHead);
@@ -132,20 +154,21 @@ async function openAutomation(initial="control"){
    card.append(el("p",queueHead?.id===q.id?"串行队首":queueHead&&!q.skipped&&q.state!=="completed"?"等待队首结束":"", "muted"),el("p",phase+" · "+state,"muted"),el("p",q.detail||"已登记，等待首次执行"),el("p","目标："+q.target+" · "+(q.target_visibility==="public"?"公开仓库":"私有仓库"),"muted"));
    if(q.batch_id)card.append(el("p","批次："+q.batch_id.slice(0,8),"muted"));
    if(q.job_id)card.append(el("p","工作流请求："+q.job_id,"muted"));
-   if(!q.lock_id)card.append(btn("删除任务",()=>safe(async()=>{if(!await askAction("删除任务","仅从任务列表移除并停止后续自动推进；仓库、发行归档和请求记录保留。已提交的远端工作流不会被取消，未确认的同一仓库请求仍需核对。")||!active())return;await jobRequest("/api/automation",{action:"delete",id:q.id,confirm:q.target,accept:true});if(selected===q.id)running=false;await render();})));
+   const remove=btn("删除任务",()=>safe(async()=>{if(!await askAction("删除任务","仅从任务列表移除并停止后续自动推进；仓库、发行归档和请求记录保留。已提交的远端工作流不会被取消，未确认的同一仓库请求仍需核对。")||!active())return;await jobRequest("/api/automation",{action:"delete",id:q.id,confirm:q.target,accept:true});if(selected===q.id)running=false;await render();}));remove.classList.add("queue-remove");
    if(q.skipped){
     card.append(btn("恢复已跳过任务",()=>safe(async()=>{if(!await askAction("恢复任务","当前串行队列结束后才可恢复；原失败仍需核对，不会盲目重发。")||!active())return;await jobRequest("/api/automation",{action:"restoreSkipped",id:q.id,confirm:q.target});await render();})));
+    if(!q.lock_id)card.append(remove);
     parent.append(wrapper);continue;
    }
    const pos=movable.findIndex(m=>m.id===q.id);
    for(const [neighbor,label] of [[movable[pos-1],"上移"],[movable[pos+1],"下移"]]){
     if(pos>=0&&neighbor)card.append(btn(label,()=>safe(async()=>{await jobRequest("/api/automation",{action:"reorder",id:q.id,otherId:neighbor.id,confirm:q.target});await render();})));
    }
-   if(!q.lock_id&&(pos>=0||q.state==="blocked"))card.append(btn("安全跳过",()=>safe(async()=>{if(!await askAction("确认跳过","仅允许未开始或已确认结束且失败的任务。保留原任务和备份，不将其标记为成功。")||!active())return;await jobRequest("/api/automation",{action:"skip",id:q.id,confirm:q.target,accept:true});running=false;await render();})));
+   if(q.can_skip===1)card.append(btn("安全跳过",()=>safe(async()=>{if(!await askAction("确认跳过","仅允许未开始或已确认结束且失败的任务。保留原任务和备份，不将其标记为成功。")||!active())return;await jobRequest("/api/automation",{action:"skip",id:q.id,confirm:q.target,accept:true});running=false;await render();})));
    if(q.state==="blocked"&&!q.lock_id)card.append(btn("移出队列（不等待核对）",()=>safe(async()=>{if(!await askAction("移出受阻任务","保留原请求及备份，不标为成功，不取消可能已提交的工作流；允许后续其他仓库继续执行。")||!active())return;await jobRequest("/api/automation",{action:"detach",id:q.id,confirm:q.target,accept:true});if(selected===q.id)running=false;await render();})));
    if(q.lock_id)card.append(el("p","存在未结束的请求锁；超时后仅允许核对，不重复发送。","muted"));
    if(["ready","waiting","retry"].includes(q.state)&&!q.lock_id){
-    if((!queueHead||queueHead.id===q.id)&&!data.items.some(item=>item.lock_id))card.append(btn("继续自动流程",()=>{selected=q.id;running=true;pump();},"primary"));
+    if((!queueHead||queueHead.id===q.id)&&!data.lockOwner&&!data.items.some(item=>item.lock_id))card.append(btn("继续自动流程",()=>{selected=q.id;running=true;pump();},"primary"));
     card.append(btn("暂停",()=>safe(async()=>{if(selected===q.id)running=false;await jobRequest("/api/automation",{action:"pause",id:q.id});await render();})));
    }
    if(q.next_at>Date.now()/1000)card.append(el("p","下次可检查："+new Date(q.next_at*1000).toLocaleString()+"（非保证提交时间）","muted"));
@@ -165,14 +188,32 @@ async function openAutomation(initial="control"){
    if(!data.indexConfigured)panel.append(el("p","Index 令牌尚未配置","muted"));
    if(!data.barkConfigured)panel.append(el("p","Bark Secret 尚未配置","muted"));
    if(policy?.check_note)panel.append(el("p",policy.check_note,"muted"));
+   // Keep unsaved choices in this authenticated view only. A changed server
+   // policy invalidates the draft instead of silently restoring stale consent.
+   const saved=JSON.stringify(policy?[policy.background,policy.interval_sec,policy.release_priority,policy.index_sync,policy.bark]:null),draft=draftPolicies.get(q.id);
+   if(draft?.saved===saved){
+    bg.checked=draft.bg;every.value=draft.every;priority.checked=draft.priority;ix.checked=draft.ix;bark.checked=draft.bark;
+   }else if(draft){
+    draftPolicies.delete(q.id);
+    panel.append(el("p","后台设置已变化，请重新核对。","muted"));
+   }
+   const dirty=el("p","有未保存的设置，仅在当前任务页保留。","muted");
+   dirty.hidden=!draftPolicies.has(q.id);panel.append(dirty);
+   group.onchange=()=>{
+    dirty.hidden=false;
+    draftPolicies.set(q.id,{saved,bg:bg.checked,every:every.value,priority:priority.checked,ix:ix.checked,bark:bark.checked});
+   };
+   details.open=expandedSettings.has(q.id);
+   details.ontoggle=()=>{if(!details.isConnected)return;if(details.open)expandedSettings.add(q.id);else expandedSettings.delete(q.id);};
    panel.append(btn("保存自动化设置",()=>safe(async()=>{
     if(!await askAction("确认自动化授权","按已选策略允许后台执行、周期检查和通知。全局调度关闭时不会后台推进。")||!active())return;
-    await jobRequest("/api/automation",{action:"policy",id:q.id,confirm:q.target,background:bg.checked,interval:Number(every.value),indexSync:ix.checked,bark:bark.checked,releasePriority:priority.checked});await render();
+    await jobRequest("/api/automation",{action:"policy",id:q.id,confirm:q.target,background:bg.checked,interval:Number(every.value),indexSync:ix.checked,bark:bark.checked,releasePriority:priority.checked});draftPolicies.delete(q.id);await render();
    }),"primary"));
    details.append(summary,panel);card.append(details);
+   if(!q.lock_id)card.append(remove);
    parent.append(wrapper);
   }
-  if(!pending.length&&!data.items.some(q=>q.lock_id))list.append(el("p",offset?"本页没有待处理任务。":"没有待处理的自动化任务。","empty-state"));
+  if(!pending.length&&!data.items.some(q=>q.lock_id))list.append(el("p",filter==="attention"?"没有需要留意的任务。":offset?"本页没有待处理任务。":"没有待处理的自动化任务。","empty-state"));
   if(historyBody.children.length)list.append(history);
   if(offset||data.nextOffset){
    const pager=el("div",undefined,"pager");
@@ -186,13 +227,13 @@ async function openAutomation(initial="control"){
   for(const e of data.events||[]){const c=el("article",undefined,"repo");c.append(el("strong",e.state==="batch_completed"?"批次全部完成":e.state==="batch_review"?"批次结束（含跳过）":e.state==="completed"?"备份流程结束":"任务需要核对"),el("p",e.detail),el("p","Index："+e.index_state+" · Bark："+e.bark_state,"muted"));if(!e.read_at)c.append(btn("标记已读",()=>safe(async()=>{await jobRequest("/api/automation",{action:"readEvent",eventId:e.id});await render();})));notifications.append(c);}
   if(!(data.events||[]).length)notifications.append(el("p","暂无通知","empty-state"));
  }
- let pumping=false;
+ let pumping=false,pumpTimer;
  async function pump(){
   if(!active()||!running||pumping)return;
-  pumping=true;
+  clearTimeout(pumpTimer);pumping=true;
   try{const q=await jobRequest("/api/automation",{action:"tick",id:selected});if(!active())return;await render();if(!["ready","waiting","retry"].includes(q.state)||q.lock_id)running=false;}
   catch(e){running=false;if(active())notice.textContent=e.message;}
-  finally{pumping=false;if(active()){stop.hidden=!running;if(running)setTimeout(pump,15000);}}
+  finally{pumping=false;if(active()){stop.hidden=!running;if(running)pumpTimer=setTimeout(pump,15000);}}
  }
  form.append(btn("预览并启动",()=>safe(async()=>{
   const body={url:url.value,strategy:strategy.value,visibility:visibility.value,retryLimit:Number(retries.value)};

@@ -12,7 +12,7 @@ process.on("exit",()=>fs.rmSync(out,{recursive:true,force:true}));
 function fixture(t){
  const raw=new DatabaseSync(":memory:");t.after(()=>raw.close());
  for(const name of fs.readdirSync(path.join(__dirname,"../migrations")).filter(x=>x.endsWith(".sql")).sort())raw.exec(fs.readFileSync(path.join(__dirname,"../migrations",name),"utf8"));
- const db={prepare(q){return {bind(...v){return {q,v,async run(){return {success:true,meta:{changes:Number(raw.prepare(q).run(...v).changes)}}},async all(){return {success:true,results:raw.prepare(q).all(...v)}}}}}},async batch(statements){raw.exec("BEGIN");try{for(const s of statements)raw.prepare(s.q).run(...s.v);raw.exec("COMMIT");return statements.map(()=>({success:true}));}catch(e){raw.exec("ROLLBACK");throw e;}}};
+ const db={prepare(q){return {bind(...v){return {q,v,async run(){return {success:true,meta:{changes:Number(raw.prepare(q).run(...v).changes)}}},async all(){return {success:true,results:raw.prepare(q).all(...v)}}}}}},async batch(statements){raw.exec("BEGIN");try{const results=statements.map(s=>({success:true,results:raw.prepare(s.q).all(...s.v)}));raw.exec("COMMIT");return results;}catch(e){raw.exec("ROLLBACK");throw e;}}};
  return {raw,db};
 }
 test("backup includes business history but excludes login credentials",async t=>{
@@ -962,4 +962,66 @@ test("foreground reconciliation reads the original workflow with no new dispatch
  assert.match(updated.detail,/#42/);assert.equal(updated.job_id,pending.job_id);
  assert.equal(reads,2);assert.equal(writes,1);
  assert.equal((await act("tick")).phase,"target");assert.equal(writes,1);
+});
+
+test("a failing preferences write rolls back the entire business restore",async t=>{
+ const source=fixture(t),dest=fixture(t);
+ await register(source.db,{url:"https://github.com/example/batch",mode:"mirror"});
+ source.raw.exec("INSERT INTO library_preferences VALUES('tag','Swift','blue')");
+ await register(dest.db,{url:"https://github.com/example/preserved",mode:"star"});
+ const backup=await exportBackup(source.db);
+ const restore=()=>restoreBackup(dest.db,{backup,confirm:backup.sha256});
+ dest.raw.exec("CREATE TRIGGER test_rollback BEFORE INSERT ON library_preferences BEGIN SELECT RAISE(ABORT,'simulated second write failure'); END;");
+ await assert.rejects(restore(),/second write failure/);
+ assert.deepEqual((await exportBackup(dest.db)).payload.tables.resources.map(r=>r.upstream_url),["https://github.com/example/preserved"]);
+ dest.raw.exec("DROP TRIGGER test_rollback");
+ const result=await restore();
+ assert.equal(result.inserted,1);assert.equal(result.preferencesInserted,1);
+ assert.equal((await restore()).inserted,0);
+});
+
+test("a previous manual workflow blocks reservation without consuming dispatch budget",async t=>{
+ const {raw,act,q}=await queuedTask(t);
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state) VALUES('manual',?,?,?,0,'unknown')").run(q.resource_id,q.source,q.target);
+ let calls=0;global.fetch=async()=>{calls++;throw Error("unexpected request")};
+ const result=await act("tick");
+ assert.equal(result.state,"blocked");assert.equal(result.job_id,"");assert.match(result.detail,/本次未派发/);
+ assert.equal(raw.prepare("SELECT count(*) n FROM automation_attempts").get().n,0);
+ assert.equal(calls,0);
+});
+test("skip and list both require a failed workflow for the original operation",async t=>{
+ const {raw,api,env,act,q}=await queuedTask(t);
+ const allowed=async()=>(await api.automationList(env)).items[0].can_skip;
+ assert.equal(await allowed(),1);
+ raw.prepare("INSERT INTO mirror_jobs(id,resource_id,source,target,publish,state,run_id,conclusion) VALUES('other',?,?,?,1,'completed',23,'failure')").run(q.resource_id,q.source,q.target);
+ raw.exec("UPDATE automation_queue SET job_id='other',state='blocked'");
+ assert.equal(await allowed(),0);await assert.rejects(act("skip"),/未知/);
+ raw.exec("UPDATE mirror_jobs SET publish=0");
+ assert.equal(await allowed(),1);assert.equal((await act("skip")).skipped,1);
+});
+test("a superseded periodic check cannot move the deadline or unlock another owner",async t=>{
+ const {raw,env,q,api}=await queuedTask(t);
+ env.AUTOMATION_SCHEDULER_ENABLED="true";
+ await api.automationAction(env,{action:"policy",id:q.id,confirm:q.target,background:true,interval:21600,indexSync:false,bark:false});
+ raw.exec("UPDATE automation_queue SET state='completed',phase='done';UPDATE automation_policies SET next_check=0");
+ global.fetch=async()=>{
+  raw.exec("UPDATE automation_queue SET lock_id='new-owner';UPDATE automation_policies SET check_note='newer',next_check=42");
+  throw Error("old request interrupted");
+ };
+ assert.equal((await api.scheduledAutomation(env)).state,"superseded");
+ assert.equal(raw.prepare("SELECT lock_id FROM automation_queue").get().lock_id,"new-owner");
+ const p=raw.prepare("SELECT check_note,next_check FROM automation_policies").get();
+ assert.equal(p.check_note,"newer");assert.equal(p.next_check,42);
+});
+
+test("a queue reservation prevents manual dispatch and a lost reservation cannot dispatch",async t=>{
+ const {raw,db,env,q}=await queuedTask(t),{submitJob}=require(path.join(out,"jobs.js"));
+ const input={resourceId:q.resource_id,publish:false};
+ let calls=0;global.fetch=async()=>{calls++;return new Response(null,{status:204})};
+ const job=crypto.randomUUID();
+ raw.prepare("UPDATE automation_queue SET lock_id='owner',job_id=?").run(job);
+ await assert.rejects(submitJob(db,env.GITHUB_ACTIONS_TOKEN,input),/Active job/);
+ raw.exec("UPDATE automation_queue SET lock_id=''");
+ await assert.rejects(submitJob(db,env.GITHUB_ACTIONS_TOKEN,input,undefined,job),/Active job/);
+ assert.equal(calls,0);
 });

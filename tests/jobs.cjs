@@ -13,7 +13,7 @@ const input={resourceId:1,publish:false};
 async function fixture(t){
   const raw=new DatabaseSync(":memory:");
   t.after(()=>raw.close());
-  for(const name of ["0002_resources.sql","0003_mirror_jobs.sql"])raw.exec(fs.readFileSync(path.join(__dirname,"../migrations",name),"utf8"));
+  for(const name of ["0002_resources.sql","0003_mirror_jobs.sql","0012_automation.sql"])raw.exec(fs.readFileSync(path.join(__dirname,"../migrations",name),"utf8"));
   const db={prepare(q){return {bind(...v){return {async run(){return {success:true,meta:{changes:Number(raw.prepare(q).run(...v).changes)}}},async all(){return {success:true,results:raw.prepare(q).all(...v)}}}}}}};
   await register(db,{url:"https://github.com/example/project",mode:"mirror"});
   const original=global.fetch;t.after(()=>{global.fetch=original});

@@ -404,7 +404,7 @@ function resetBackup(){
  clearIndexPreview();
  helpEpoch++;helpGroup=null;helpQuestion=null;$("help-search").value="";$("help-content").replaceChildren();$("help-notice").textContent="";
  backupEpoch++;auditEpoch++;backupBusy=false;backupData=null;backupProof=null;auditCursor=0;
- $("backup-file").value="";$("backup-summary").replaceChildren();$("backup-notice").textContent="";
+ $("backup-file").disabled=false;$("backup-file").value="";$("backup-summary").replaceChildren();$("backup-notice").textContent="";
  $("backup-restore").disabled=true;$("backup-preview").disabled=false;$("backup-download").disabled=false;
  $("audit-list").replaceChildren();$("audit-notice").textContent="";$("audit-more").hidden=true;
 }

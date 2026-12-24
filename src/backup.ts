@@ -109,9 +109,16 @@ export async function restoreBackup(db:Database,input:unknown){
  const v=await validate(input.backup);
  if(input.confirm!==v.sha256)throw new InputError("确认值不一致");
  // Never import task success, active jobs, credentials or scheduler state. New local rows start paused.
- const inserted=await all<{id:number}>(db,"INSERT INTO resources(upstream_url,mode,category,tags,notes,status,created_at) SELECT json_extract(value,'$.url'),json_extract(value,'$.mode'),json_extract(value,'$.category'),json_extract(value,'$.tags'),json_extract(value,'$.notes'),'paused',json_extract(value,'$.created_at') FROM json_each(?) WHERE 1 ON CONFLICT(upstream_url) DO NOTHING RETURNING id",JSON.stringify(v.items));
- // A retry after partial interruption is safe: existing preferences and resources are never overwritten.
- const prefs=v.preferences.length?await all(db,"INSERT INTO library_preferences(kind,name,value) SELECT json_extract(value,'$.kind'),json_extract(value,'$.name'),json_extract(value,'$.value') FROM json_each(?) WHERE 1 ON CONFLICT(kind,name) DO NOTHING RETURNING name",JSON.stringify(v.preferences)):[];
+ const resources=db.prepare("INSERT INTO resources(upstream_url,mode,category,tags,notes,status,created_at) SELECT json_extract(value,'$.url'),json_extract(value,'$.mode'),json_extract(value,'$.category'),json_extract(value,'$.tags'),json_extract(value,'$.notes'),'paused',json_extract(value,'$.created_at') FROM json_each(?) WHERE 1 ON CONFLICT(upstream_url) DO NOTHING RETURNING id").bind(JSON.stringify(v.items));
+ const statements=[resources];
+ if(v.preferences.length)statements.push(db.prepare("INSERT INTO library_preferences(kind,name,value) SELECT json_extract(value,'$.kind'),json_extract(value,'$.name'),json_extract(value,'$.value') FROM json_each(?) WHERE 1 ON CONFLICT(kind,name) DO NOTHING RETURNING name").bind(JSON.stringify(v.preferences)));
+ // Restore v2 resources and preferences in the same D1 transaction. RETURNING
+ // counts only new rows, including when another restore won the race.
+ if(statements.length>1&&!db.batch)throw new InputError("当前数据库不支持原子恢复，未写入");
+ const results=statements.length>1?await db.batch!(statements):[await resources.all()];
+ if(results.length!==statements.length||results.some(r=>!r.success||!Array.isArray(r.results)))
+  throw new InputError("恢复结果未确认，请重新预检");
+ const inserted=results[0].results!,prefs=results[1]?.results??[];
  return {inserted:inserted.length,skipped:v.items.length-inserted.length,preferencesInserted:prefs.length,preferencesSkipped:v.preferences.length-prefs.length,restoredStatus:"paused",history:"reference_only"};
 }
 export async function auditEvent(db:Database,kind:string,id:number,detail:string){
